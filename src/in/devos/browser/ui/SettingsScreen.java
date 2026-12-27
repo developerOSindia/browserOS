@@ -94,7 +94,7 @@ public final class SettingsScreen {
         int engineIdx = bp.getInt("search_engine", 0);
         String engineName = PrivacyEngine.SEARCH_ENGINES[Math.max(0, Math.min(PrivacyEngine.SEARCH_ENGINES.length - 1, engineIdx))][0];
         String[] themeNames = {t("Light", "लाइट"), t("Dark", "डार्क"), t("AMOLED Black", "AMOLED ब्लैक")};
-        String[] accents = {t("Orange", "नारंगी"), t("Ocean Blue", "नीला"), t("Emerald", "हरा"), t("Purple", "बैंगनी")};
+        String[] accents = {t("Signal Red", "लाल"), t("Flame Orange", "नारंगी"), t("Electric Cyan", "सियान"), t("Privacy Green", "हरा")};
         boolean stripParams = bp.getBoolean("strip_tracking", true);
         boolean persistTabs = bp.getBoolean("persist_tabs", true);
 

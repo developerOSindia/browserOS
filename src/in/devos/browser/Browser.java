@@ -214,7 +214,7 @@ public class Browser extends Activity {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setGravity(Gravity.CENTER_HORIZONTAL);
-        panel.setPadding(dp(16),dp(38),dp(16),dp(16));
+        panel.setPadding(dp(16),dp(18),dp(16),dp(14));
         panel.setBackground(new android.graphics.drawable.GradientDrawable(
             android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
             new int[]{guest?theme.homeTopPrivate:theme.homeTop,theme.bg,theme.bg}));
@@ -222,15 +222,23 @@ public class Browser extends Activity {
         brand.setGravity(Gravity.CENTER);
         ImageView logo = new ImageView(this);
         logo.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));
-        brand.addView(logo,dp(36),dp(36));
+        brand.addView(logo,dp(42),dp(42));
+        LinearLayout brandText = new LinearLayout(this);
+        brandText.setOrientation(LinearLayout.VERTICAL);
+        brandText.setPadding(dp(12),0,0,0);
         TextView title = new TextView(this);
-        title.setText(guest?t("Private browsing","निजी ब्राउज़िंग"):t("browserOS","browserOS"));
+        title.setText(guest?t("Private Mode","निजी मोड"):t("browserOS","browserOS"));
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextSize(23);
+        title.setTextSize(24);
         title.setTextColor(theme.text);
-        title.setPadding(dp(10),0,0,0);
-        brand.addView(title);
-        panel.addView(brand,-1,dp(60));
+        brandText.addView(title);
+        TextView tagline = new TextView(this);
+        tagline.setText(guest?t("Isolated session · No history or saved keys","अलग सत्र · कोई इतिहास नहीं"):t("by developerOS · Free Local-First AI Browser","developerOS · लोकल-फ़र्स्ट AI ब्राउज़र"));
+        tagline.setTextSize(11);
+        tagline.setTextColor(guest?Theme.BRAND_CYAN:theme.textMuted);
+        brandText.addView(tagline);
+        brand.addView(brandText);
+        panel.addView(brand,-1,dp(64));
         EditText search = new EditText(this);
         search.setSingleLine();
         search.setTextSize(16);
@@ -240,13 +248,13 @@ public class Browser extends Activity {
         search.setInputType(17);
         search.setImeOptions(3);
         search.setOnEditorActionListener(this::submit);
-        search.setCompoundDrawables(icon("search",theme.accent),null,null,null);
+        search.setCompoundDrawables(icon("search",Theme.BRAND_RED),null,null,null);
         search.setCompoundDrawablePadding(dp(12));
         search.setPadding(dp(18),0,dp(12),0);
         search.setBackground(round(theme.surface,30));
         search.setElevation(dp(3));
-        LinearLayout.LayoutParams box = new LinearLayout.LayoutParams(-1,dp(56));
-        box.setMargins(0,dp(18),0,dp(24));
+        LinearLayout.LayoutParams box = new LinearLayout.LayoutParams(-1,dp(52));
+        box.setMargins(0,dp(10),0,dp(14));
         panel.addView(search,box);
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
@@ -254,23 +262,57 @@ public class Browser extends Activity {
         grid.setPadding(0,dp(6),0,dp(6));
         panel.addView(grid,-1,-2);
         LinearLayout row = row(grid);
-        tile(row,"globe",t("YouTube","यूट्यूब"),()->open("https://www.youtube.com/"));
-        tile(row,"play",t("Player","प्लेयर"),this::mediaLink);
+        tile(row,"assistant",t("Local AI","लोकल AI"),this::openLocalModels);
+        tile(row,"globe",t("Agent","एजेंट"),this::openAgent);
         tile(row,"book",t("Knowledge","नॉलेज"),this::openKnowledge);
-        tile(row,"assistant",t("AI","AI"),this::openAiHub);
+        tile(row,"play",t("Player","प्लेयर"),this::mediaLink);
         row = row(grid);
+        tile(row,"search",t("Search","खोज"),this::openUnifiedSearch);
         tile(row,"bookmark",t("Files","फ़ाइलें"),this::files);
         tile(row,"download",t("Downloads","डाउनलोड"),this::downloads);
         tile(row,"private_mode",guest?t("Exit","बाहर जाएँ"):t("Private","निजी"),this::privateMode);
-        tile(row,"globe",t("Language","भाषा"),this::language);
-        Button status = button(shield?t("Ads and trackers blocked  ·  ","रोके गए विज्ञापन और ट्रैकर  ·  ")+blocked.get():
-            t("Ad blocking off","विज्ञापन रोकना बंद"),this::protections);
-        status.setTextSize(14);
+        Button status = button(shield?t("🛡 Ads & trackers blocked: ","🛡 रोके गए ट्रैकर: ")+blocked.get():
+            t("Ad blocking off (tap to enable)","विज्ञापन रोकना बंद"),this::protections);
+        status.setTextSize(13);
+        status.setTypeface(Typeface.DEFAULT_BOLD);
         status.setTextColor(shield?(theme.isDark()?0xff6ee7b7:GREEN):theme.text);
         status.setBackground(round(shield?(theme.isDark()?0xff0d2f24:0xffddf4ea):theme.surface,16));
-        LinearLayout.LayoutParams strip = new LinearLayout.LayoutParams(-1,dp(50));
-        strip.topMargin = dp(16);
+        LinearLayout.LayoutParams strip = new LinearLayout.LayoutParams(-1,dp(48));
+        strip.topMargin = dp(14);
         panel.addView(status,strip);
+
+        // Quick-start guide so the app is self-explanatory on first launch
+        LinearLayout guide = new LinearLayout(this);
+        guide.setOrientation(LinearLayout.VERTICAL);
+        guide.setBackground(round(theme.surface,18));
+        guide.setPadding(dp(16),dp(14),dp(16),dp(14));
+        TextView gHdr = new TextView(this);
+        gHdr.setText(t("Quick Start — How to use browserOS","त्वरित गाइड — कैसे उपयोग करें"));
+        gHdr.setTextColor(theme.text);
+        gHdr.setTextSize(14);
+        gHdr.setTypeface(Typeface.DEFAULT_BOLD);
+        guide.addView(gHdr);
+        TextView gTxt = new TextView(this);
+        gTxt.setText(t(
+            "• Local AI: Tap 'Local AI' to download Qwen2.5 0.5B & run on phone.\n" +
+            "• Videos: Tap '▶ Player' over web videos for gestures & offline saving.\n" +
+            "• Everything else: Tap the Menu button below to see all tools.",
+            "• लोकल AI: 'लोकल AI' से Qwen2.5 0.5B डाउनलोड व सेटअप करें।\n" +
+            "• वीडियो: किसी भी वेब वीडियो पर '▶ प्लेयर' से चलाएँ व सहेजें।\n" +
+            "• सभी टूल्स: नीचे मेन्यू बटन दबाकर सभी सुविधाएँ देखें।"));
+        gTxt.setTextColor(theme.textMuted);
+        gTxt.setTextSize(12);
+        gTxt.setPadding(0,dp(5),0,dp(10));
+        guide.addView(gTxt);
+        Button explore = button(t("Explore All Features  →","सभी सुविधाएँ देखें  →"),this::menu);
+        explore.setTextColor(Color.WHITE);
+        explore.setTextSize(13);
+        explore.setTypeface(Typeface.DEFAULT_BOLD);
+        explore.setBackground(theme.brandGradient(dp(12)));
+        guide.addView(explore,-1,dp(42));
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1,-2);
+        glp.topMargin = dp(12);
+        panel.addView(guide,glp);
         bar.setVisibility(View.GONE);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -287,8 +329,8 @@ public class Browser extends Activity {
 
     LinearLayout row(LinearLayout panel) {
         LinearLayout row = new LinearLayout(this);
-        row.setPadding(0,dp(12),0,dp(12));
-        panel.addView(row,-1,dp(110));
+        row.setPadding(0,dp(8),0,dp(8));
+        panel.addView(row,-1,dp(94));
         return row;
     }
 
@@ -296,15 +338,16 @@ public class Browser extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
-        int color = new int[]{0xffd94118,0xff176cd9,0xff7046be,GREEN}[row.getChildCount()];
+        int color = new int[]{Theme.BRAND_RED,Theme.BRAND_ORANGE,Theme.BRAND_CYAN,GREEN}[row.getChildCount()%4];
         ImageView b = new ImageView(this);
         b.setImageDrawable(icon(symbol,color));
         b.setScaleType(ImageView.ScaleType.CENTER);
-        b.setBackground(round((color & 0xffffff)|0x18000000,17));
+        b.setBackground(round((color & 0xffffff)|0x22000000,16));
         box.addView(b,dp(46),dp(46));
         TextView caption = new TextView(this);
         caption.setText(name);
-        caption.setTextColor(NAVY);
+        caption.setTextColor(theme.text);
+        caption.setTypeface(Typeface.DEFAULT_BOLD);
         caption.setTextSize(12);
         caption.setGravity(Gravity.CENTER);
         caption.setPadding(0,dp(6),0,0);
@@ -647,6 +690,10 @@ public class Browser extends Activity {
         new AlertDialog.Builder(this).setItems(labels.toArray(new String[0]),action).show();
     }
 
+    void openLocalModels() {
+        new LocalModelsScreen(this, theme, hindi).show();
+    }
+
     void openUnifiedSearch() {
         new UnifiedSearchScreen(this, theme, hindi, guest, new UnifiedSearchScreen.Listener() {
             @Override public void onOpenUrl(String url) { open(cleanUrl(url)); }
@@ -879,60 +926,140 @@ public class Browser extends Activity {
             }).setNegativeButton(t("Cancel","रद्द करें"),null).show();
     }
 
+    void menuSection(LinearLayout panel, String title) {
+        TextView hdr = new TextView(this);
+        hdr.setText(title.toUpperCase(Locale.ROOT));
+        hdr.setTextSize(11);
+        hdr.setTypeface(Typeface.DEFAULT_BOLD);
+        hdr.setTextColor(theme.accent);
+        hdr.setPadding(dp(10), dp(14), dp(10), dp(4));
+        panel.addView(hdr);
+    }
+
+    void menuRow(LinearLayout panel, Dialog sheet, String iconName, int color, String title, String desc, Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), dp(8), dp(10), dp(8));
+        row.setBackground(round(theme.surfaceAlt, 12));
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(icon(iconName, color));
+        iv.setScaleType(ImageView.ScaleType.CENTER);
+        iv.setBackground(round((color & 0xffffff) | 0x20000000, 10));
+        row.addView(iv, dp(36), dp(36));
+        LinearLayout copy = new LinearLayout(this);
+        copy.setOrientation(LinearLayout.VERTICAL);
+        copy.setPadding(dp(12), 0, 0, 0);
+        TextView t1 = new TextView(this);
+        t1.setText(title);
+        t1.setTextSize(14);
+        t1.setTypeface(Typeface.DEFAULT_BOLD);
+        t1.setTextColor(theme.text);
+        copy.addView(t1);
+        TextView t2 = new TextView(this);
+        t2.setText(desc);
+        t2.setTextSize(11);
+        t2.setTextColor(theme.textMuted);
+        copy.addView(t2);
+        row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+        row.setOnClickListener(v -> { sheet.dismiss(); action.run(); });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = dp(6);
+        panel.addView(row, lp);
+    }
+
     void menu() {
-        LinkedHashMap<String,Runnable> items = new LinkedHashMap<>();
-        if (current != null) {
-            items.put(t("Video player","वीडियो प्लेयर"),this::video);
-            items.put(t("Find in page","पेज पर खोजें"),this::findInPage);
-            items.put(desktopTabs.contains(current)?t("Mobile site","मोबाइल साइट"):t("Desktop site","डेस्कटॉप साइट"),this::toggleDesktopMode);
-            items.put(t("Reload","फिर लोड करें"),current::reload);
-            if (current.canGoForward()) items.put(t("Forward","आगे"),current::goForward);
-            String url = current.getUrl();
-            if (!guest && url != null && Policy.secure(url)!=null) {
-                items.put(t("Save article offline","लेख ऑफ़लाइन सहेजें"),this::saveArticleOffline);
-                items.put(t("Print / Save PDF","प्रिंट / PDF सहेजें"),this::printPdf);
-                Set<String> set = saved();
-                items.put(set.contains(url)?t("Remove bookmark","बुकमार्क हटाएँ"):t("Save bookmark","बुकमार्क जोड़ें"),()->{
-                    if (!set.add(url)) set.remove(url);
-                    prefs.edit().putStringSet("saved",set).apply();
-                });
-            }
-            items.put(t("Close tab","टैब बंद करें"),this::closeTab);
-        }
-        items.put(t("browserOS Search","browserOS खोज"),this::openUnifiedSearch);
-        items.put(t("browserOS Spaces","browserOS स्पेसेज़"),this::pickSpace);
-        items.put(t("AI Workspace","AI कार्यक्षेत्र"),this::openAiHub);
-        items.put(t("browserOS Agent","browserOS एजेंट"),this::openAgent);
-        items.put(t("Ask browserOS","browserOS से पूछें"),this::ask);
-        items.put(t("Knowledge Library","नॉलेज लाइब्रेरी"),this::openKnowledge);
-        items.put(t("History","इतिहास"),this::openHistory);
-        items.put(t("Play video link","वीडियो लिंक चलाएँ"),this::mediaLink);
-        items.put(t("Bookmarks","बुकमार्क"),this::bookmarks);
-        items.put(t("Downloads","डाउनलोड"),this::downloads);
-        items.put(t("Files","फ़ाइलें"),this::files);
-        items.put(t("Privacy controls","गोपनीयता"),this::protections);
-        items.put(t("Settings","सेटिंग्स"),this::openSettings);
-        items.put(guest?t("End private session","निजी सत्र बंद करें"):t("Private browsing","निजी ब्राउज़िंग"),this::privateMode);
-        items.put(t("Language","भाषा"),this::language);
         Dialog sheet = new Dialog(this);
         sheet.requestWindowFeature(Window.FEATURE_NO_TITLE);
         ScrollView scroll = new ScrollView(this);
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackground(round(Color.WHITE,22));
-        panel.setPadding(dp(12),dp(10),dp(12),dp(16));
-        for(Map.Entry<String,Runnable> entry:items.entrySet()) {
-            Button option=button(entry.getKey(),()->{sheet.dismiss(); entry.getValue().run();});
-            option.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-            option.setPadding(dp(18),0,dp(12),0);
-            panel.addView(option,-1,dp(48));
+        panel.setBackground(round(theme.surface, 24));
+        panel.setPadding(dp(14), dp(12), dp(14), dp(18));
+
+        TextView sheetTitle = new TextView(this);
+        sheetTitle.setText(t("browserOS — All Features","browserOS — सभी सुविधाएँ"));
+        sheetTitle.setTextSize(17);
+        sheetTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        sheetTitle.setTextColor(theme.text);
+        sheetTitle.setPadding(dp(8), dp(4), dp(8), dp(2));
+        panel.addView(sheetTitle);
+
+        if (current != null) {
+            menuSection(panel, t("This Page", "यह पेज"));
+            menuRow(panel, sheet, "play", Theme.BRAND_ORANGE, t("Video Player","वीडियो प्लेयर"),
+                t("Open detected video with gestures & save","जेस्चर व डाउनलोड के साथ चलाएँ"), this::video);
+            menuRow(panel, sheet, "search", Theme.BRAND_CYAN, t("Find in Page","पेज पर खोजें"),
+                t("Search text inside current webpage","इस पेज में शब्द खोजें"), this::findInPage);
+            menuRow(panel, sheet, "globe", theme.text, desktopTabs.contains(current)?t("Mobile Site","मोबाइल साइट"):t("Desktop Site","डेस्कटॉप साइट"),
+                t("Switch user-agent for this tab","इस टैब का लेआउट बदलें"), this::toggleDesktopMode);
+            String url = current.getUrl();
+            if (!guest && url != null && Policy.secure(url) != null) {
+                menuRow(panel, sheet, "book", GREEN, t("Save Article Offline","लेख ऑफ़लाइन सहेजें"),
+                    t("Store text in Knowledge Library (FTS4)","नॉलेज लाइब्रेरी में सहेजें"), this::saveArticleOffline);
+                menuRow(panel, sheet, "download", theme.text, t("Print / Save PDF","प्रिंट / PDF सहेजें"),
+                    t("Export this webpage as PDF","PDF के रूप में सहेजें"), this::printPdf);
+                Set<String> set = saved();
+                menuRow(panel, sheet, "bookmark", Theme.BRAND_RED,
+                    set.contains(url)?t("Remove Bookmark","बुकमार्क हटाएँ"):t("Save Bookmark","बुकमार्क जोड़ें"),
+                    url, () -> {
+                        if (!set.add(url)) set.remove(url);
+                        prefs.edit().putStringSet("saved",set).apply();
+                    });
+            }
+            menuRow(panel, sheet, "reload", theme.text, t("Reload","फिर लोड करें"),
+                t("Refresh current tab","पेज रीफ़्रेश करें"), current::reload);
+            menuRow(panel, sheet, "close", Theme.BRAND_RED, t("Close Tab","टैब बंद करें"),
+                t("Moves URL to recently closed","हाल ही में बंद सूची में रखें"), this::closeTab);
         }
+
+        menuSection(panel, t("AI & Local Models", "AI और लोकल मॉडल"));
+        menuRow(panel, sheet, "assistant", Theme.BRAND_RED, t("Run AI on Phone (Qwen / Llama)","फ़ोन पर AI चलाएँ (Qwen / Llama)"),
+            t("Download GGUF models & connect Termux llama-server","मॉडल डाउनलोड करें और चलाएँ"), this::openLocalModels);
+        menuRow(panel, sheet, "assistant", Theme.BRAND_ORANGE, t("browserOS AI Workspace","browserOS AI कार्यक्षेत्र"),
+            t("Pulse, Studio (8 agents), Skills (11), Dev Tools & Lab","पल्स, स्टूडियो, कौशल और लैब"), this::openAiHub);
+        menuRow(panel, sheet, "globe", Theme.BRAND_CYAN, t("browserOS Agent","browserOS एजेंट"),
+            t("Autonomous research with permission approvals","अनुमति-आधारित स्वायत्त शोध"), this::openAgent);
+        menuRow(panel, sheet, "assistant", GREEN, t("Ask browserOS","browserOS से पूछें"),
+            t("Quick offline page search or BYOK chat","त्वरित खोज या अपनी कुंजी से चैट"), this::ask);
+        menuRow(panel, sheet, "book", Theme.BRAND_CYAN, t("Knowledge Library","नॉलेज लाइब्रेरी"),
+            t("Search saved articles, notes & reports","सहेजे लेख, नोट्स और रिपोर्ट"), this::openKnowledge);
+        menuRow(panel, sheet, "plus", theme.text, t("Developer Tools","डेवलपर टूल्स"),
+            t("Offline JSON, SHA-256, Base64 & Regex","ऑफ़लाइन डेवलपर उपयोगिताएँ"),
+            () -> new DevToolsScreen(this, theme, hindi).show());
+
+        menuSection(panel, t("Browse & Files", "ब्राउज़ और फ़ाइलें"));
+        menuRow(panel, sheet, "search", Theme.BRAND_ORANGE, t("browserOS Search","browserOS खोज"),
+            t("Search tabs, history, notes & web together","टैब, इतिहास, नोट्स और वेब खोजें"), this::openUnifiedSearch);
+        menuRow(panel, sheet, "globe", Theme.BRAND_CYAN, t("browserOS Spaces","browserOS स्पेसेज़"),
+            t("Personal, Work, Study or Research context","लॉजिकल कार्यक्षेत्र चुनें"), this::pickSpace);
+        menuRow(panel, sheet, "reload", theme.text, t("History","इतिहास"),
+            t("Search or clear visited pages","देखे गए पेज देखें या साफ़ करें"), this::openHistory);
+        menuRow(panel, sheet, "bookmark", Theme.BRAND_RED, t("Bookmarks","बुकमार्क"),
+            t("Open saved HTTPS links","सहेजे गए लिंक खोलें"), this::bookmarks);
+        menuRow(panel, sheet, "download", Theme.BRAND_ORANGE, t("Downloads","डाउनलोड"),
+            t("Concurrent queue with pause/resume","सक्रिय और पूरे डाउनलोड"), this::downloads);
+        menuRow(panel, sheet, "book", GREEN, t("Offline Files","ऑफ़लाइन फ़ाइलें"),
+            t("Folders, rename, search & share videos","फ़ोल्डर, नाम बदलें व शेयर करें"), this::files);
+        menuRow(panel, sheet, "play", Theme.BRAND_CYAN, t("Play Video Link","वीडियो लिंक चलाएँ"),
+            t("Open public MP4 or HLS .m3u8 URL","सीधा वीडियो लिंक चलाएँ"), this::mediaLink);
+
+        menuSection(panel, t("Privacy & Settings", "गोपनीयता और सेटिंग्स"));
+        menuRow(panel, sheet, "shield", GREEN, t("Privacy Controls","गोपनीयता नियंत्रण"),
+            t("Ad/tracker blocker & script toggle","विज्ञापन व ट्रैकर रोकथाम"), this::protections);
+        menuRow(panel, sheet, "private_mode", Theme.BRAND_CYAN,
+            guest?t("End Private Session","निजी सत्र बंद करें"):t("Private Browsing","निजी ब्राउज़िंग"),
+            t("Isolated :private process & screenshot lock","अलग प्रक्रिया व स्क्रीनशॉट लॉक"), this::privateMode);
+        menuRow(panel, sheet, "menu", Theme.BRAND_ORANGE, t("Settings & Themes","सेटिंग्स और थीम"),
+            t("AMOLED/Dark/Light, search engine, AI keys","थीम, सर्च इंजन और API कुंजियाँ"), this::openSettings);
+        menuRow(panel, sheet, "globe", theme.text, t("Language (English / हिन्दी)","भाषा (English / हिन्दी)"),
+            t("Switch app language anytime","ऐप की भाषा बदलें"), this::language);
+
         scroll.addView(panel);
         sheet.setContentView(scroll);
-        Window window=sheet.getWindow();
+        Window window = sheet.getWindow();
         window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         window.setGravity(Gravity.BOTTOM);
-        window.setLayout(-1,-2);
+        window.setLayout(-1, Math.round(getResources().getDisplayMetrics().heightPixels * 0.85f));
         sheet.show();
     }
 

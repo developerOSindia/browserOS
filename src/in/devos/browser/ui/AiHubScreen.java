@@ -54,6 +54,9 @@ public final class AiHubScreen {
         scroll.addView(list);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
+        addCard(list, t("Run AI on Phone (Qwen / Llama)", "फ़ोन पर AI चलाएँ (Qwen / Llama)"),
+            t("Download quantized GGUF models, manage storage, and connect localhost server", "मॉडल डाउनलोड करें और ऑफ़लाइन सेटअप करें"),
+            () -> new LocalModelsScreen(activity, theme, hindi).show());
         addCard(list, t("Autonomous Agent", "स्वायत्त एजेंट"),
             t("Research, summarize, and run permission-checked browser tasks", "अनुमति-आधारित शोध और ब्राउज़र कार्य"),
             () -> { dialog.dismiss(); listener.onOpenAgent(); });
@@ -106,22 +109,7 @@ public final class AiHubScreen {
     }
 
     private void showModels() {
-        DeviceCapabilityManager.Profile p = DeviceCapabilityManager.inspect(activity);
-        StringBuilder sb = new StringBuilder();
-        sb.append(t("Safe RAM budget: ", "सुरक्षित RAM बजट: ")).append(p.safeModelRamBudgetMb).append(" MB\n")
-            .append(t("Note: Connect Ollama/LM Studio or llama.cpp server locally for inference.\n\n",
-                      "नोट: स्थानीय मॉडल चलाने के लिए Ollama/LM Studio सर्वर से जोड़ें।\n\n"));
-        for (ModelCatalog.Entry m : ModelCatalog.MODELS) {
-            boolean fit = m.compatibleWith(p);
-            sb.append(fit ? "✓ " : "✕ ").append(m.name)
-                .append(" (").append(m.quantization).append(", ").append(m.sizeMb).append(" MB)\n")
-                .append("   ").append(m.license).append(" · ").append(m.notes).append("\n\n");
-        }
-        new AlertDialog.Builder(activity)
-            .setTitle(t("Local Model Catalog", "स्थानीय मॉडल सूची"))
-            .setMessage(sb.toString().trim())
-            .setPositiveButton(t("OK", "ठीक है"), null)
-            .show();
+        new LocalModelsScreen(activity, theme, hindi).show();
     }
 
     private void showSkills() {

@@ -17,7 +17,10 @@ javac -d build/tests \
     src/in/devos/browser/agent/PermissionGateway.java \
     src/in/devos/browser/agent/AgentController.java \
     src/in/devos/browser/agent/SkillRegistry.java \
+    src/in/devos/browser/agent/AgentStudio.java \
     src/in/devos/browser/ai/SmartModelRouter.java \
+    src/in/devos/browser/ai/ResourceManager.java \
+    src/in/devos/browser/ai/DevOsServerGuard.java \
     tests/*.java
 java -ea -cp build/tests in.devos.browser.PolicyTest
 java -ea -cp build/tests in.devos.browser.MediaTest

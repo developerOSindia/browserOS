@@ -28,6 +28,11 @@ Status labels: **Implemented & tested** · **Implemented (unverified on device)*
 | ModelCatalog | Implemented & compiled | Metadata, licenses, RAM/storage checks for 7 quantized families (SmolLM, Qwen, Llama, Gemma, Phi) |
 | AI Hub UI & Support DevOS | Implemented & compiled | Unified hub for Agent, Chat, Knowledge, Device Info, Models, 11 Skills, Settings, Support DevOS |
 | Declarative SkillRegistry (11 built-in) | Implemented & tested (JVM) | Explicit native tool allowlists; never executes imported code |
+| AgentStudio (8 specialized agents) | Implemented & tested (JVM) | Research, Study, Shopping, Coding, News, Translator, Files, Productivity |
+| ResourceManager (Eco/Balanced/Turbo) | Implemented & tested (JVM) | Always enforces low-memory, thermal, and low-battery caps |
+| DevOsServerGuard | Implemented & tested (JVM) | Constant-time bearer token auth, localhost default, per-minute rate limit |
+| Offline Developer Tools | Implemented & compiled | JSON formatter, SHA-256, Base64 encode/decode, Regex tester (`DevToolsScreen`) |
+| Android Share menu integration | Implemented & compiled | `ACTION_SEND` (`text/plain`) opens HTTPS URL or searches text |
 | Streamable HTTP MCP client | Implemented & compiled | `tools/list` & `tools/call` with SSRF guard, timeouts, no stdio/shell |
 | Android Keystore API key vault | Implemented (unverified on device) | AES-256-GCM (`KeyStoreVault`); disabled in private mode |
 | Knowledge Library (SQLite FTS4) | Implemented (unverified on device) | `KnowledgeScreen` + notes, saved articles, agent reports |

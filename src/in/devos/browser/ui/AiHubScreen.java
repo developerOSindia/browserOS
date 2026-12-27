@@ -75,6 +75,15 @@ public final class AiHubScreen {
         addCard(list, t("Providers & Settings", "प्रदाता व सेटिंग्स"),
             t("xAI Grok, Gemini, OpenAI, Claude, Groq, Ollama, LM Studio", "अपनी कुंजी (Keystore एन्क्रिप्टेड)"),
             () -> { dialog.dismiss(); listener.onOpenSettings(); });
+        addCard(list, t("Agent Studio (8 built-in)", "एजेंट स्टूडियो"),
+            t("Research, Study, Shopping, Coding, News, Translation, Files & Productivity", "विशेषज्ञ एजेंट प्रोफ़ाइल"),
+            this::showAgentStudio);
+        addCard(list, t("Developer Tools", "डेवलपर टूल्स"),
+            t("Offline JSON formatter, SHA-256, Base64, Regex tester", "ऑफ़लाइन डेवलपर उपयोगिताएँ"),
+            () -> new DevToolsScreen(activity, theme, hindi).show());
+        addCard(list, t("Resource Manager", "रिसोर्स मैनेजर"),
+            t("Eco / Balanced / Turbo budgets with mandatory safety caps", "बैटरी व तापमान सुरक्षा"),
+            this::showResourceBudgets);
         addCard(list, t("Support DevOS", "DevOS का समर्थन करें"),
             MonetizationManager.statusSummary(activity, hindi),
             this::showSupport);
@@ -121,6 +130,46 @@ public final class AiHubScreen {
         }
         new AlertDialog.Builder(activity)
             .setTitle(t("Built-in Declarative Skills", "बिल्ट-इन कौशल"))
+            .setMessage(sb.toString().trim())
+            .setPositiveButton(t("OK", "ठीक है"), null)
+            .show();
+    }
+
+    private void showAgentStudio() {
+        in.devos.browser.agent.AgentStudio studio = new in.devos.browser.agent.AgentStudio();
+        StringBuilder sb = new StringBuilder();
+        for (in.devos.browser.agent.AgentStudio.Profile p : studio.all()) {
+            sb.append("• ").append(p.name).append(" (max ").append(p.maxSteps).append(" steps)\n")
+                .append("  ").append(p.role).append("\n")
+                .append("  Tools: ").append(String.join(", ", p.allowedTools)).append("\n\n");
+        }
+        new AlertDialog.Builder(activity)
+            .setTitle(t("DevOS Agent Studio", "एजेंट स्टूडियो"))
+            .setMessage(sb.toString().trim())
+            .setPositiveButton(t("Open Agent", "एजेंट खोलें"), (d, i) -> {
+                dialog.dismiss();
+                listener.onOpenAgent();
+            })
+            .setNegativeButton(t("Close", "बंद करें"), null)
+            .show();
+    }
+
+    private void showResourceBudgets() {
+        DeviceCapabilityManager.Profile p = DeviceCapabilityManager.inspect(activity);
+        StringBuilder sb = new StringBuilder();
+        for (ResourceManager.Mode m : ResourceManager.Mode.values()) {
+            ResourceManager.Budget b = ResourceManager.computeBudget(
+                m, p.safeModelRamBudgetMb, p.cpuCores, p.batteryPct, p.charging,
+                p.isThermallyThrottled(), p.lowMemory);
+            sb.append("• ").append(m.label(hindi)).append(": ")
+                .append("ctx ").append(b.maxContextTokens)
+                .append(", threads ").append(b.maxThreads)
+                .append(", steps ").append(b.maxAgentSteps)
+                .append(b.allowInference ? "" : " [PAUSED]")
+                .append("\n  ").append(b.reason).append("\n\n");
+        }
+        new AlertDialog.Builder(activity)
+            .setTitle(t("Resource Budgets", "रिसोर्स बजट"))
             .setMessage(sb.toString().trim())
             .setPositiveButton(t("OK", "ठीक है"), null)
             .show();

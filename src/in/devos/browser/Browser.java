@@ -159,7 +159,16 @@ public class Browser extends Activity {
         saveVideo.setTextColor(Color.WHITE);
         saveVideo.setElevation(dp(5));
         saveVideo.setBackground(round(theme.accent,24));
-        String url = Policy.secure(getIntent().getDataString()==null ? "" : getIntent().getDataString());
+        String incoming = getIntent().getDataString();
+        if (incoming == null && Intent.ACTION_SEND.equals(getIntent().getAction())) {
+            String shared = getIntent().getStringExtra(Intent.EXTRA_TEXT);
+            if (shared != null && !shared.trim().isEmpty()) {
+                String trimmed = shared.trim();
+                String secureShared = Policy.secure(trimmed);
+                incoming = secureShared != null ? cleanUrl(secureShared) : searchUrl(trimmed);
+            }
+        }
+        String url = Policy.secure(incoming == null ? "" : incoming);
         if (url != null) {
             if (media(url)) { home(); openMedia(url); }
             else open(url);

@@ -1,6 +1,8 @@
 package in.devos.browser;
 
 import in.devos.browser.agent.*;
+import in.devos.browser.ai.DevOsServerGuard;
+import in.devos.browser.ai.ResourceManager;
 import in.devos.browser.ai.SmartModelRouter;
 import in.devos.browser.privacy.PrivacyEngine;
 import java.util.*;
@@ -15,7 +17,9 @@ public final class AgentPrivacyTest {
         testApprovalDeniedAndCancel();
         testSmartModelRouter();
         testSkillRegistry();
-        System.out.println("Privacy, Router, Skills, and Agent checks passed");
+        testResourceManagerAndStudio();
+        testServerGuard();
+        System.out.println("Privacy, Router, Skills, Studio, Resource, ServerGuard, and Agent checks passed");
     }
 
     static void testTrackingParams() {
@@ -170,6 +174,40 @@ public final class AgentPrivacyTest {
         assertTrue(reg.all().size() == 11);
         assertTrue(reg.get("web_research").allowedTools.contains("export_report"));
         assertTrue(!reg.get("file_org").allowedTools.contains("delete_file"));
+    }
+
+    static void testResourceManagerAndStudio() {
+        // Turbo must still pause under severe thermal throttling or low memory
+        ResourceManager.Budget thermal = ResourceManager.computeBudget(
+            ResourceManager.Mode.TURBO, 3000, 8, 80, false, true, false);
+        assertTrue(!thermal.allowInference && thermal.unloadIdleModel);
+
+        ResourceManager.Budget lowMem = ResourceManager.computeBudget(
+            ResourceManager.Mode.TURBO, 200, 8, 90, true, false, true);
+        assertTrue(!lowMem.allowInference && lowMem.maxThreads == 1);
+
+        ResourceManager.Budget eco = ResourceManager.computeBudget(
+            ResourceManager.Mode.ECO, 2500, 8, 70, false, false, false);
+        assertTrue(eco.allowInference && eco.unloadIdleModel && eco.maxContextTokens == 1024);
+
+        AgentStudio studio = new AgentStudio();
+        assertTrue(studio.all().size() == 8);
+        assertTrue(studio.get("shopping").allowsTool("compare_pages"));
+        assertTrue(!studio.get("shopping").allowsTool("submit_form"));
+    }
+
+    static void testServerGuard() {
+        String token = DevOsServerGuard.generateToken();
+        assertTrue(token.startsWith("dvs_") && token.length() >= 32);
+        DevOsServerGuard guard = new DevOsServerGuard(token, 2, false);
+        assertTrue(guard.isClientAllowed("127.0.0.1"));
+        assertTrue(!guard.isClientAllowed("192.168.1.42"));
+        assertTrue(guard.isAuthorized("Bearer " + token));
+        assertTrue(!guard.isAuthorized("Bearer wrong"));
+        assertTrue(guard.allowRequest(1000L));
+        assertTrue(guard.allowRequest(2000L));
+        assertTrue(!guard.allowRequest(3000L));
+        assertTrue(guard.allowRequest(62_000L));
     }
 
     static Map<String, String> map(String k, String v) {

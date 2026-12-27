@@ -9,8 +9,31 @@ android {
         applicationId 'in.devos.browser'
         minSdk 29
         targetSdk 35
-        versionCode 8
-        versionName '0.8'
+        versionCode 9
+        versionName '0.9'
+    }
+    buildFeatures {
+        buildConfig true
+    }
+    flavorDimensions 'distribution'
+    productFlavors {
+        foss {
+            dimension 'distribution'
+            versionNameSuffix '-foss'
+        }
+        standard {
+            dimension 'distribution'
+        }
+        pro {
+            dimension 'distribution'
+            applicationIdSuffix '.pro'
+            versionNameSuffix '-pro'
+        }
+        dev {
+            dimension 'distribution'
+            applicationIdSuffix '.dev'
+            versionNameSuffix '-dev'
+        }
     }
     sourceSets.main {
         manifest.srcFile 'AndroidManifest.xml'

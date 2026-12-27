@@ -10,6 +10,9 @@ import android.webkit.*;
 import android.widget.*;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import in.devos.browser.privacy.PrivacyEngine;
+import in.devos.browser.storage.DevOsDb;
+import in.devos.browser.ui.*;
 
 public class Browser extends Activity {
     static final int NAVY = 0xff11244a, GREEN = 0xff006b51;
@@ -59,6 +62,12 @@ public class Browser extends Activity {
     Button tabsButton;
     WebView current;
     ArrayList<WebView> tabs = new ArrayList<>();
+    HashSet<WebView> desktopTabs = new HashSet<>();
+    HashSet<WebView> pinnedTabs = new HashSet<>();
+    ArrayDeque<String> recentlyClosed = new ArrayDeque<>();
+    ValueCallback<Uri[]> fileUploadCallback;
+    static final int REQ_FILE_UPLOAD = 4102;
+    Theme theme;
     AtomicInteger blocked = new AtomicInteger();
     volatile boolean shield;
     boolean hindi;
@@ -86,6 +95,7 @@ public class Browser extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         guest = this instanceof PrivateBrowser;
+        theme = Theme.load(this);
         new Thread(filters).start();
         prefs = getPreferences(0);
         languageFile = new android.util.AtomicFile(new java.io.File(getFilesDir(),"language"));
@@ -94,7 +104,7 @@ public class Browser extends Activity {
         shield = prefs.getBoolean("shield",true);
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.WHITE);
+        root.setBackgroundColor(theme.bg);
         root.setOnApplyWindowInsetsListener((v,i) -> {
             v.setPadding(i.getSystemWindowInsetLeft(), i.getSystemWindowInsetTop(),
                 i.getSystemWindowInsetRight(), i.getSystemWindowInsetBottom());
@@ -102,51 +112,74 @@ public class Browser extends Activity {
         });
         setContentView(root);
         bar = new LinearLayout(this);
+        bar.setBackgroundColor(theme.surface);
         root.addView(bar,-1,dp(56));
         shieldButton = action(guest?"private_mode":"shield",GREEN,this::protections);
         bar.addView(shieldButton,dp(48),dp(48));
         address = new EditText(this);
         address.setSingleLine();
         address.setTextSize(15);
+        address.setTextColor(theme.text);
+        address.setHintTextColor(theme.textMuted);
         address.setSelectAllOnFocus(true);
         address.setInputType(17);
         address.setImeOptions(2);
-        address.setBackground(round(0xfff1f4f8,24));
+        address.setBackground(round(theme.surfaceAlt,24));
         address.setPadding(dp(16),0,dp(12),0);
         address.setOnEditorActionListener(this::submit);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.addView(address,new LinearLayout.LayoutParams(0,dp(44),1));
         tabsButton = button("0",this::showTabs);
         tabsButton.setTypeface(Typeface.DEFAULT_BOLD);
-        reload = action("reload",NAVY,()->{ if(current!=null) current.reload(); });
+        reload = action("reload",theme.text,()->{ if(current!=null) current.reload(); });
         bar.addView(reload,dp(48),dp(48));
         stage = new FrameLayout(this);
         root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
         bottom = new LinearLayout(this);
         root.addView(bottom,-1,dp(58));
         bottom.setElevation(dp(8));
-        bottom.setBackgroundColor(Color.WHITE);
-        nav(action("back",NAVY,this::onBackPressed));
-        nav(action("forward",NAVY,()->{if(current!=null && current.canGoForward()) current.goForward();}));
-        nav(action("menu",ORANGE,this::menu));
+        bottom.setBackgroundColor(theme.surface);
+        nav(action("back",theme.text,this::onBackPressed));
+        nav(action("forward",theme.text,()->{if(current!=null && current.canGoForward()) current.goForward();}));
+        nav(action("menu",theme.accent,this::menu));
         FrameLayout tabSlot = new FrameLayout(this);
-        android.graphics.drawable.GradientDrawable badge = round(Color.WHITE,6);
-        badge.setStroke(dp(2),NAVY);
+        android.graphics.drawable.GradientDrawable badge = round(theme.surface,6);
+        badge.setStroke(dp(2),theme.text);
         tabsButton.setStateListAnimator(null);
         tabsButton.setBackground(badge);
         tabsButton.setPadding(0,0,0,0);
         tabsButton.setTextSize(13);
+        tabsButton.setTextColor(theme.text);
         tabSlot.addView(tabsButton,new FrameLayout.LayoutParams(dp(26),dp(26),Gravity.CENTER));
         tabSlot.setOnClickListener(v->showTabs());
         bottom.addView(tabSlot,new LinearLayout.LayoutParams(0,-1,1));
-        nav(action("home",NAVY,this::home));
+        nav(action("home",theme.text,this::home));
         saveVideo = button("",this::video);
         localize();
         saveVideo.setTextColor(Color.WHITE);
         saveVideo.setElevation(dp(5));
-        saveVideo.setBackground(round(0xffd85005,24));
+        saveVideo.setBackground(round(theme.accent,24));
         String url = Policy.secure(getIntent().getDataString()==null ? "" : getIntent().getDataString());
-        if (url == null) home(); else if(media(url)){ home(); openMedia(url); } else open(url);
+        if (url != null) {
+            if (media(url)) { home(); openMedia(url); }
+            else open(url);
+        } else {
+            restoreSessionIfEnabled();
+            home();
+        }
+    }
+
+    String searchUrl(String query) {
+        SharedPreferences bp = getSharedPreferences("devos_browser_prefs", MODE_PRIVATE);
+        int idx = bp.getInt("search_engine", 0);
+        String template = PrivacyEngine.SEARCH_ENGINES[
+            Math.max(0, Math.min(PrivacyEngine.SEARCH_ENGINES.length - 1, idx))][1];
+        return template.replace("{query}", Uri.encode(query));
+    }
+
+    String cleanUrl(String url) {
+        SharedPreferences bp = getSharedPreferences("devos_browser_prefs", MODE_PRIVATE);
+        return bp.getBoolean("strip_tracking", true) ? PrivacyEngine.stripTrackingParams(url) : url;
     }
 
     boolean submit(TextView v,int id,KeyEvent event) {
@@ -156,7 +189,8 @@ public class Browser extends Activity {
         String target = Policy.secure(s);
         if (target == null && s.contains(".") && !s.contains(":"))
             target = Policy.secure("https://" + s);
-        if (target == null) target = "https://duckduckgo.com/?q=" + Uri.encode(s);
+        if (target == null) target = searchUrl(s);
+        else target = cleanUrl(target);
         getSystemService(android.view.inputmethod.InputMethodManager.class)
             .hideSoftInputFromWindow(v.getWindowToken(),0);
         if(media(target)) openMedia(target); else open(target);
@@ -174,7 +208,7 @@ public class Browser extends Activity {
         panel.setPadding(dp(16),dp(38),dp(16),dp(16));
         panel.setBackground(new android.graphics.drawable.GradientDrawable(
             android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[]{guest?0xffe4e5ff:0xffffdfc6,0xfff6f8fb,0xfff6f8fb}));
+            new int[]{guest?theme.homeTopPrivate:theme.homeTop,theme.bg,theme.bg}));
         LinearLayout brand = new LinearLayout(this);
         brand.setGravity(Gravity.CENTER);
         ImageView logo = new ImageView(this);
@@ -184,36 +218,37 @@ public class Browser extends Activity {
         title.setText(guest?t("Private browsing","निजी ब्राउज़िंग"):t("DevOS Browser","डेवओएस ब्राउज़र"));
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextSize(23);
-        title.setTextColor(NAVY);
+        title.setTextColor(theme.text);
         title.setPadding(dp(10),0,0,0);
         brand.addView(title);
         panel.addView(brand,-1,dp(60));
         EditText search = new EditText(this);
         search.setSingleLine();
         search.setTextSize(16);
+        search.setTextColor(theme.text);
         search.setHint(address.getHint());
-        search.setHintTextColor(0xff606b7c);
+        search.setHintTextColor(theme.textMuted);
         search.setInputType(17);
         search.setImeOptions(3);
         search.setOnEditorActionListener(this::submit);
-        search.setCompoundDrawables(icon("search",ORANGE),null,null,null);
+        search.setCompoundDrawables(icon("search",theme.accent),null,null,null);
         search.setCompoundDrawablePadding(dp(12));
         search.setPadding(dp(18),0,dp(12),0);
-        search.setBackground(round(Color.WHITE,30));
+        search.setBackground(round(theme.surface,30));
         search.setElevation(dp(3));
         LinearLayout.LayoutParams box = new LinearLayout.LayoutParams(-1,dp(56));
         box.setMargins(0,dp(18),0,dp(24));
         panel.addView(search,box);
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
-        grid.setBackground(round(Color.WHITE,22));
+        grid.setBackground(round(theme.surface,22));
         grid.setPadding(0,dp(6),0,dp(6));
         panel.addView(grid,-1,-2);
         LinearLayout row = row(grid);
         tile(row,"globe",t("YouTube","यूट्यूब"),()->open("https://www.youtube.com/"));
         tile(row,"play",t("Player","प्लेयर"),this::mediaLink);
-        tile(row,"book",t("Wikipedia","विकिपीडिया"),()->open(hindi?"https://hi.wikipedia.org/":"https://en.wikipedia.org/"));
-        tile(row,"assistant",t("Ask DevOS","सहायक"),this::ask);
+        tile(row,"book",t("Knowledge","नॉलेज"),this::openKnowledge);
+        tile(row,"assistant",t("Agent","एजेंट"),this::openAgent);
         row = row(grid);
         tile(row,"bookmark",t("Files","फ़ाइलें"),this::files);
         tile(row,"download",t("Downloads","डाउनलोड"),this::downloads);
@@ -222,8 +257,8 @@ public class Browser extends Activity {
         Button status = button(shield?t("Ads and trackers blocked  ·  ","रोके गए विज्ञापन और ट्रैकर  ·  ")+blocked.get():
             t("Ad blocking off","विज्ञापन रोकना बंद"),this::protections);
         status.setTextSize(14);
-        status.setTextColor(shield?GREEN:NAVY);
-        status.setBackground(round(shield?0xffddf4ea:Color.WHITE,16));
+        status.setTextColor(shield?(theme.isDark()?0xff6ee7b7:GREEN):theme.text);
+        status.setBackground(round(shield?(theme.isDark()?0xff0d2f24:0xffddf4ea):theme.surface,16));
         LinearLayout.LayoutParams strip = new LinearLayout.LayoutParams(-1,dp(50));
         strip.topMargin = dp(16);
         panel.addView(status,strip);
@@ -343,9 +378,14 @@ public class Browser extends Activity {
                     String raw = req.getUrl().toString();
                     String safe = Policy.secure(raw);
                     if (safe == null) return true;
-                    if (safe.equals(raw)) return false;
-                    if (req.isForMainFrame()) view.loadUrl(safe);
+                    String cleaned = cleanUrl(safe);
+                    if (cleaned.equals(raw)) return false;
+                    if (req.isForMainFrame()) view.loadUrl(cleaned);
                     return true;
+                }
+                public void onReceivedSslError(WebView view, SslErrorHandler handler, android.net.http.SslError error) {
+                    handler.cancel();
+                    if (view == current) say(t("Connection blocked: SSL certificate error","कनेक्शन रोका गया: SSL त्रुटि"));
                 }
                 public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
                     if (!shield || req.isForMainFrame()) return null;
@@ -358,6 +398,9 @@ public class Browser extends Activity {
                     return null;
                 }
                 public void onPageFinished(WebView v,String url) {
+                    if (!guest && url != null && url.startsWith("https://")) {
+                        DevOsDb.get(Browser.this).recordVisit(url, v.getTitle());
+                    }
                     if (shield && !strict) v.evaluateJavascript(
                         "(function(){let s=document.createElement('style');s.id='devos-filter';s.textContent='ins.adsbygoogle,[id^=google_ads_iframe],.ad-banner,.ad-slot,[data-ad-slot],.adsbox{display:none!important}';document.head.appendChild(s)})()",null);
                 }
@@ -380,6 +423,25 @@ public class Browser extends Activity {
                     overlay(12);
                 }
                 public void onHideCustomView() { exitVideo(); }
+                public void onPermissionRequest(PermissionRequest request) {
+                    new AlertDialog.Builder(Browser.this)
+                        .setTitle(t("Site permission request","वेबसाइट अनुमति"))
+                        .setMessage(request.getOrigin().getHost()+"\n"+Arrays.toString(request.getResources()))
+                        .setNegativeButton(t("Deny","अस्वीकार"),(d,i)->request.deny())
+                        .setPositiveButton(t("Allow","अनुमति दें"),(d,i)->request.grant(request.getResources()))
+                        .show();
+                }
+                public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                    if (fileUploadCallback != null) fileUploadCallback.onReceiveValue(null);
+                    fileUploadCallback = cb;
+                    try {
+                        startActivityForResult(params.createIntent(), REQ_FILE_UPLOAD);
+                        return true;
+                    } catch (Exception e) {
+                        fileUploadCallback = null;
+                        return false;
+                    }
+                }
             });
             w.setDownloadListener((fileUrl,ua,disposition,mime,size) -> {
                 if (w == current) { if(stream(fileUrl)) openMedia(fileUrl); else confirm(fileUrl,mime); }
@@ -576,11 +638,159 @@ public class Browser extends Activity {
         new AlertDialog.Builder(this).setItems(labels.toArray(new String[0]),action).show();
     }
 
+    void openKnowledge() {
+        if (guest) { say(t("Open Knowledge from a regular tab","नॉलेज सामान्य टैब से खोलें")); return; }
+        new KnowledgeScreen(this, theme, hindi, this::open).show();
+    }
+
+    void openHistory() {
+        if (guest) { say(t("History is disabled in private mode","निजी मोड में इतिहास बंद है")); return; }
+        new HistoryScreen(this, theme, hindi, this::open).show();
+    }
+
+    void openSettings() {
+        new SettingsScreen(this, theme, hindi, guest, new SettingsScreen.Listener() {
+            @Override public void onThemeChanged() { recreate(); }
+            @Override public void onClearBrowsingData() {
+                CookieManager.getInstance().removeAllCookies(null);
+                CookieManager.getInstance().flush();
+            }
+        }).show();
+    }
+
+    void openAgent() {
+        new AgentScreen(this, theme, hindi, guest, new AgentScreen.Bridge() {
+            @Override public String currentUrl() { return current == null ? "" : (current.getUrl() == null ? "" : current.getUrl()); }
+            @Override public String currentTitle() { return current == null ? "" : (current.getTitle() == null ? "" : current.getTitle()); }
+            @Override public List<String> listTabs() {
+                List<String> out = new ArrayList<>();
+                for (WebView w : tabs) out.add((w.getTitle() == null ? "" : w.getTitle() + " - ") + (w.getUrl() == null ? "" : w.getUrl()));
+                return out;
+            }
+            @Override public String readPageTextBlocking() {
+                if (current == null) return "";
+                final String[] result = {""};
+                final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+                runOnUiThread(() -> {
+                    if (current == null) { latch.countDown(); return; }
+                    current.evaluateJavascript("document.body ? document.body.innerText.slice(0,12000) : ''", raw -> {
+                        try {
+                            Object v = new org.json.JSONTokener(raw).nextValue();
+                            if (v instanceof String) result[0] = (String) v;
+                        } catch (Exception ignored) {}
+                        latch.countDown();
+                    });
+                });
+                try { latch.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+                return result[0];
+            }
+            @Override public void openUrl(String url) { open(cleanUrl(url)); }
+            @Override public void searchWeb(String query) { open(searchUrl(query)); }
+            @Override public void requestDownload(String url) { confirm(url, "video/*"); }
+        }).show();
+    }
+
+    void findInPage() {
+        if (current == null) return;
+        EditText box = new EditText(this);
+        box.setSingleLine();
+        box.setHint(t("Find on page…","पेज पर खोजें…"));
+        new AlertDialog.Builder(this).setTitle(t("Find in page","पेज पर खोजें")).setView(box)
+            .setNegativeButton(t("Clear","हटाएँ"),(d,i)->current.clearMatches())
+            .setPositiveButton(t("Find","खोजें"),(d,i)->{
+                String q = box.getText().toString().trim();
+                if (!q.isEmpty()) current.findAllAsync(q);
+            }).show();
+    }
+
+    void toggleDesktopMode() {
+        if (current == null) return;
+        boolean next = !desktopTabs.contains(current);
+        if (next) desktopTabs.add(current); else desktopTabs.remove(current);
+        WebSettings s = current.getSettings();
+        s.setUserAgentString(next
+            ? "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+            : null);
+        s.setUseWideViewPort(next);
+        s.setLoadWithOverviewMode(next);
+        current.reload();
+        say(next ? t("Desktop mode on","डेस्कटॉप मोड चालू") : t("Mobile mode on","मोबाइल मोड चालू"));
+    }
+
+    void saveArticleOffline() {
+        if (current == null || guest) return;
+        String url = current.getUrl();
+        String title = current.getTitle();
+        current.evaluateJavascript("document.body ? document.body.innerText.slice(0,25000) : ''", raw -> {
+            String text = "";
+            try {
+                Object v = new org.json.JSONTokener(raw).nextValue();
+                if (v instanceof String) text = (String) v;
+            } catch (Exception ignored) {}
+            if (text.trim().isEmpty()) { say(t("Nothing to save","सहेजने के लिए पाठ नहीं मिला")); return; }
+            DevOsDb.get(this).addKnowledge("article", title, url, text, "offline");
+            say(t("Saved to Knowledge Library","नॉलेज लाइब्रेरी में सहेजा गया"));
+        });
+    }
+
+    void printPdf() {
+        if (current == null) return;
+        android.print.PrintManager pm = getSystemService(android.print.PrintManager.class);
+        if (pm == null) return;
+        String jobName = "DevOS-" + System.currentTimeMillis();
+        pm.print(jobName, current.createPrintDocumentAdapter(jobName), null);
+    }
+
+    void restoreSessionIfEnabled() {
+        if (guest) return;
+        SharedPreferences bp = getSharedPreferences("devos_browser_prefs", MODE_PRIVATE);
+        if (!bp.getBoolean("persist_tabs", true)) return;
+        List<DevOsDb.SavedTab> savedTabs = DevOsDb.get(this).loadTabs();
+        tabsButton.setText("" + savedTabs.size());
+        if (!savedTabs.isEmpty()) {
+            // Reopen most recent saved tab lazily on tap from tabs list
+            for (DevOsDb.SavedTab st : savedTabs) {
+                if (Policy.secure(st.url) != null) recentlyClosed.addLast(st.url);
+            }
+        }
+    }
+
+    void saveSession() {
+        if (guest) return;
+        List<DevOsDb.SavedTab> list = new ArrayList<>();
+        for (WebView w : tabs) {
+            String u = w.getUrl();
+            if (u != null && u.startsWith("https://")) {
+                list.add(new DevOsDb.SavedTab(u, w.getTitle(), pinnedTabs.contains(w), desktopTabs.contains(w)));
+            }
+        }
+        DevOsDb.get(this).replaceTabs(list);
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_FILE_UPLOAD && fileUploadCallback != null) {
+            Uri[] result = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+            fileUploadCallback.onReceiveValue(result);
+            fileUploadCallback = null;
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
     void showTabs() {
         List<String> names = new ArrayList<>();
         names.add(t("+ New tab","+ नया टैब"));
-        for (WebView w : tabs) names.add(w.getUrl());
-        choose(names,(d,i)->{ if (i==0) home(); else select(tabs.get(i-1)); });
+        if (!recentlyClosed.isEmpty()) names.add(t("↺ Reopen: ","↺ फिर खोलें: ") + recentlyClosed.peekFirst());
+        for (WebView w : tabs) {
+            String prefix = pinnedTabs.contains(w) ? "📌 " : "";
+            names.add(prefix + (w.getUrl() == null ? t("Tab","टैब") : w.getUrl()));
+        }
+        int offset = recentlyClosed.isEmpty() ? 1 : 2;
+        choose(names,(d,i)->{
+            if (i==0) home();
+            else if (offset == 2 && i == 1) open(recentlyClosed.removeFirst());
+            else select(tabs.get(i - offset));
+        });
     }
 
     Set<String> saved() { return new TreeSet<>(prefs.getStringSet("saved",Collections.emptySet())); }
@@ -593,6 +803,13 @@ public class Browser extends Activity {
 
     void closeTab() {
         WebView old = current;
+        if (old == null) return;
+        if (old.getUrl() != null && old.getUrl().startsWith("https://")) {
+            recentlyClosed.addFirst(old.getUrl());
+            while (recentlyClosed.size() > 10) recentlyClosed.removeLast();
+        }
+        desktopTabs.remove(old);
+        pinnedTabs.remove(old);
         home();
         tabs.remove(old);
         old.destroy();
@@ -621,10 +838,14 @@ public class Browser extends Activity {
         LinkedHashMap<String,Runnable> items = new LinkedHashMap<>();
         if (current != null) {
             items.put(t("Video player","वीडियो प्लेयर"),this::video);
+            items.put(t("Find in page","पेज पर खोजें"),this::findInPage);
+            items.put(desktopTabs.contains(current)?t("Mobile site","मोबाइल साइट"):t("Desktop site","डेस्कटॉप साइट"),this::toggleDesktopMode);
             items.put(t("Reload","फिर लोड करें"),current::reload);
             if (current.canGoForward()) items.put(t("Forward","आगे"),current::goForward);
             String url = current.getUrl();
             if (!guest && url != null && Policy.secure(url)!=null) {
+                items.put(t("Save article offline","लेख ऑफ़लाइन सहेजें"),this::saveArticleOffline);
+                items.put(t("Print / Save PDF","प्रिंट / PDF सहेजें"),this::printPdf);
                 Set<String> set = saved();
                 items.put(set.contains(url)?t("Remove bookmark","बुकमार्क हटाएँ"):t("Save bookmark","बुकमार्क जोड़ें"),()->{
                     if (!set.add(url)) set.remove(url);
@@ -633,12 +854,16 @@ public class Browser extends Activity {
             }
             items.put(t("Close tab","टैब बंद करें"),this::closeTab);
         }
+        items.put(t("DevOS Agent","डेवओएस एजेंट"),this::openAgent);
+        items.put(t("Ask DevOS (Classic)","डेवओएस से पूछें"),this::ask);
+        items.put(t("Knowledge Library","नॉलेज लाइब्रेरी"),this::openKnowledge);
+        items.put(t("History","इतिहास"),this::openHistory);
         items.put(t("Play video link","वीडियो लिंक चलाएँ"),this::mediaLink);
-        items.put(t("Ask DevOS","डेवओएस से पूछें"),this::ask);
         items.put(t("Bookmarks","बुकमार्क"),this::bookmarks);
         items.put(t("Downloads","डाउनलोड"),this::downloads);
         items.put(t("Files","फ़ाइलें"),this::files);
         items.put(t("Privacy controls","गोपनीयता"),this::protections);
+        items.put(t("Settings","सेटिंग्स"),this::openSettings);
         items.put(guest?t("End private session","निजी सत्र बंद करें"):t("Private browsing","निजी ब्राउज़िंग"),this::privateMode);
         items.put(t("Language","भाषा"),this::language);
         Dialog sheet = new Dialog(this);
@@ -671,6 +896,7 @@ public class Browser extends Activity {
         else home();
     }
     @Override protected void onPause() {
+        saveSession();
         if(player!=null) player.pause();
         root.removeCallbacks(detect);
         if (current!=null) current.onPause();

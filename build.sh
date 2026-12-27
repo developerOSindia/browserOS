@@ -6,5 +6,7 @@ mkdir -p build
 if [ ! -f build/test.jks ]; then
     (umask 077; keytool -genkeypair -keystore build/test.jks -storepass android -keypass android -alias test -keyalg RSA -validity 3650 -dname "CN=DevOS Local Test")
 fi
-"${GRADLE:-gradle}" --no-daemon assembleDebug
-cp build/outputs/apk/debug/DevOSBrowser-debug.apk build/DevOS.apk
+FLAVOR="${FLAVOR:-Standard}"
+"${GRADLE:-gradle}" --no-daemon "assemble${FLAVOR}Debug"
+LOWER="$(echo "$FLAVOR" | tr '[:upper:]' '[:lower:]')"
+cp "build/outputs/apk/${LOWER}/debug/DevOSBrowser-${LOWER}-debug.apk" build/DevOS.apk

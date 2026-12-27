@@ -1,0 +1,156 @@
+package in.devos.browser;
+
+import in.devos.browser.agent.*;
+import in.devos.browser.privacy.PrivacyEngine;
+import java.util.*;
+
+public final class AgentPrivacyTest {
+    public static void main(String[] args) {
+        testTrackingParams();
+        testSsrfGuard();
+        testSearchTemplate();
+        testPermissionGateway();
+        testEndToEndResearchAgent();
+        testApprovalDeniedAndCancel();
+        System.out.println("Privacy and Agent checks passed");
+    }
+
+    static void testTrackingParams() {
+        String cleaned = PrivacyEngine.stripTrackingParams(
+            "https://example.com/article?id=42&utm_source=news&utm_medium=email&fbclid=abc123&gclid=xyz#section");
+        assertEquals("https://example.com/article?id=42#section", cleaned);
+
+        String untouched = PrivacyEngine.stripTrackingParams("https://example.com/search?q=android");
+        assertEquals("https://example.com/search?q=android", untouched);
+
+        String allRemoved = PrivacyEngine.stripTrackingParams("https://example.com/?utm_campaign=launch&msclkid=99");
+        assertEquals("https://example.com/", allRemoved);
+    }
+
+    static void testSsrfGuard() {
+        assertTrue(PrivacyEngine.isPublicHttpsUrl("https://en.wikipedia.org/wiki/Android"));
+        assertTrue(!PrivacyEngine.isPublicHttpsUrl("http://en.wikipedia.org/wiki/Android"));
+        assertTrue(!PrivacyEngine.isPublicHttpsUrl("https://localhost/admin"));
+        assertTrue(!PrivacyEngine.isPublicHttpsUrl("https://127.0.0.1:8080/v1"));
+        assertTrue(!PrivacyEngine.isPublicHttpsUrl("https://10.0.0.5/secret"));
+        assertTrue(!PrivacyEngine.isPublicHttpsUrl("https://192.168.1.1/"));
+        assertTrue(!PrivacyEngine.isPublicHttpsUrl("https://172.16.0.1/"));
+        assertTrue(!PrivacyEngine.isPublicHttpsUrl("https://169.254.169.254/latest/meta-data/"));
+        assertTrue(!PrivacyEngine.isPublicHttpsUrl("https://[::1]/"));
+        assertTrue(!PrivacyEngine.isPublicHttpsUrl("https://user:pass@example.com/"));
+        assertTrue(!PrivacyEngine.isPublicHttpsUrl("javascript:alert(1)"));
+        assertTrue(!PrivacyEngine.isPublicHttpsUrl("file:///etc/passwd"));
+    }
+
+    static void testSearchTemplate() {
+        assertTrue(PrivacyEngine.isValidSearchTemplate("https://duckduckgo.com/?q={query}"));
+        assertTrue(!PrivacyEngine.isValidSearchTemplate("http://duckduckgo.com/?q={query}"));
+        assertTrue(!PrivacyEngine.isValidSearchTemplate("https://duckduckgo.com/?q=static"));
+        assertTrue(!PrivacyEngine.isValidSearchTemplate("https://127.0.0.1/?q={query}"));
+    }
+
+    static void testPermissionGateway() {
+        ToolRegistry reg = new ToolRegistry();
+        AgentTool read = reg.get("read_page");
+        AgentTool open = reg.get("open_url");
+        AgentTool dl = reg.get("request_download");
+        AgentTool del = reg.get("delete_file");
+
+        PermissionGateway research = PermissionGateway.defaultFor(AgentMode.RESEARCH);
+        assertEquals(PermissionGateway.Verdict.DENY,
+            research.evaluate(AgentMode.ASSISTANT, read, AgentAction.call("read_page", null, ""), 0, 0, 0).verdict);
+        assertEquals(PermissionGateway.Verdict.ALLOW,
+            research.evaluate(AgentMode.RESEARCH, read, AgentAction.call("read_page", null, ""), 0, 0, 0).verdict);
+        assertEquals(PermissionGateway.Verdict.REQUIRE_APPROVAL,
+            research.evaluate(AgentMode.COPILOT, read, AgentAction.call("read_page", null, ""), 0, 0, 0).verdict);
+        assertEquals(PermissionGateway.Verdict.REQUIRE_APPROVAL,
+            research.evaluate(AgentMode.RESEARCH, dl, AgentAction.call("request_download", map("url", "https://example.com/v.mp4"), ""), 0, 0, 0).verdict);
+        assertEquals(PermissionGateway.Verdict.REQUIRE_APPROVAL,
+            research.evaluate(AgentMode.RESEARCH, del, AgentAction.call("delete_file", map("name", "a.mp4"), ""), 0, 0, 0).verdict);
+        assertEquals(PermissionGateway.Verdict.DENY,
+            research.evaluate(AgentMode.RESEARCH, open, AgentAction.call("open_url", map("url", "https://127.0.0.1/secret"), ""), 0, 0, 0).verdict);
+        assertEquals(PermissionGateway.Verdict.DENY,
+            research.evaluate(AgentMode.RESEARCH, read, AgentAction.call("read_page", null, ""), 0, 0, 2).verdict);
+        assertEquals(PermissionGateway.Verdict.DENY,
+            research.evaluate(AgentMode.RESEARCH, read, AgentAction.call("read_page", null, ""), 12, 0, 0).verdict);
+        assertEquals(PermissionGateway.Verdict.DENY,
+            research.evaluate(AgentMode.RESEARCH, null, AgentAction.call("eval_js", null, ""), 0, 0, 0).verdict);
+
+        // Domain allowlist test
+        PermissionGateway scoped = new PermissionGateway(5, 30_000, 2, Collections.singleton("wikipedia.org"));
+        assertEquals(PermissionGateway.Verdict.ALLOW,
+            scoped.evaluate(AgentMode.RESEARCH, open, AgentAction.call("open_url", map("url", "https://en.wikipedia.org/wiki/Java"), ""), 0, 0, 0).verdict);
+        assertEquals(PermissionGateway.Verdict.REQUIRE_APPROVAL,
+            scoped.evaluate(AgentMode.RESEARCH, open, AgentAction.call("open_url", map("url", "https://evil.example/"), ""), 0, 0, 0).verdict);
+    }
+
+    static void testEndToEndResearchAgent() {
+        ToolRegistry reg = new ToolRegistry();
+        PermissionGateway gw = PermissionGateway.defaultFor(AgentMode.RESEARCH);
+        AgentAuditLog audit = new AgentAuditLog(null);
+        List<String> executed = new ArrayList<>();
+
+        AgentController.Planner planner = new AgentController.Planner() {
+            int step = 0;
+            @Override public AgentAction nextAction(String goal, AgentMode mode, ToolRegistry r, AgentMemory mem) {
+                if (step == 0) { step++; return AgentAction.call("open_url", map("url", "https://en.wikipedia.org/wiki/Android"), "Open source"); }
+                if (step == 1) { step++; return AgentAction.call("read_page", Collections.emptyMap(), "Read source"); }
+                return AgentAction.finish("Android is a mobile operating system.", "Complete");
+            }
+        };
+
+        AgentController.Executor executor = (action, mem) -> {
+            executed.add(action.tool);
+            if ("read_page".equals(action.tool)) {
+                mem.addCitation("https://en.wikipedia.org/wiki/Android", "Android - Wikipedia", "Mobile OS");
+                return "Android is a mobile operating system.";
+            }
+            return "Opened";
+        };
+
+        AgentController controller = new AgentController(reg, gw, planner, executor, (t, a, r) -> false, audit, null);
+        AgentController.Result res = controller.run("Research Android", AgentMode.RESEARCH, new AgentCancellationToken());
+        assertEquals("completed", res.status);
+        assertEquals(2, res.stepsExecuted);
+        assertTrue(res.report.contains("Sources"));
+        assertTrue(res.report.contains("https://en.wikipedia.org/wiki/Android"));
+        assertEquals(Arrays.asList("open_url", "read_page"), executed);
+        assertTrue(audit.entries().size() == 3);
+    }
+
+    static void testApprovalDeniedAndCancel() {
+        ToolRegistry reg = new ToolRegistry();
+        PermissionGateway gw = PermissionGateway.defaultFor(AgentMode.RESEARCH);
+        AgentAuditLog audit = new AgentAuditLog(null);
+        List<String> executed = new ArrayList<>();
+
+        AgentController controller = new AgentController(reg, gw,
+            (g, m, r, mem) -> AgentAction.call("request_download", map("url", "https://example.com/v.mp4"), "Download"),
+            (a, mem) -> { executed.add(a.tool); return "ok"; },
+            (t, a, r) -> false, audit, null);
+        AgentController.Result res = controller.run("Download", AgentMode.RESEARCH, new AgentCancellationToken());
+        assertTrue(executed.isEmpty());
+        assertTrue(audit.entries().stream().anyMatch(e -> "REJECTED".equals(e.decision)));
+
+        AgentCancellationToken cancel = new AgentCancellationToken();
+        cancel.cancel();
+        AgentController.Result cancelled = controller.run("Cancelled task", AgentMode.RESEARCH, cancel);
+        assertEquals("cancelled", cancelled.status);
+    }
+
+    static Map<String, String> map(String k, String v) {
+        Map<String, String> m = new HashMap<>();
+        m.put(k, v);
+        return m;
+    }
+
+    static void assertTrue(boolean cond) {
+        if (!cond) throw new AssertionError("Expected true");
+    }
+
+    static void assertEquals(Object expected, Object actual) {
+        if (!Objects.equals(expected, actual)) {
+            throw new AssertionError("Expected <" + expected + "> but got <" + actual + ">");
+        }
+    }
+}

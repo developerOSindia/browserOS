@@ -28,7 +28,7 @@ public final class MonetizationManager {
 
     public static String statusSummary(Context context, boolean hindi) {
         return hindi
-            ? "100% निःशुल्क · लोकल-फ़र्स्ट · कोई विज्ञापन या सदस्यता नहीं (" + BuildConfig.FLAVOR + ")"
-            : "100% Free · Local-first · No ads or subscriptions (" + BuildConfig.FLAVOR + ")";
+            ? "100% निःशुल्क · लोकल-फ़र्स्ट · developerOS (" + BuildConfig.FLAVOR + ")"
+            : "100% Free · Local-first · by developerOS (" + BuildConfig.FLAVOR + ")";
     }
 }

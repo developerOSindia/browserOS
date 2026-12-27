@@ -224,7 +224,7 @@ public class Browser extends Activity {
         logo.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));
         brand.addView(logo,dp(36),dp(36));
         TextView title = new TextView(this);
-        title.setText(guest?t("Private browsing","निजी ब्राउज़िंग"):t("DevOS Browser","डेवओएस ब्राउज़र"));
+        title.setText(guest?t("Private browsing","निजी ब्राउज़िंग"):t("browserOS","browserOS"));
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextSize(23);
         title.setTextColor(theme.text);
@@ -647,6 +647,33 @@ public class Browser extends Activity {
         new AlertDialog.Builder(this).setItems(labels.toArray(new String[0]),action).show();
     }
 
+    void openUnifiedSearch() {
+        new UnifiedSearchScreen(this, theme, hindi, guest, new UnifiedSearchScreen.Listener() {
+            @Override public void onOpenUrl(String url) { open(cleanUrl(url)); }
+            @Override public void onSearchWeb(String query) { open(searchUrl(query)); }
+            @Override public List<String> getOpenTabUrls() {
+                List<String> urls = new ArrayList<>();
+                for (WebView w : tabs) if (w.getUrl() != null) urls.add(w.getUrl());
+                return urls;
+            }
+        }).show();
+    }
+
+    void pickSpace() {
+        SharedPreferences bp = getSharedPreferences("devos_browser_prefs", MODE_PRIVATE);
+        String[] spaces = {t("Personal","व्यक्तिगत"), t("Work","कार्य"), t("Study","अध्ययन"), t("Research","शोध")};
+        int cur = bp.getInt("active_space", 0);
+        new AlertDialog.Builder(this)
+            .setTitle(t("browserOS Spaces (logical)", "browserOS स्पेसेज़"))
+            .setSingleChoiceItems(spaces, cur, (d, i) -> {
+                d.dismiss();
+                bp.edit().putInt("active_space", i).apply();
+                say(t("Space: ", "स्पेस: ") + spaces[i] + t(" (use Private mode for cookie isolation)", " (कुकी अलगाव के लिए निजी मोड चुनें)"));
+            })
+            .setNegativeButton(t("Cancel","रद्द करें"), null)
+            .show();
+    }
+
     void openAiHub() {
         new AiHubScreen(this, theme, hindi, new AiHubScreen.Listener() {
             @Override public void onOpenAgent() { openAgent(); }
@@ -872,9 +899,11 @@ public class Browser extends Activity {
             }
             items.put(t("Close tab","टैब बंद करें"),this::closeTab);
         }
+        items.put(t("browserOS Search","browserOS खोज"),this::openUnifiedSearch);
+        items.put(t("browserOS Spaces","browserOS स्पेसेज़"),this::pickSpace);
         items.put(t("AI Workspace","AI कार्यक्षेत्र"),this::openAiHub);
-        items.put(t("DevOS Agent","डेवओएस एजेंट"),this::openAgent);
-        items.put(t("Ask DevOS (Classic)","डेवओएस से पूछें"),this::ask);
+        items.put(t("browserOS Agent","browserOS एजेंट"),this::openAgent);
+        items.put(t("Ask browserOS","browserOS से पूछें"),this::ask);
         items.put(t("Knowledge Library","नॉलेज लाइब्रेरी"),this::openKnowledge);
         items.put(t("History","इतिहास"),this::openHistory);
         items.put(t("Play video link","वीडियो लिंक चलाएँ"),this::mediaLink);

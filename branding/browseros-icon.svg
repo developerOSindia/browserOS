@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="brandGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FF3030"/>
+      <stop offset="100%" stop-color="#FF914D"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#000000"/>
+  <rect x="44" y="44" width="424" height="424" rx="92" fill="#1B1B1B"/>
+  <circle cx="256" cy="256" r="144" fill="none" stroke="url(#brandGrad)" stroke-width="26"/>
+  <polygon points="256,144 318,256 256,368 194,256" fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linejoin="round"/>
+  <polygon points="256,162 292,256 256,256" fill="url(#brandGrad)"/>
+  <polygon points="256,350 220,256 256,256" fill="#00CBE5"/>
+  <circle cx="256" cy="256" r="14" fill="#FFFFFF"/>
+</svg>

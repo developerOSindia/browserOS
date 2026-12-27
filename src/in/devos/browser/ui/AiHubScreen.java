@@ -44,7 +44,7 @@ public final class AiHubScreen {
         LinearLayout top = new LinearLayout(activity);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.addView(btn("‹", dialog::dismiss), dp(48), dp(48));
-        top.addView(label(t("DevOS AI Workspace", "डेवओएस AI कार्यक्षेत्र"), 19, true),
+        top.addView(label(t("browserOS AI", "browserOS AI"), 19, true),
             new LinearLayout.LayoutParams(0, -2, 1));
         root.addView(top, -1, dp(52));
 
@@ -63,7 +63,7 @@ public final class AiHubScreen {
         addCard(list, t("Knowledge Library", "नॉलेज लाइब्रेरी"),
             t("Search saved articles, notes, and cited reports (SQLite FTS4)", "सहेजे लेख, नोट्स और रिपोर्ट खोजें"),
             () -> { dialog.dismiss(); listener.onOpenKnowledge(); });
-        addCard(list, t("Device Compatibility", "डिवाइस जानकारी"),
+        addCard(list, t("browserOS Pulse", "browserOS पल्स"),
             t("Live RAM, storage, battery, thermal status, and model tier", "RAM, स्टोरेज, बैटरी और मॉडल सिफारिश"),
             this::showDeviceInfo);
         addCard(list, t("Local Models Catalog", "स्थानीय मॉडल सूची"),
@@ -75,16 +75,19 @@ public final class AiHubScreen {
         addCard(list, t("Providers & Settings", "प्रदाता व सेटिंग्स"),
             t("xAI Grok, Gemini, OpenAI, Claude, Groq, Ollama, LM Studio", "अपनी कुंजी (Keystore एन्क्रिप्टेड)"),
             () -> { dialog.dismiss(); listener.onOpenSettings(); });
-        addCard(list, t("Agent Studio (8 built-in)", "एजेंट स्टूडियो"),
+        addCard(list, t("browserOS Studio (8 agents)", "browserOS स्टूडियो"),
             t("Research, Study, Shopping, Coding, News, Translation, Files & Productivity", "विशेषज्ञ एजेंट प्रोफ़ाइल"),
             this::showAgentStudio);
+        addCard(list, t("browserOS Lab (experimental)", "browserOS लैब"),
+            t("Experimental feature flags (all off by default)", "प्रयोगात्मक सुविधाएँ"),
+            this::showLab);
         addCard(list, t("Developer Tools", "डेवलपर टूल्स"),
             t("Offline JSON formatter, SHA-256, Base64, Regex tester", "ऑफ़लाइन डेवलपर उपयोगिताएँ"),
             () -> new DevToolsScreen(activity, theme, hindi).show());
         addCard(list, t("Resource Manager", "रिसोर्स मैनेजर"),
             t("Eco / Balanced / Turbo budgets with mandatory safety caps", "बैटरी व तापमान सुरक्षा"),
             this::showResourceBudgets);
-        addCard(list, t("Support DevOS", "DevOS का समर्थन करें"),
+        addCard(list, t("Support browserOS", "browserOS का समर्थन करें"),
             MonetizationManager.statusSummary(activity, hindi),
             this::showSupport);
 
@@ -175,13 +178,34 @@ public final class AiHubScreen {
             .show();
     }
 
+    private void showLab() {
+        String[] keys = {
+            LabFlags.FLAG_LOCAL_SERVER, LabFlags.FLAG_DEVICE_MESH,
+            LabFlags.FLAG_MULTIMODAL, LabFlags.FLAG_OFFLINE_ZIM, LabFlags.FLAG_FLOW_BUILDER
+        };
+        String[] names = {
+            t("Local AI Server (experimental)", "स्थानीय AI सर्वर"),
+            t("Device Mesh / Bridge (experimental)", "डिवाइस मेश / ब्रिज"),
+            t("Multimodal / Voice / OCR (experimental)", "मल्टीमॉडल / वॉइस / OCR"),
+            t("Offline Archive / ZIM (experimental)", "ऑफ़लाइन आर्काइव / ZIM"),
+            t("Flow Workflow Builder (experimental)", "फ़्लो वर्कफ़्लो बिल्डर")
+        };
+        boolean[] checked = new boolean[keys.length];
+        for (int i = 0; i < keys.length; i++) checked[i] = LabFlags.isEnabled(activity, keys[i]);
+        new AlertDialog.Builder(activity)
+            .setTitle(t("browserOS Lab", "browserOS लैब"))
+            .setMultiChoiceItems(names, checked, (d, i, on) -> LabFlags.toggle(activity, keys[i]))
+            .setPositiveButton(t("Done", "हो गया"), null)
+            .show();
+    }
+
     private void showSupport() {
         new AlertDialog.Builder(activity)
-            .setTitle(t("Support DevOS", "DevOS का समर्थन करें"))
+            .setTitle(t("Support browserOS", "browserOS का समर्थन करें"))
             .setMessage(t(
-                "DevOS is 100% free, local-first, and privacy-respecting.\n\n" +
+                "browserOS (by developerOS) is 100% free, local-first, and privacy-respecting.\n\n" +
                 "• No mandatory accounts\n• No subscriptions or paywalls\n• No hidden tracking or ads\n• Bring your own AI keys or local server",
-                "DevOS 100% निःशुल्क और लोकल-फ़र्स्ट है।\n\n• कोई अनिवार्य खाता नहीं\n• कोई विज्ञापन या ट्रैकिंग नहीं\n• अपनी AI कुंजी या स्थानीय सर्वर का उपयोग करें"))
+                "browserOS (developerOS) 100% निःशुल्क और लोकल-फ़र्स्ट है।\n\n• कोई अनिवार्य खाता नहीं\n• कोई विज्ञापन या ट्रैकिंग नहीं\n• अपनी AI कुंजी या स्थानीय सर्वर का उपयोग करें"))
             .setPositiveButton(t("OK", "ठीक है"), null)
             .show();
     }

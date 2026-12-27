@@ -1,10 +1,42 @@
-build/
+# Gradle & Android build outputs
+.gradle/
+**/build/
+**/.cxx/
+**/.externalNativeBuild/
+.kotlin/
+.cache/
+local.properties
+.idea/
+*.iml
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.log
+*.hprof
+
+# Compiled packages & signing credentials
 *.apk
+*.aab
+*.apks
 *.jks
 *.keystore
 *.pem
 *.pk8
-.DS_Store
+secrets.properties
+keystore.properties
 
-.gradle/
-local.properties
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Python / Node caches
+**/__pycache__/
+.pytest_cache/
+node_modules/
+
+# Large local AI model weights (kept outside Git)
+*.gguf
+*.safetensors
+*.onnx

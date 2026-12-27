@@ -6,19 +6,32 @@ import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 
 /**
- * Lightweight native theme palette supporting Light, Dark, and AMOLED Black modes
- * plus selectable accent colors.
+ * browserOS (developerOS) Design System.
+ * Brand palette:
+ *   Pure Black    #000000
+ *   Graphite      #1B1B1B
+ *   Signal Red    #FF3030
+ *   Flame Orange  #FF914D
+ *   Pure White    #FFFFFF
+ *   Electric Cyan #00CBE5
  */
 public final class Theme {
+    public static final int BRAND_BLACK = 0xff000000;
+    public static final int BRAND_GRAPHITE = 0xff1b1b1b;
+    public static final int BRAND_RED = 0xffff3030;
+    public static final int BRAND_ORANGE = 0xffff914d;
+    public static final int BRAND_WHITE = 0xffffffff;
+    public static final int BRAND_CYAN = 0xff00cbe5;
+
     public static final int MODE_LIGHT = 0;
     public static final int MODE_DARK = 1;
     public static final int MODE_AMOLED = 2;
 
     public static final int[] ACCENT_COLORS = {
-        0xffe9550b, // DevOS Orange
-        0xff176cd9, // Ocean Blue
-        0xff006b51, // Emerald Green
-        0xff7046be  // Royal Purple
+        BRAND_RED,    // Signal Red (developerOS primary)
+        BRAND_ORANGE, // Flame Orange
+        BRAND_CYAN,   // Electric Cyan
+        0xff006b51    // Privacy Green
     };
 
     private static final String PREFS = "devos_ui_prefs";
@@ -40,37 +53,45 @@ public final class Theme {
         this.mode = mode;
         this.accent = ACCENT_COLORS[Math.max(0, Math.min(ACCENT_COLORS.length - 1, accentIdx))];
         if (mode == MODE_AMOLED) {
-            bg = 0xff000000;
-            surface = 0xff0f1218;
-            surfaceAlt = 0xff181e29;
-            text = 0xfff5f7fa;
-            textMuted = 0xff9aa5b5;
-            border = 0xff232a36;
-            homeTop = 0xff120c08;
-            homeTopPrivate = 0xff0d0f1d;
+            bg = BRAND_BLACK;
+            surface = BRAND_GRAPHITE;
+            surfaceAlt = 0xff242424;
+            text = BRAND_WHITE;
+            textMuted = 0xffa6a6a6;
+            border = 0xff2c2c2c;
+            homeTop = 0xff1f0b0b;
+            homeTopPrivate = 0xff061a20;
         } else if (mode == MODE_DARK) {
-            bg = 0xff0f141e;
-            surface = 0xff182030;
-            surfaceAlt = 0xff222c40;
-            text = 0xfff1f5f9;
-            textMuted = 0xff94a3b8;
-            border = 0xff2c3850;
-            homeTop = 0xff1e1612;
-            homeTopPrivate = 0xff15182e;
+            bg = 0xff121212;
+            surface = BRAND_GRAPHITE;
+            surfaceAlt = 0xff272727;
+            text = BRAND_WHITE;
+            textMuted = 0xffb0b0b0;
+            border = 0xff333333;
+            homeTop = 0xff2a110d;
+            homeTopPrivate = 0xff08222a;
         } else {
-            bg = 0xfff6f8fb;
-            surface = Color.WHITE;
-            surfaceAlt = 0xfff1f4f8;
-            text = 0xff11244a;
-            textMuted = 0xff606b7c;
-            border = 0xffe2e8f0;
-            homeTop = 0xffffdfc6;
-            homeTopPrivate = 0xffe4e5ff;
+            bg = 0xfff6f6f7;
+            surface = BRAND_WHITE;
+            surfaceAlt = 0xffefefef;
+            text = BRAND_GRAPHITE;
+            textMuted = 0xff5f6368;
+            border = 0xffe0e0e0;
+            homeTop = 0xffffe8e0;
+            homeTopPrivate = 0xffe0f7fb;
         }
     }
 
     public boolean isDark() {
         return mode != MODE_LIGHT;
+    }
+
+    public GradientDrawable brandGradient(float radiusPx) {
+        GradientDrawable d = new GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            new int[]{BRAND_RED, BRAND_ORANGE});
+        d.setCornerRadius(radiusPx);
+        return d;
     }
 
     public static Theme load(Context context) {

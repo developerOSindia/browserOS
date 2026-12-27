@@ -9,7 +9,15 @@ final class Policy {
         "googletagmanager.com", "googleadservices.com", "adservice.google.com",
         "connect.facebook.net", "appsflyer.com", "scorecardresearch.com",
         "hotjar.com", "clarity.ms", "mixpanel.com", "taboola.com", "outbrain.com",
-        "adsrvr.org", "criteo.com", "criteo.net", "segment.io", "adnxs.com"
+        "adsrvr.org", "criteo.com", "criteo.net", "segment.io", "adnxs.com",
+        // Common popup, popunder, redirect & push-spam ad networks
+        "popads.net", "popcash.net", "propellerads.com", "adsterra.com",
+        "exoclick.com", "juicyads.com", "clickadu.com", "hilltopads.com",
+        "monetag.com", "mgid.com", "revcontent.com", "zergnet.com",
+        "bidvertiser.com", "adcash.com", "ero-advertising.com",
+        "trafficjunky.net", "pushground.com", "richads.com", "galaksion.com",
+        "onclkds.com", "highperformanceformat.com", "effectivegatecpm.com",
+        "profitabledisplaynetwork.com", "plugrush.com"
     };
 
     private static volatile java.util.Set<String> domains;

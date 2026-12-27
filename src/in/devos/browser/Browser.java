@@ -69,7 +69,8 @@ public class Browser extends Activity {
     static final int REQ_FILE_UPLOAD = 4102;
     Theme theme;
     AtomicInteger blocked = new AtomicInteger();
-    volatile boolean shield;
+    AtomicInteger popupsBlocked = new AtomicInteger();
+    volatile boolean shield, popupBlock;
     boolean hindi;
     View full;
     WebChromeClient.CustomViewCallback callback;
@@ -102,6 +103,7 @@ public class Browser extends Activity {
         hindi = readHindi();
         strict = prefs.getBoolean("strict",false);
         shield = prefs.getBoolean("shield",true);
+        popupBlock = prefs.getBoolean("popup_block",true);
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(theme.bg);
@@ -271,8 +273,9 @@ public class Browser extends Activity {
         tile(row,"bookmark",t("Files","फ़ाइलें"),this::files);
         tile(row,"download",t("Downloads","डाउनलोड"),this::downloads);
         tile(row,"private_mode",guest?t("Exit","बाहर जाएँ"):t("Private","निजी"),this::privateMode);
-        Button status = button(shield?t("🛡 Ads & trackers blocked: ","🛡 रोके गए ट्रैकर: ")+blocked.get():
-            t("Ad blocking off (tap to enable)","विज्ञापन रोकना बंद"),this::protections);
+        Button status = button(shield?t("🛡 Ads: ","🛡 विज्ञापन: ")+blocked.get()+
+            t("  ·  Popups: ","  ·  पॉपअप: ")+popupsBlocked.get():
+            t("Ad & popup blocking off (tap to enable)","विज्ञापन व पॉपअप रोकना बंद"),this::protections);
         status.setTextSize(13);
         status.setTypeface(Typeface.DEFAULT_BOLD);
         status.setTextColor(shield?(theme.isDark()?0xff6ee7b7:GREEN):theme.text);
@@ -419,6 +422,8 @@ public class Browser extends Activity {
             tabs.add(w);
             WebSettings settings = w.getSettings();
             settings.setJavaScriptEnabled(!strict);
+            settings.setJavaScriptCanOpenWindowsAutomatically(!popupBlock);
+            settings.setSupportMultipleWindows(true);
             if (guest) settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
             settings.setDomStorageEnabled(true);
             settings.setAllowFileAccess(false);
@@ -429,7 +434,20 @@ public class Browser extends Activity {
                 public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                     String raw = req.getUrl().toString();
                     String safe = Policy.secure(raw);
-                    if (safe == null) return true;
+                    if (safe == null) {
+                        popupsBlocked.incrementAndGet();
+                        return true;
+                    }
+                    String targetHost = req.getUrl().getHost();
+                    String pageHost = view.getUrl() == null ? "" : PrivacyEngine.hostOf(view.getUrl());
+                    boolean allowSiteAds = !guest && !pageHost.isEmpty() && DevOsDb.get(Browser.this).isAdsAllowed(pageHost);
+                    if (shield && !allowSiteAds && req.isForMainFrame() && targetHost != null &&
+                        !targetHost.equalsIgnoreCase(pageHost) && Policy.blocked(targetHost)) {
+                        blocked.incrementAndGet();
+                        popupsBlocked.incrementAndGet();
+                        say(t("Blocked ad redirect: ","विज्ञापन रीडायरेक्ट रोका गया: ") + targetHost);
+                        return true;
+                    }
                     String cleaned = cleanUrl(safe);
                     if (cleaned.equals(raw)) return false;
                     if (req.isForMainFrame()) view.loadUrl(cleaned);
@@ -441,6 +459,8 @@ public class Browser extends Activity {
                 }
                 public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
                     if (!shield || req.isForMainFrame()) return null;
+                    String pageHost = view.getUrl() == null ? "" : PrivacyEngine.hostOf(view.getUrl());
+                    if (!guest && !pageHost.isEmpty() && DevOsDb.get(Browser.this).isAdsAllowed(pageHost)) return null;
                     try { filters.get(); } catch (Exception e) { android.util.Log.e("DevOS","Filter unavailable",e); }
                     if (Policy.blocked(req.getUrl().getHost())) {
                         blocked.incrementAndGet();
@@ -453,8 +473,20 @@ public class Browser extends Activity {
                     if (!guest && url != null && url.startsWith("https://")) {
                         DevOsDb.get(Browser.this).recordVisit(url, v.getTitle());
                     }
-                    if (shield && !strict) v.evaluateJavascript(
-                        "(function(){let s=document.createElement('style');s.id='devos-filter';s.textContent='ins.adsbygoogle,[id^=google_ads_iframe],.ad-banner,.ad-slot,[data-ad-slot],.adsbox{display:none!important}';document.head.appendChild(s)})()",null);
+                    String pageHost = url == null ? "" : PrivacyEngine.hostOf(url);
+                    boolean allowSiteAds = !guest && !pageHost.isEmpty() && DevOsDb.get(Browser.this).isAdsAllowed(pageHost);
+                    if (shield && !strict && !allowSiteAds) v.evaluateJavascript(
+                        "(function(){" +
+                        "if(!document.getElementById('browseros-filter')){" +
+                        "let s=document.createElement('style');s.id='browseros-filter';" +
+                        "s.textContent='ins.adsbygoogle,.adsbygoogle,[id^=google_ads_iframe],[data-ad-slot],[data-google-query-id]," +
+                        ".ad-banner,.ad-slot,.ad-container,.ad-wrapper,.ad-box,.adsbox,.ad-overlay,.sticky-ad,.popup-ad," +
+                        ".taboola,.outbrain,.OUTBRAIN,[class*=taboola],[class*=outbrain]," +
+                        "iframe[src*=\"doubleclick\"],iframe[src*=\"googlesyndication\"],iframe[src*=\"adservice\"],iframe[src*=\"popads\"],iframe[src*=\"exoclick\"]" +
+                        "{display:none!important;visibility:hidden!important}';" +
+                        "(document.head||document.documentElement).appendChild(s);}" +
+                        (popupBlock ? "window.open=function(){return null;};" : "") +
+                        "})()",null);
                 }
                 public void onPageStarted(WebView v,String url,Bitmap icon) {
                     if (v == current) address.setText(url);
@@ -473,6 +505,14 @@ public class Browser extends Activity {
                     bar.setVisibility(View.GONE);
                     stage.addView(v,-1,-1);
                     overlay(12);
+                }
+                public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
+                    if (popupBlock) {
+                        popupsBlocked.incrementAndGet();
+                        say(t("Popup blocked","पॉपअप रोका गया"));
+                        return false;
+                    }
+                    return false;
                 }
                 public void onHideCustomView() { exitVideo(); }
                 public void onPermissionRequest(PermissionRequest request) {
@@ -909,21 +949,52 @@ public class Browser extends Activity {
     }
 
     void protections() {
-        String[] names = { t("Block ads and trackers","विज्ञापन व ट्रैकर रोकें"),
-            t("Disable scripts (may break video)","स्क्रिप्ट रोकें (वीडियो प्रभावित हो सकता है)") };
-        boolean[] flags = {shield,strict};
-        new AlertDialog.Builder(this).setTitle(t("Privacy","गोपनीयता"))
-            .setMultiChoiceItems(names,flags,(d,i,on)-> flags[i]=on)
-            .setPositiveButton(t("Apply","लागू करें"),(d,i)->{
-                shield=flags[0]; strict=flags[1];
-                prefs.edit().putBoolean("shield",shield).putBoolean("strict",strict).apply();
+        String host = current == null || current.getUrl() == null ? "" : PrivacyEngine.hostOf(current.getUrl());
+        boolean siteAllowed = !guest && !host.isEmpty() && DevOsDb.get(this).isAdsAllowed(host);
+        ArrayList<String> nameList = new ArrayList<>();
+        ArrayList<Boolean> flagList = new ArrayList<>();
+        nameList.add(t("Block ads and trackers","विज्ञापन व ट्रैकर रोकें"));
+        flagList.add(shield);
+        nameList.add(t("Block popups and ad redirects","पॉपअप व विज्ञापन रीडायरेक्ट रोकें"));
+        flagList.add(popupBlock);
+        nameList.add(t("Disable scripts (may break video)","स्क्रिप्ट रोकें (वीडियो प्रभावित हो सकता है)"));
+        flagList.add(strict);
+        if (!guest && !host.isEmpty()) {
+            nameList.add(t("Allow ads on ","इस साइट पर अनुमति दें: ") + host);
+            flagList.add(siteAllowed);
+        }
+        String[] names = nameList.toArray(new String[0]);
+        boolean[] flags = new boolean[flagList.size()];
+        for (int i = 0; i < flagList.size(); i++) flags[i] = flagList.get(i);
+        String stats = t("Ads blocked: ","रोके गए विज्ञापन: ") + blocked.get() +
+            t("  ·  Popups blocked: ","  ·  रोके गए पॉपअप: ") + popupsBlocked.get() +
+            t("\nFilter rules: HaGeZi LIGHT (100,899+) + Popunder list","\nफ़िल्टर नियम: HaGeZi LIGHT + पॉपअंडर सूची");
+        new AlertDialog.Builder(this)
+            .setTitle(t("Ad & Popup Blocker","विज्ञापन व पॉपअप ब्लॉकर"))
+            .setMultiChoiceItems(names, flags, (d, i, on) -> flags[i] = on)
+            .setNeutralButton(stats.contains("\n") ? t("Reset Stats","आँकड़े रीसेट") : t("Reset","रीसेट"), (d, i) -> {
+                blocked.set(0);
+                popupsBlocked.set(0);
+                if (current == null) home();
+            })
+            .setPositiveButton(t("Apply","लागू करें"), (d, i) -> {
+                shield = flags[0];
+                popupBlock = flags[1];
+                strict = flags[2];
+                prefs.edit().putBoolean("shield", shield).putBoolean("popup_block", popupBlock).putBoolean("strict", strict).apply();
+                if (!guest && !host.isEmpty() && flags.length > 3) {
+                    DevOsDb.get(this).setSiteSettings(host, flags[3], -1, desktopTabs.contains(current));
+                }
                 stage.removeView(saveVideo);
-                for(WebView w:tabs) {
+                for (WebView w : tabs) {
                     w.getSettings().setJavaScriptEnabled(!strict);
+                    w.getSettings().setJavaScriptCanOpenWindowsAutomatically(!popupBlock);
                     w.reload();
                 }
-                if(current==null) home();
-            }).setNegativeButton(t("Cancel","रद्द करें"),null).show();
+                if (current == null) home();
+            })
+            .setNegativeButton(t("Cancel","रद्द करें"), null)
+            .show();
     }
 
     void menuSection(LinearLayout panel, String title) {
@@ -1044,8 +1115,8 @@ public class Browser extends Activity {
             t("Open public MP4 or HLS .m3u8 URL","सीधा वीडियो लिंक चलाएँ"), this::mediaLink);
 
         menuSection(panel, t("Privacy & Settings", "गोपनीयता और सेटिंग्स"));
-        menuRow(panel, sheet, "shield", GREEN, t("Privacy Controls","गोपनीयता नियंत्रण"),
-            t("Ad/tracker blocker & script toggle","विज्ञापन व ट्रैकर रोकथाम"), this::protections);
+        menuRow(panel, sheet, "shield", GREEN, t("Ad & Popup Blocker","विज्ञापन व पॉपअप ब्लॉकर"),
+            t("HaGeZi 100k+ rules, popunders, redirects & allowlist","पॉपअप, रीडायरेक्ट व साइट अनुमति"), this::protections);
         menuRow(panel, sheet, "private_mode", Theme.BRAND_CYAN,
             guest?t("End Private Session","निजी सत्र बंद करें"):t("Private Browsing","निजी ब्राउज़िंग"),
             t("Isolated :private process & screenshot lock","अलग प्रक्रिया व स्क्रीनशॉट लॉक"), this::privateMode);

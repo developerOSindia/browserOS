@@ -3,6 +3,10 @@ package in.devos.browser;
 public class PolicyTest {
     public static void main(String[] args) {
         assert Policy.blocked("Ad.Doubleclick.NET.");
+        assert Policy.blocked("popads.net");
+        assert Policy.blocked("cdn.propellerads.com");
+        assert Policy.blocked("sub.exoclick.com");
+        assert Policy.blocked("adsterra.com");
         assert !Policy.blocked("notdoubleclick.net");
         assert !Policy.blocked("doubleclick.net.example.org");
         assert !Policy.blocked(null);

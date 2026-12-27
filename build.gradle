@@ -1,0 +1,37 @@
+plugins {
+    id 'com.android.application' version '8.13.2'
+}
+android {
+    namespace 'in.devos.browser'
+    compileSdk 36
+    buildToolsVersion '35.0.1'
+    defaultConfig {
+        applicationId 'in.devos.browser'
+        minSdk 29
+        targetSdk 35
+        versionCode 8
+        versionName '0.8'
+    }
+    sourceSets.main {
+        manifest.srcFile 'AndroidManifest.xml'
+        java.srcDirs = ['src']
+        res.srcDirs = ['res']
+        assets.srcDirs = ['assets']
+    }
+    signingConfigs {
+        local {
+            storeFile file('build/test.jks')
+            storePassword 'android'
+            keyAlias 'test'
+            keyPassword 'android'
+        }
+    }
+    buildTypes.debug { signingConfig signingConfigs.local }
+}
+dependencies {
+    implementation 'androidx.core:core:1.7.0'
+    implementation 'androidx.media3:media3-exoplayer:1.11.2'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.11.2'
+    implementation 'androidx.media3:media3-ui:1.11.2'
+
+}

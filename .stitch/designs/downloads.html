@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+
+<html lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Downloads - DevOS Browser</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&amp;family=Roboto+Flex:opsz,wght@8..144,400;8..144,500;8..144,600;8..144,700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "tertiary-fixed-dim": "#b1c5ff",
+            "on-tertiary": "#ffffff",
+            "error-container": "#ffdad6",
+            "inverse-on-surface": "#eef1f5",
+            "on-tertiary-container": "#f0f1ff",
+            "surface-container-highest": "#e0e3e7",
+            "surface": "#f7fafe",
+            "on-surface-variant": "#5a4139",
+            "on-secondary-fixed": "#390c00",
+            "on-secondary-container": "#783219",
+            "secondary": "#95482e",
+            "on-secondary": "#ffffff",
+            "tertiary-fixed": "#dae2ff",
+            "secondary-fixed-dim": "#ffb59d",
+            "on-tertiary-fixed": "#001847",
+            "on-secondary-fixed-variant": "#773119",
+            "on-primary-container": "#ffefeb",
+            "secondary-container": "#ff9d7c",
+            "tertiary-container": "#0065f1",
+            "on-tertiary-fixed-variant": "#00409f",
+            "inverse-primary": "#ffb59d",
+            "surface-variant": "#e0e3e7",
+            "surface-dim": "#d7dade",
+            "primary-fixed": "#ffdbd0",
+            "outline-variant": "#e2bfb4",
+            "on-background": "#181c1f",
+            "primary-fixed-dim": "#ffb59d",
+            "surface-container-lowest": "#ffffff",
+            "surface-tint": "#ac3500",
+            "surface-container-low": "#f1f4f8",
+            "secondary-fixed": "#ffdbd0",
+            "primary-container": "#c64005",
+            "on-primary": "#ffffff",
+            "surface-bright": "#f7fafe",
+            "outline": "#8e7167",
+            "background": "#f7fafe",
+            "primary": "#9e3000",
+            "on-error-container": "#93000a",
+            "error": "#ba1a1a",
+            "inverse-surface": "#2d3134",
+            "surface-container": "#ebeef2",
+            "tertiary": "#004fbf",
+            "on-primary-fixed": "#390c00",
+            "on-error": "#ffffff",
+            "on-primary-fixed-variant": "#832600",
+            "on-surface": "#181c1f",
+            "surface-container-high": "#e5e8ec"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {},
+          "fontFamily": {
+            "headline": [
+              "Roboto Flex"
+            ],
+            "display": [
+              "Roboto Flex"
+            ],
+            "body": [
+              "Roboto Flex"
+            ],
+            "label": [
+              "Public Sans"
+            ]
+          },
+          "fontSize": {}
+        },
+      },
+    }
+  </script>
+<style>
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-surface text-on-surface font-body antialiased min-h-screen flex flex-col">
+<header class="sticky top-0 z-40 docked full-width bg-surface dark:bg-inverse-surface flex justify-between items-center w-full px-4 py-3">
+<div class="flex items-center gap-2">
+<button aria-label="Back" class="w-12 h-12 flex items-center justify-center rounded-full text-on-surface dark:text-inverse-on-surface hover:bg-surface-container dark:hover:bg-surface-container-high active:scale-95 transition-all duration-150" type="button">
+<span class="material-symbols-outlined">arrow_back</span>
+</button>
+<h1 class="font-headline text-xl font-bold tracking-tight text-on-surface dark:text-inverse-on-surface">Downloads</h1>
+</div>
+<nav class="hidden md:flex items-center gap-2">
+<a class="px-4 py-2 rounded-lg font-label text-sm text-on-surface-variant dark:text-surface-variant hover:bg-surface-container dark:hover:bg-surface-container-high active:scale-95 transition-all duration-150" href="#">Home</a>
+<a class="px-4 py-2 rounded-lg font-label text-sm text-on-surface-variant dark:text-surface-variant hover:bg-surface-container dark:hover:bg-surface-container-high active:scale-95 transition-all duration-150" href="#">Tabs</a>
+<a class="px-4 py-2 rounded-lg font-label text-sm text-primary dark:text-inverse-primary font-bold bg-secondary-container/40 active:scale-95 transition-all duration-150" href="#">Downloads</a>
+<a class="px-4 py-2 rounded-lg font-label text-sm text-on-surface-variant dark:text-surface-variant hover:bg-surface-container dark:hover:bg-surface-container-high active:scale-95 transition-all duration-150" href="#">Menu</a>
+</nav>
+</header>
+<main class="flex-1 w-full max-w-2xl mx-auto px-4 pt-2 pb-28 flex flex-col gap-4">
+<section aria-label="Download filters" class="w-full">
+<div class="bg-surface-container-low p-1 rounded-lg flex items-center w-full gap-1" role="tablist">
+<button aria-selected="true" class="flex-1 h-12 px-5 rounded-lg font-label text-sm font-semibold bg-surface-container-lowest text-primary-container shadow-sm transition-all duration-150 active:scale-[0.99] whitespace-nowrap" id="tab-all" onclick="switchTab('all')" role="tab" type="button">
+          All downloads
+        </button>
+<button aria-selected="false" class="flex-1 h-12 px-5 rounded-lg font-label text-sm font-medium text-on-surface-variant hover:bg-surface-container transition-all duration-150 active:scale-[0.99] whitespace-nowrap" id="tab-videos" onclick="switchTab('videos')" role="tab" type="button">
+          Saved videos
+        </button>
+</div>
+</section>
+<div class="px-1 flex items-center justify-between">
+<p class="font-label text-xs font-medium text-on-surface-variant tracking-wide" id="count-summary">
+        1 active • 1 saved
+      </p>
+</div>
+<section aria-label="Downloads list" class="flex flex-col gap-3" id="downloads-list">
+<article class="download-item bg-surface-container-lowest rounded-lg p-4 shadow-sm flex flex-col gap-3 transition-all duration-200" data-category="video" data-status="active">
+<div class="flex items-start justify-between gap-3">
+<div class="flex items-start gap-3 min-w-0 flex-1">
+<div class="w-11 h-11 rounded-lg bg-primary-fixed flex items-center justify-center shrink-0 text-primary-container">
+<span class="material-symbols-outlined">movie</span>
+</div>
+<div class="min-w-0 flex-1">
+<div class="flex items-center gap-2">
+<h2 class="font-headline text-base font-semibold text-on-surface truncate">DevOS_Keynote_2025.m3u8</h2>
+<span class="px-2 py-0.5 rounded text-[11px] font-label font-semibold bg-primary-fixed text-on-primary-fixed-variant shrink-0">HLS</span>
+</div>
+<p class="status-text font-label text-xs text-on-surface-variant mt-1">64% • 128 MB / 200 MB</p>
+</div>
+</div>
+<button aria-label="Remove DevOS_Keynote_2025.m3u8" class="w-12 h-12 -mr-2 -mt-2 flex items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container hover:text-error active:scale-95 transition-all duration-150 shrink-0" onclick="removeItem(this)" type="button">
+<span class="material-symbols-outlined">delete</span>
+</button>
+</div>
+<div class="w-full h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="progress-bar h-full bg-primary-container rounded-full transition-all duration-300" style="width: 64%;"></div>
+</div>
+<div class="flex items-center justify-end">
+<button class="h-12 px-5 rounded-lg bg-primary-container text-on-primary font-label text-sm font-semibold flex items-center gap-2 hover:bg-primary active:scale-95 transition-all duration-150" onclick="togglePauseResume(this, '64% • 128 MB / 200 MB', 'Paused • 128 MB / 200 MB')" type="button">
+<span class="material-symbols-outlined text-[20px]">pause</span>
+<span>Pause</span>
+</button>
+</div>
+</article>
+<article class="download-item bg-surface-container-lowest rounded-lg p-4 shadow-sm flex flex-col gap-3 transition-all duration-200" data-category="file" data-status="paused">
+<div class="flex items-start justify-between gap-3">
+<div class="flex items-start gap-3 min-w-0 flex-1">
+<div class="w-11 h-11 rounded-lg bg-surface-container flex items-center justify-center shrink-0 text-on-surface-variant">
+<span class="material-symbols-outlined">folder_zip</span>
+</div>
+<div class="min-w-0 flex-1">
+<h2 class="font-headline text-base font-semibold text-on-surface truncate">Android_UI_Kit_v4.zip</h2>
+<p class="status-text font-label text-xs text-on-surface-variant mt-1">Paused • 45 MB / 110 MB</p>
+</div>
+</div>
+<button aria-label="Remove Android_UI_Kit_v4.zip" class="w-12 h-12 -mr-2 -mt-2 flex items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container hover:text-error active:scale-95 transition-all duration-150 shrink-0" onclick="removeItem(this)" type="button">
+<span class="material-symbols-outlined">delete</span>
+</button>
+</div>
+<div class="w-full h-1.5 bg-surface-container rounded-full overflow-hidden">
+<div class="progress-bar h-full bg-outline-variant rounded-full transition-all duration-300" style="width: 41%;"></div>
+</div>
+<div class="flex items-center justify-end">
+<button class="h-12 px-5 rounded-lg bg-secondary-container text-on-secondary-container font-label text-sm font-semibold flex items-center gap-2 hover:bg-secondary-fixed-dim active:scale-95 transition-all duration-150" onclick="togglePauseResume(this, '41% • 45 MB / 110 MB', 'Paused • 45 MB / 110 MB')" type="button">
+<span class="material-symbols-outlined text-[20px]">play_arrow</span>
+<span>Resume</span>
+</button>
+</div>
+</article>
+<article class="download-item bg-surface-container-lowest rounded-lg p-4 shadow-sm flex flex-col gap-3 transition-all duration-200" data-category="video" data-status="saved">
+<div class="flex items-start justify-between gap-3">
+<div class="flex items-start gap-3 min-w-0 flex-1">
+<div class="w-11 h-11 rounded-lg bg-tertiary-fixed flex items-center justify-center shrink-0 text-tertiary">
+<span class="material-symbols-outlined">play_circle</span>
+</div>
+<div class="min-w-0 flex-1">
+<h2 class="font-headline text-base font-semibold text-on-surface truncate">Travel_Vlog_1080p.mp4</h2>
+<p class="font-label text-xs text-on-surface-variant mt-1">342 MB • Video</p>
+</div>
+</div>
+<button aria-label="Remove Travel_Vlog_1080p.mp4" class="w-12 h-12 -mr-2 -mt-2 flex items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container hover:text-error active:scale-95 transition-all duration-150 shrink-0" onclick="removeItem(this)" type="button">
+<span class="material-symbols-outlined">delete</span>
+</button>
+</div>
+<div class="flex items-center justify-end">
+<button class="h-12 px-5 rounded-lg bg-surface-container text-on-surface font-label text-sm font-semibold flex items-center gap-2 hover:bg-surface-container-high active:scale-95 transition-all duration-150" type="button">
+<span class="material-symbols-outlined text-[20px]">play_arrow</span>
+<span>Play</span>
+</button>
+</div>
+</article>
+</section>
+<div class="mt-2 pt-2">
+<button class="w-full min-h-[48px] px-4 py-3 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface-variant font-label text-sm font-medium flex items-center justify-between active:scale-[0.99] transition-all duration-150" type="button">
+<span class="flex items-center gap-3">
+<span class="material-symbols-outlined text-[20px]">folder_open</span>
+<span>Android Downloads</span>
+</span>
+<span class="material-symbols-outlined text-[18px]">open_in_new</span>
+</button>
+</div>
+</main>
+<nav aria-label="Bottom navigation" class="md:hidden fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-2 py-2 bg-surface-container dark:bg-inverse-surface shadow-sm dark:shadow-none">
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-surface-variant px-4 py-1.5 hover:bg-surface-container-high dark:hover:bg-surface-variant active:scale-95 transition-all duration-150 rounded-2xl" href="#">
+<span class="material-symbols-outlined">home</span>
+<span class="font-label text-xs font-medium mt-0.5">Home</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-surface-variant px-4 py-1.5 hover:bg-surface-container-high dark:hover:bg-surface-variant active:scale-95 transition-all duration-150 rounded-2xl" href="#">
+<span class="material-symbols-outlined">tab</span>
+<span class="font-label text-xs font-medium mt-0.5">Tabs</span>
+</a>
+<a aria-current="page" class="flex flex-col items-center justify-center bg-secondary-container dark:bg-secondary text-on-secondary-container dark:text-on-secondary rounded-2xl px-4 py-1.5 active:scale-95 transition-all duration-150" href="#">
+<span class="material-symbols-outlined" style="font-variation-settings: 'FILL' 1;">download</span>
+<span class="font-label text-xs font-medium mt-0.5">Downloads</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-surface-variant px-4 py-1.5 hover:bg-surface-container-high dark:hover:bg-surface-variant active:scale-95 transition-all duration-150 rounded-2xl" href="#">
+<span class="material-symbols-outlined">menu</span>
+<span class="font-label text-xs font-medium mt-0.5">Menu</span>
+</a>
+</nav>
+<script>
+    function switchTab(tab) {
+      const tabAll = document.getElementById('tab-all');
+      const tabVideos = document.getElementById('tab-videos');
+      const items = document.querySelectorAll('.download-item');
+
+      if (tab === 'all') {
+        tabAll.setAttribute('aria-selected', 'true');
+        tabAll.className = 'flex-1 h-12 px-5 rounded-lg font-label text-sm font-semibold bg-surface-container-lowest text-primary-container shadow-sm transition-all duration-150 active:scale-[0.99] whitespace-nowrap';
+        tabVideos.setAttribute('aria-selected', 'false');
+        tabVideos.className = 'flex-1 h-12 px-5 rounded-lg font-label text-sm font-medium text-on-surface-variant hover:bg-surface-container transition-all duration-150 active:scale-[0.99] whitespace-nowrap';
+        items.forEach(item => item.classList.remove('hidden'));
+      } else {
+        tabVideos.setAttribute('aria-selected', 'true');
+        tabVideos.className = 'flex-1 h-12 px-5 rounded-lg font-label text-sm font-semibold bg-surface-container-lowest text-primary-container shadow-sm transition-all duration-150 active:scale-[0.99] whitespace-nowrap';
+        tabAll.setAttribute('aria-selected', 'false');
+        tabAll.className = 'flex-1 h-12 px-5 rounded-lg font-label text-sm font-medium text-on-surface-variant hover:bg-surface-container transition-all duration-150 active:scale-[0.99] whitespace-nowrap';
+        items.forEach(item => {
+          if (item.dataset.category === 'video') {
+            item.classList.remove('hidden');
+          } else {
+            item.classList.add('hidden');
+          }
+        });
+      }
+    }
+
+    function togglePauseResume(btn, activeText, pausedText) {
+      const card = btn.closest('.download-item');
+      const statusText = card.querySelector('.status-text');
+      const progressBar = card.querySelector('.progress-bar');
+      const icon = btn.querySelector('.material-symbols-outlined');
+      const label = btn.querySelector('span:last-child');
+
+      if (card.dataset.status === 'active') {
+        card.dataset.status = 'paused';
+        statusText.textContent = pausedText;
+        progressBar.classList.remove('bg-primary-container');
+        progressBar.classList.add('bg-outline-variant');
+        btn.className = 'h-12 px-5 rounded-lg bg-secondary-container text-on-secondary-container font-label text-sm font-semibold flex items-center gap-2 hover:bg-secondary-fixed-dim active:scale-95 transition-all duration-150';
+        icon.textContent = 'play_arrow';
+        label.textContent = 'Resume';
+      } else {
+        card.dataset.status = 'active';
+        statusText.textContent = activeText;
+        progressBar.classList.remove('bg-outline-variant');
+        progressBar.classList.add('bg-primary-container');
+        btn.className = 'h-12 px-5 rounded-lg bg-primary-container text-on-primary font-label text-sm font-semibold flex items-center gap-2 hover:bg-primary active:scale-95 transition-all duration-150';
+        icon.textContent = 'pause';
+        label.textContent = 'Pause';
+      }
+      updateSummary();
+    }
+
+    function removeItem(btn) {
+      const card = btn.closest('.download-item');
+      card.style.opacity = '0';
+      card.style.transform = 'scale(0.97)';
+      setTimeout(() => {
+        card.remove();
+        updateSummary();
+      }, 180);
+    }
+
+    function updateSummary() {
+      const activeCount = document.querySelectorAll('.download-item[data-status="active"]').length;
+      const savedCount = document.querySelectorAll('.download-item[data-status="saved"]').length;
+      document.getElementById('count-summary').textContent = `${activeCount} active • ${savedCount} saved`;
+    }
+  </script>
+</body></html>

@@ -1,0 +1,16 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+ <uses-permission android:name="android.permission.INTERNET"/>
+ <application android:networkSecurityConfig="@xml/network" android:label="DevOS Browser" android:icon="@drawable/compass" android:allowBackup="false" android:usesCleartextTraffic="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+  <activity android:name=".Browser" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+   <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+   <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="https"/><data android:scheme="http"/></intent-filter>
+  </activity>
+  <activity android:name=".PrivateBrowser" android:exported="false" android:process=":private" android:excludeFromRecents="true" android:configChanges="orientation|screenSize|keyboardHidden"/>
+  <provider android:name="androidx.core.content.FileProvider"
+      android:authorities="${applicationId}.savedfiles" android:exported="false" android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/download_share_paths"/>
+  </provider>
+ </application>
+</manifest>
+
+

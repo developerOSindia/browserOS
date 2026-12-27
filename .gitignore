@@ -1,0 +1,10 @@
+build/
+*.apk
+*.jks
+*.keystore
+*.pem
+*.pk8
+.DS_Store
+
+.gradle/
+local.properties

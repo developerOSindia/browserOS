@@ -1,0 +1,1316 @@
+package in.devos.browser;
+
+import android.app.*;
+import android.content.*;
+import android.content.pm.ActivityInfo;
+import android.graphics.Color;
+import android.media.AudioManager;
+import android.net.Uri;
+import android.os.*;
+import android.provider.Settings;
+import android.text.TextUtils;
+import android.view.*;
+import android.widget.*;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.*;
+import androidx.media3.common.*;
+import androidx.media3.datasource.*;
+import androidx.media3.exoplayer.*;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
+import androidx.media3.ui.*;
+
+final class Player {
+    private static final String POS_PREFS = "player_positions";
+    private static final int MAX_SAVED_POSITIONS = 50;
+    private static final long MIN_RESUME_DURATION_MS = 20_000L;
+    private static final long MIN_RESUME_POS_MS = 3_000L;
+    private static final long SEEK_STEP_MS = 10_000L;
+    private static final float[] SPEED_RATES = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
+    private static final String[] SPEED_LABELS = {"0.5×", "0.75×", "1×", "1.25×", "1.5×", "1.75×", "2×"};
+
+    final Browser b;
+    final Dialog dialog;
+    final FrameLayout stage;
+    final PlayerView video;
+    final ExoPlayer engine;
+    final LinkedHashMap<String, String> sources;
+    final Button toggle, quality, speed, save, lockBtn, tracksBtn, unlockBtn, backSkip, fwdSkip;
+    final ImageButton aspectBtn;
+    final SeekBar seek;
+    final TextView clock, hint, titleView, liveBadge, errorText;
+    final ProgressBar spinner;
+    final LinearLayout top, footer, errorBox;
+    final AudioManager audioManager;
+    final int maxStreamVolume;
+    final int touchSlop;
+    final int originalOrientation;
+    final String referer, userAgent, customTitle;
+
+    final Map<String, Hls.Variant> variants = new LinkedHashMap<>();
+    String url;
+    long position;
+    long durationMs = C.TIME_UNSET;
+    float rate = 1f;
+    boolean landscape;
+    boolean qualityAvailable = true;
+    boolean ready;
+    boolean playing = true;
+    boolean dragging;
+    boolean locked;
+    boolean zoomed;
+    boolean errorVisible;
+    boolean speedBoost;
+    boolean variantsLoading;
+    boolean pendingSave;
+    boolean manualQuality;
+
+    long pendingSeekTarget = -1;
+    int pendingSeekDelta;
+    int lastSeekSide;
+    long lastSeekTapTime;
+    boolean swallowedTap;
+    long seekDragStartMs;
+
+    final Runnable hide = () -> {
+        if (this.playing && !this.dragging && !this.errorVisible && !this.locked) {
+            controls(false);
+        }
+    };
+    final Runnable hideUnlock;
+    final Runnable clearPendingSeek;
+
+    Player(Browser host, LinkedHashMap<String, String> choices, long start) {
+        this(host, choices, start, null, null, null);
+    }
+
+    Player(Browser host, LinkedHashMap<String, String> choices, long start,
+           String referer, String userAgent, String customTitle) {
+        this.b = host;
+        this.referer = referer;
+        this.userAgent = userAgent;
+        this.customTitle = customTitle != null && !customTitle.trim().isEmpty() ? customTitle.trim() : null;
+        this.originalOrientation = b.getRequestedOrientation();
+        this.position = Math.max(0, start);
+        this.sources = choices;
+        this.url = sources.keySet().iterator().next();
+        this.audioManager = b.getSystemService(AudioManager.class);
+        this.maxStreamVolume = audioManager != null ? audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC) : 0;
+        this.touchSlop = ViewConfiguration.get(b).getScaledTouchSlop();
+
+        this.engine = buildEngine();
+
+        dialog = new Dialog(b, android.R.style.Theme_Material_NoActionBar) {
+            @Override public void onWindowFocusChanged(boolean hasFocus) {
+                super.onWindowFocusChanged(hasFocus);
+                if (hasFocus && !top.isShown()) applyImmersive();
+            }
+        };
+        Window window = dialog.getWindow();
+        if (window != null) {
+            WindowManager.LayoutParams attrs = window.getAttributes();
+            attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            window.setAttributes(attrs);
+        }
+
+        stage = new FrameLayout(b);
+        stage.setBackgroundColor(Color.BLACK);
+
+        video = new PlayerView(b);
+        video.setUseController(false);
+        video.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
+        video.setPlayer(engine);
+        SubtitleView subs = video.getSubtitleView();
+        if (subs != null) {
+            subs.setStyle(new CaptionStyleCompat(
+                Color.WHITE, 0x99000000, Color.TRANSPARENT,
+                CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, null));
+            subs.setFractionalTextSize(0.052f);
+        }
+        stage.addView(video, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
+
+        View touch = new View(b);
+        stage.addView(touch, -1, -1);
+
+        spinner = new ProgressBar(b);
+        spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(0xffff7a26));
+        spinner.setVisibility(View.VISIBLE);
+        stage.addView(spinner, new FrameLayout.LayoutParams(b.dp(46), b.dp(46), Gravity.CENTER));
+
+        hint = new TextView(b);
+        hint.setTextColor(Color.WHITE);
+        hint.setTextSize(15);
+        hint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        hint.setBackground(b.round(0xd9111927, 18));
+        hint.setPadding(b.dp(18), b.dp(10), b.dp(18), b.dp(10));
+        hint.setVisibility(View.GONE);
+        stage.addView(hint, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+
+        errorBox = new LinearLayout(b);
+        errorBox.setOrientation(LinearLayout.VERTICAL);
+        errorBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        errorBox.setBackground(b.round(0xe6111927, 18));
+        errorBox.setPadding(b.dp(24), b.dp(20), b.dp(24), b.dp(18));
+        errorBox.setVisibility(View.GONE);
+        errorText = new TextView(b);
+        errorText.setTextColor(Color.WHITE);
+        errorText.setTextSize(15);
+        errorText.setGravity(Gravity.CENTER);
+        errorBox.addView(errorText, new LinearLayout.LayoutParams(-2, -2));
+        Button retry = control(b.t("Retry", "फिर चलाएँ"), this::retry);
+        retry.setBackground(b.round(Browser.ORANGE, 20));
+        retry.setPadding(b.dp(22), 0, b.dp(22), 0);
+        LinearLayout.LayoutParams retryLp = new LinearLayout.LayoutParams(-2, b.dp(42));
+        retryLp.topMargin = b.dp(14);
+        errorBox.addView(retry, retryLp);
+        stage.addView(errorBox, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+
+        unlockBtn = iconTextButton("unlock", b.t("Locked · Tap to unlock", "लॉक · खोलने के लिए दबाएँ"), this::toggleLock);
+        unlockBtn.setBackground(b.round(0xcc111927, 22));
+        unlockBtn.setVisibility(View.GONE);
+        FrameLayout.LayoutParams unlockLp = new FrameLayout.LayoutParams(-2, b.dp(44), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        unlockLp.topMargin = b.dp(22);
+        stage.addView(unlockBtn, unlockLp);
+
+        top = new LinearLayout(b);
+        top.setBackgroundColor(0xb3070c16);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(control("×", dialog::dismiss), b.dp(48), -1);
+        titleView = new TextView(b);
+        titleView.setText(resolveTitle());
+        titleView.setSingleLine();
+        titleView.setEllipsize(TextUtils.TruncateAt.END);
+        titleView.setTextSize(15);
+        titleView.setGravity(Gravity.CENTER_VERTICAL);
+        titleView.setTextColor(Color.WHITE);
+        top.addView(titleView, new LinearLayout.LayoutParams(0, -1, 1));
+
+        tracksBtn = iconButton("captions", b.t("Audio and subtitles", "ऑडियो व उपशीर्षक"), this::showTracks);
+        tracksBtn.setVisibility(View.GONE);
+        top.addView(tracksBtn, b.dp(44), b.dp(44));
+
+        lockBtn = iconButton("lock", b.t("Lock controls", "नियंत्रण लॉक करें"), this::toggleLock);
+        top.addView(lockBtn, b.dp(44), b.dp(44));
+
+        save = control(b.t("↓ Save", "↓ सहेजें"), this::save);
+        save.setBackground(b.round(Browser.ORANGE, 18));
+        save.setTextSize(14);
+        if (!isLocal()) {
+            LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(b.dp(88), b.dp(40));
+            saveLp.leftMargin = b.dp(4);
+            top.addView(save, saveLp);
+        } else {
+            qualityAvailable = false;
+        }
+        top.setPadding(0, 0, b.dp(10), 0);
+        stage.addView(top, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+
+        footer = new LinearLayout(b);
+        footer.setOrientation(LinearLayout.VERTICAL);
+        footer.setBackgroundColor(0xc7070c16);
+        stage.addView(footer, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+
+        LinearLayout clockRow = new LinearLayout(b);
+        clockRow.setGravity(Gravity.CENTER_VERTICAL);
+        clockRow.setPadding(b.dp(14), b.dp(6), b.dp(14), 0);
+        clock = new TextView(b);
+        clock.setTextColor(Color.WHITE);
+        clock.setTextSize(13);
+        clock.setText(b.t("Loading…", "लोड हो रहा है…"));
+        clockRow.addView(clock, new LinearLayout.LayoutParams(0, -2, 1));
+
+        liveBadge = new TextView(b);
+        liveBadge.setText(b.t("● LIVE", "● लाइव"));
+        liveBadge.setTextColor(Color.WHITE);
+        liveBadge.setTextSize(11);
+        liveBadge.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        liveBadge.setBackground(b.round(0xffd93025, 8));
+        liveBadge.setPadding(b.dp(8), b.dp(2), b.dp(8), b.dp(2));
+        liveBadge.setVisibility(View.GONE);
+        clockRow.addView(liveBadge, new LinearLayout.LayoutParams(-2, -2));
+        footer.addView(clockRow, -1, -2);
+
+        seek = new SeekBar(b);
+        seek.setProgressTintList(android.content.res.ColorStateList.valueOf(0xffff7a26));
+        seek.setSecondaryProgressTintList(android.content.res.ColorStateList.valueOf(0x66ffffff));
+        seek.setThumbTintList(android.content.res.ColorStateList.valueOf(0xffff7a26));
+        seek.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x40ffffff));
+        footer.addView(seek, -1, b.dp(34));
+
+        LinearLayout row = new LinearLayout(b);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        toggle = control("Ⅱ", this::toggle);
+        toggle.setTextSize(17);
+        quality = control(b.t("Quality", "गुणवत्ता"), this::choose);
+        quality.setSingleLine();
+        quality.setEllipsize(TextUtils.TruncateAt.END);
+        quality.setTextSize(13);
+        backSkip = control("−10", () -> jump(-SEEK_STEP_MS, true));
+        backSkip.setTextSize(14);
+        fwdSkip = control("+10", () -> jump(SEEK_STEP_MS, true));
+        fwdSkip.setTextSize(14);
+        row.addView(backSkip, b.dp(42), -1);
+        row.addView(toggle, b.dp(40), -1);
+        row.addView(fwdSkip, b.dp(42), -1);
+        row.addView(quality, new LinearLayout.LayoutParams(0, -1, 1));
+        if (!qualityAvailable) quality.setVisibility(View.INVISIBLE);
+
+        speed = control("1×", this::speedMenu);
+        speed.setTextSize(13);
+        row.addView(speed, b.dp(46), -1);
+
+        aspectBtn = new ImageButton(b);
+        aspectBtn.setImageDrawable(tintedIcon("aspect", Color.WHITE));
+        aspectBtn.setBackgroundColor(Color.TRANSPARENT);
+        aspectBtn.setScaleType(ImageView.ScaleType.CENTER);
+        aspectBtn.setContentDescription(b.t("Zoom video", "वीडियो फ़िट/ज़ूम"));
+        aspectBtn.setOnClickListener(v -> toggleZoom());
+        row.addView(aspectBtn, b.dp(38), -1);
+
+        Button rotate = control("⛶", this::rotate);
+        rotate.setTextSize(20);
+        rotate.setContentDescription(b.t("Rotate video", "वीडियो घुमाएँ"));
+        row.addView(rotate, b.dp(38), -1);
+        footer.addView(row, -1, b.dp(48));
+
+        stage.setOnApplyWindowInsetsListener((v, insets) -> {
+            int l, t, r, bot;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                l = bars.left;
+                t = bars.top;
+                r = bars.right;
+                bot = bars.bottom;
+            } else {
+                l = insets.getSystemWindowInsetLeft();
+                t = insets.getSystemWindowInsetTop();
+                r = insets.getSystemWindowInsetRight();
+                bot = insets.getSystemWindowInsetBottom();
+            }
+            top.setPadding(l, t + b.dp(4), r + b.dp(10), b.dp(4));
+            footer.setPadding(l, 0, r, bot);
+            FrameLayout.LayoutParams ulp = (FrameLayout.LayoutParams) unlockBtn.getLayoutParams();
+            ulp.topMargin = t + b.dp(18);
+            unlockBtn.setLayoutParams(ulp);
+            return insets;
+        });
+
+        hideUnlock = () -> {
+            if (this.locked) this.unlockBtn.setVisibility(View.GONE);
+        };
+        clearPendingSeek = () -> {
+            this.pendingSeekTarget = -1;
+            this.pendingSeekDelta = 0;
+            this.lastSeekSide = 0;
+            if (!this.dragging && !this.speedBoost) this.hint.setVisibility(View.GONE);
+        };
+        gestures(touch);
+        dialog.setContentView(stage);
+        applyImmersive();
+
+        dialog.setOnKeyListener((d, k, event) -> {
+            if (k != KeyEvent.KEYCODE_BACK) return false;
+            if (event.getAction() != KeyEvent.ACTION_UP) return true;
+            if (landscape) {
+                rotate();
+                return true;
+            }
+            dialog.dismiss();
+            return true;
+        });
+
+        dialog.setOnDismissListener(d -> {
+            savePosition();
+            video.removeCallbacks(tick);
+            video.removeCallbacks(hide);
+            video.removeCallbacks(hideUnlock);
+            video.removeCallbacks(clearPendingSeek);
+            setKeepScreenOn(false);
+            if (landscape) b.setRequestedOrientation(originalOrientation);
+            video.setPlayer(null);
+            engine.release();
+            if (b.player == this) b.player = null;
+        });
+
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar s, int p, boolean user) {
+                if (!user) return;
+                long dur = validDuration();
+                if (dur <= 0) return;
+                long target = p;
+                long delta = target - seekDragStartMs;
+                clock.setText(time(target) + " / " + time(dur));
+                showHint(formatDelta(delta) + "   " + time(target) + " / " + time(dur), false);
+            }
+            @Override public void onStartTrackingTouch(SeekBar s) {
+                dragging = true;
+                seekDragStartMs = Math.max(0, engine.getCurrentPosition());
+                engine.setSeekParameters(SeekParameters.CLOSEST_SYNC);
+                video.removeCallbacks(hide);
+            }
+            @Override public void onStopTrackingTouch(SeekBar s) {
+                dragging = false;
+                hint.setVisibility(View.GONE);
+                engine.setSeekParameters(SeekParameters.EXACT);
+                if (validDuration() > 0 && engine.isCurrentMediaItemSeekable()) {
+                    engine.seekTo(s.getProgress());
+                }
+                controls(true);
+            }
+        });
+
+        engine.addListener(new androidx.media3.common.Player.Listener() {
+            @Override public void onPlaybackStateChanged(int state) {
+                ready = state == androidx.media3.common.Player.STATE_READY;
+                spinner.setVisibility(state == androidx.media3.common.Player.STATE_BUFFERING && !errorVisible ? View.VISIBLE : View.GONE);
+                if (state == androidx.media3.common.Player.STATE_READY) {
+                    errorVisible = false;
+                    errorBox.setVisibility(View.GONE);
+                    durationMs = engine.getDuration();
+                    updateLiveState();
+                    updateToggleIcon();
+                    updateKeepScreenOn();
+                    updateClock();
+                } else if (state == androidx.media3.common.Player.STATE_ENDED) {
+                    playing = false;
+                    clearPosition();
+                    updateToggleIcon();
+                    updateKeepScreenOn();
+                    controls(true);
+                } else if (state == androidx.media3.common.Player.STATE_BUFFERING) {
+                    updateKeepScreenOn();
+                }
+            }
+            @Override public void onIsPlayingChanged(boolean isPlaying) {
+                updateToggleIcon();
+                updateKeepScreenOn();
+            }
+            @Override public void onPlayerError(PlaybackException error) {
+                ready = false;
+                playing = false;
+                errorVisible = true;
+                spinner.setVisibility(View.GONE);
+                updateToggleIcon();
+                updateKeepScreenOn();
+                errorText.setText(describeError(error));
+                errorBox.setVisibility(View.VISIBLE);
+                controls(true);
+            }
+            @Override public void onVideoSizeChanged(VideoSize size) {
+                label();
+                Format audio = engine.getAudioFormat();
+                android.util.Log.d("DevOSPlayer", "Video " + size.width + "x" + size.height +
+                    " at " + engine.getCurrentPosition() + " ms, audio=" + (audio == null ? "pending" : audio.sampleMimeType));
+            }
+            @Override public void onTracksChanged(Tracks tracks) {
+                label();
+                tracksBtn.setVisibility(hasExtraTracks() ? View.VISIBLE : View.GONE);
+                durationMs = engine.getDuration();
+                updateLiveState();
+            }
+        });
+    }
+
+    ExoPlayer buildEngine() {
+        DefaultRenderersFactory renderers = new DefaultRenderersFactory(b)
+            .setEnableDecoderFallback(true);
+        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+            .setBufferDurationsMs(15_000, 45_000, 1_500, 3_000)
+            .build();
+        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
+            .setConnectTimeoutMs(12_000)
+            .setReadTimeoutMs(20_000)
+            .setAllowCrossProtocolRedirects(false);
+        if (userAgent != null && !userAgent.isEmpty()) http.setUserAgent(userAgent);
+        if (referer != null && !referer.isEmpty()) {
+            http.setDefaultRequestProperties(Collections.singletonMap("Referer", referer));
+        }
+        DefaultDataSource.Factory dataSource = new DefaultDataSource.Factory(b, http);
+        DefaultMediaSourceFactory mediaSource = new DefaultMediaSourceFactory(dataSource);
+        AudioAttributes audioAttrs = new AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build();
+        return new ExoPlayer.Builder(b, renderers)
+            .setMediaSourceFactory(mediaSource)
+            .setLoadControl(loadControl)
+            .setAudioAttributes(audioAttrs, true)
+            .setHandleAudioBecomingNoisy(true)
+            .build();
+    }
+
+    boolean isLocal() {
+        return url != null && url.startsWith("file:");
+    }
+
+    String resolveTitle() {
+        if (isLocal()) return sources.get(url);
+        if (customTitle != null) return customTitle;
+        String host = Uri.parse(url).getHost();
+        return host != null ? host : sources.get(url);
+    }
+
+    void applyImmersive() {
+        Window w = dialog.getWindow();
+        if (w == null) return;
+        if (Build.VERSION.SDK_INT >= 30) {
+            w.setDecorFitsSystemWindows(false);
+            WindowInsetsController c = w.getInsetsController();
+            if (c != null) {
+                c.hide(WindowInsets.Type.systemBars());
+                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            w.getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_STABLE |
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+        }
+    }
+
+    void setKeepScreenOn(boolean keep) {
+        Window w = dialog.getWindow();
+        if (w == null) return;
+        if (keep) w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    void updateKeepScreenOn() {
+        int state = engine.getPlaybackState();
+        boolean active = playing && !errorVisible &&
+            (state == androidx.media3.common.Player.STATE_READY || state == androidx.media3.common.Player.STATE_BUFFERING);
+        setKeepScreenOn(active);
+    }
+
+    android.graphics.drawable.Drawable tintedIcon(String name, int color) {
+        int id = b.getResources().getIdentifier(name, "drawable", b.getPackageName());
+        android.graphics.drawable.Drawable d = b.getDrawable(id).mutate();
+        d.setTint(color);
+        d.setBounds(0, 0, b.dp(22), b.dp(22));
+        return d;
+    }
+
+    Button control(String label, Runnable task) {
+        Button v = b.button(label, task);
+        v.setTextColor(Color.WHITE);
+        v.setBackgroundColor(Color.TRANSPARENT);
+        return v;
+    }
+
+    Button iconButton(String iconName, String description, Runnable task) {
+        Button v = control("", task);
+        v.setCompoundDrawables(null, tintedIcon(iconName, Color.WHITE), null, null);
+        v.setPadding(0, b.dp(11), 0, 0);
+        v.setContentDescription(description);
+        return v;
+    }
+
+    Button iconTextButton(String iconName, String label, Runnable task) {
+        Button v = control(label, task);
+        v.setCompoundDrawables(tintedIcon(iconName, Color.WHITE), null, null, null);
+        v.setCompoundDrawablePadding(b.dp(8));
+        v.setTextSize(13);
+        v.setPadding(b.dp(14), 0, b.dp(16), 0);
+        return v;
+    }
+
+    long validDuration() {
+        long d = engine.getDuration();
+        if (d == C.TIME_UNSET || d <= 0) d = durationMs;
+        if (d == C.TIME_UNSET || d <= 0) return -1;
+        return Math.min(d, 1_000_000_000L);
+    }
+
+    void updateLiveState() {
+        boolean live = engine.isCurrentMediaItemLive();
+        boolean seekable = !live && engine.isCurrentMediaItemSeekable() && validDuration() > 0;
+        liveBadge.setVisibility(live ? View.VISIBLE : View.GONE);
+        seek.setEnabled(seekable);
+        backSkip.setEnabled(seekable);
+        fwdSkip.setEnabled(seekable);
+        float alpha = seekable ? 1f : 0.4f;
+        seek.setAlpha(alpha);
+        backSkip.setAlpha(alpha);
+        fwdSkip.setAlpha(alpha);
+    }
+
+    void updateToggleIcon() {
+        if (engine.getPlaybackState() == androidx.media3.common.Player.STATE_ENDED) {
+            toggle.setText("↻");
+            toggle.setContentDescription(b.t("Replay", "फिर से चलाएँ"));
+        } else if (playing) {
+            toggle.setText("Ⅱ");
+            toggle.setContentDescription(b.t("Pause", "रोकें"));
+        } else {
+            toggle.setText("▶");
+            toggle.setContentDescription(b.t("Play", "चलाएँ"));
+        }
+    }
+
+    void updateClock() {
+        if (errorVisible) {
+            clock.setText(b.t("Playback error", "वीडियो में त्रुटि"));
+            return;
+        }
+        long now = Math.max(0, engine.getCurrentPosition());
+        if (engine.isCurrentMediaItemLive()) {
+            clock.setText(b.t("Live stream", "लाइव स्ट्रीम"));
+            seek.setMax(100);
+            seek.setProgress(100);
+            seek.setSecondaryProgress(100);
+            return;
+        }
+        long total = validDuration();
+        if (total > 0) {
+            int max = (int) total;
+            seek.setMax(max);
+            seek.setProgress((int) Math.min(max, now));
+            seek.setSecondaryProgress((int) Math.min(max, Math.max(0, engine.getBufferedPosition())));
+            clock.setText(time(now) + " / " + time(total));
+        } else if (ready) {
+            clock.setText(time(now));
+        }
+    }
+
+    void label() {
+        Format videoFormat = engine.getVideoFormat();
+        String value = videoFormat != null && videoFormat.height > 0 ? videoFormat.height + "p" : "";
+        boolean auto = !manualQuality && !hasVideoOverride();
+        if (auto) {
+            quality.setText((value.isEmpty() ? b.t("Auto", "ऑटो") : b.t("Auto · ", "ऑटो · ") + value) + " ▾");
+        } else {
+            quality.setText((value.isEmpty() ? b.t("Quality", "गुणवत्ता") : value) + " ▾");
+        }
+    }
+
+    boolean hasVideoOverride() {
+        for (TrackSelectionOverride o : engine.getTrackSelectionParameters().overrides.values()) {
+            if (o.getType() == C.TRACK_TYPE_VIDEO) return true;
+        }
+        return false;
+    }
+
+    void show() {
+        if (position == 0) {
+            long saved = loadSavedPosition();
+            if (saved > 0) position = saved;
+        }
+        dialog.show();
+        load();
+        video.post(tick);
+        fetchVariantsIfHls();
+    }
+
+    void fetchVariantsIfHls() {
+        String master = url;
+        if (!Browser.stream(master)) return;
+        variantsLoading = true;
+        new Thread(() -> {
+            Map<String, Hls.Variant> available = Collections.emptyMap();
+            try {
+                available = Hls.qualities(URI.create(master), Hls.HTTPS);
+            } catch (Exception ignored) {}
+            Map<String, Hls.Variant> result = available;
+            b.runOnUiThread(() -> {
+                if (!dialog.isShowing() || !master.equals(url)) return;
+                variantsLoading = false;
+                for (Map.Entry<String, Hls.Variant> entry : result.entrySet()) {
+                    variants.put(entry.getKey(), entry.getValue());
+                    sources.put(entry.getKey(), entry.getValue().label);
+                }
+                if (pendingSave) {
+                    pendingSave = false;
+                    save();
+                }
+            });
+        }).start();
+    }
+
+    void load() {
+        ready = false;
+        errorVisible = false;
+        errorBox.setVisibility(View.GONE);
+        spinner.setVisibility(View.VISIBLE);
+        durationMs = C.TIME_UNSET;
+        titleView.setText(resolveTitle());
+        label();
+        clock.setText(b.t("Loading…", "लोड हो रहा है…"));
+        MediaItem.Builder item = new MediaItem.Builder().setUri(url);
+        if (Browser.stream(url)) item.setMimeType(MimeTypes.APPLICATION_M3U8);
+        engine.setPlaybackSpeed(rate);
+        engine.setMediaItem(item.build(), position);
+        engine.setPlayWhenReady(playing);
+        engine.prepare();
+        updateToggleIcon();
+        updateKeepScreenOn();
+    }
+
+    void retry() {
+        position = Math.max(0, engine.getCurrentPosition());
+        playing = true;
+        load();
+    }
+
+    String describeError(PlaybackException error) {
+        Throwable cause = error.getCause();
+        if (cause instanceof HttpDataSource.InvalidResponseCodeException) {
+            int code = ((HttpDataSource.InvalidResponseCodeException) cause).responseCode;
+            if (code == 403) return b.t("Access denied by server (HTTP 403).\nThe link may have expired.", "सर्वर ने अनुमति नहीं दी (HTTP 403)।\nलिंक समाप्त हो सकता है।");
+            if (code == 404) return b.t("Video not found (HTTP 404).", "वीडियो नहीं मिला (HTTP 404)।");
+            return b.t("Server error (HTTP " + code + ").", "सर्वर त्रुटि (HTTP " + code + ")।");
+        }
+        switch (error.errorCode) {
+            case PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED:
+            case PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT:
+                return b.t("Network error. Check your connection and retry.", "नेटवर्क त्रुटि। कनेक्शन जाँचें और फिर प्रयास करें।");
+            case PlaybackException.ERROR_CODE_DECODER_INIT_FAILED:
+            case PlaybackException.ERROR_CODE_DECODING_FAILED:
+                return b.t("This device cannot decode this video format.", "यह डिवाइस इस वीडियो फ़ॉर्मेट को नहीं चला सकता।");
+            case PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED:
+            case PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED:
+                return b.t("Unsupported video format or stream.", "असमर्थित वीडियो फ़ॉर्मेट या स्ट्रीम।");
+            default:
+                return b.t("Cannot play this source.", "यह वीडियो नहीं चल सका।");
+        }
+    }
+
+    void save() {
+        if (variantsLoading) {
+            pendingSave = true;
+            b.say(b.t("Checking available qualities…", "उपलब्ध गुणवत्ता जाँची जा रही है…"));
+            return;
+        }
+        if (sources.size() == 1) {
+            b.confirm(url, "video/*");
+            return;
+        }
+        ArrayList<String> choices = new ArrayList<>(sources.keySet());
+        if (variants.values().stream().anyMatch(v -> v.audio != null)) choices.remove(url);
+        String[] labels = choices.stream().map(sources::get).toArray(String[]::new);
+        new AlertDialog.Builder(b).setTitle(b.t("Download quality", "डाउनलोड की गुणवत्ता"))
+            .setItems(labels, (d, i) -> {
+                String selected = choices.get(i);
+                Hls.Variant variant = variants.get(selected);
+                b.confirm(selected, "video/*", variant == null ? null : variant.audio);
+            }).show();
+    }
+
+    static final class TrackOption {
+        final String label;
+        final TrackSelectionOverride override;
+        final int height;
+        final int bitrate;
+        final boolean selected;
+        TrackOption(String label, TrackSelectionOverride override, int height, int bitrate) {
+            this(label, override, height, bitrate, false);
+        }
+        TrackOption(String label, TrackSelectionOverride override, int height, int bitrate, boolean selected) {
+            this.label = label;
+            this.override = override;
+            this.height = height;
+            this.bitrate = bitrate;
+            this.selected = selected;
+        }
+    }
+
+    void choose() {
+        if (!Browser.stream(url) && sources.size() > 1) {
+            ArrayList<String> urls = new ArrayList<>(sources.keySet());
+            int current = Math.max(0, urls.indexOf(url));
+            new AlertDialog.Builder(b).setTitle(b.t("Playback quality", "प्लेबैक गुणवत्ता"))
+                .setSingleChoiceItems(sources.values().toArray(new String[0]), current, (d, i) -> {
+                    d.dismiss();
+                    if (url.equals(urls.get(i))) return;
+                    position = Math.max(0, engine.getCurrentPosition());
+                    url = urls.get(i);
+                    manualQuality = true;
+                    load();
+                }).setNegativeButton(b.t("Cancel", "रद्द करें"), null).show();
+            return;
+        }
+        List<TrackOption> options = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Tracks.Group group : engine.getCurrentTracks().getGroups()) {
+            if (group.getType() != C.TRACK_TYPE_VIDEO) continue;
+            for (int i = 0; i < group.length; i++) {
+                Format f = group.getTrackFormat(i);
+                if (!group.isTrackSupported(i) || f.height <= 0 || (f.roleFlags & C.ROLE_FLAG_TRICK_PLAY) != 0) continue;
+                String dedupKey = f.height + "x" + (f.bitrate / 1000);
+                if (!seen.add(dedupKey)) continue;
+                String text = f.height + "p" + (f.bitrate > 0 ? " · " + f.bitrate / 1000 + " kbps" : "");
+                options.add(new TrackOption(text, new TrackSelectionOverride(group.getMediaTrackGroup(), i), f.height, f.bitrate));
+            }
+        }
+        options.sort((a, c) -> a.height != c.height ? Integer.compare(c.height, a.height) : Integer.compare(c.bitrate, a.bitrate));
+        String[] labels = new String[options.size() + 1];
+        labels[0] = b.t("Automatic", "अपने आप");
+        TrackSelectionOverride active = null;
+        for (TrackSelectionOverride o : engine.getTrackSelectionParameters().overrides.values()) {
+            if (o.getType() == C.TRACK_TYPE_VIDEO) { active = o; break; }
+        }
+        int checked = 0;
+        for (int i = 0; i < options.size(); i++) {
+            labels[i + 1] = options.get(i).label;
+            if (active != null && active.equals(options.get(i).override)) checked = i + 1;
+        }
+        new AlertDialog.Builder(b).setTitle(b.t("Playback quality", "प्लेबैक गुणवत्ता"))
+            .setSingleChoiceItems(labels, checked, (d, i) -> {
+                d.dismiss();
+                TrackSelectionParameters.Builder settings = engine.getTrackSelectionParameters().buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO);
+                if (i > 0) {
+                    settings.setOverrideForType(options.get(i - 1).override);
+                    manualQuality = true;
+                } else {
+                    manualQuality = false;
+                }
+                engine.setTrackSelectionParameters(settings.build());
+                label();
+                controls(true);
+            }).setNegativeButton(b.t("Cancel", "रद्द करें"), null).show();
+    }
+
+    boolean hasExtraTracks() {
+        int audioCount = 0;
+        int textCount = 0;
+        for (Tracks.Group g : engine.getCurrentTracks().getGroups()) {
+            for (int i = 0; i < g.length; i++) {
+                if (!g.isTrackSupported(i)) continue;
+                if (g.getType() == C.TRACK_TYPE_AUDIO) audioCount++;
+                else if (g.getType() == C.TRACK_TYPE_TEXT) textCount++;
+            }
+        }
+        return audioCount > 1 || textCount > 0;
+    }
+
+    String trackLabel(Format f, int fallbackIndex) {
+        String lang = f.language != null && !f.language.equals("und")
+            ? new Locale(f.language).getDisplayLanguage(b.hindi ? new Locale("hi") : Locale.ENGLISH) : "";
+        String name = f.label != null && !f.label.isEmpty() ? f.label : lang;
+        if (name.isEmpty()) name = b.t("Track ", "ट्रैक ") + fallbackIndex;
+        String mime = f.sampleMimeType != null ? f.sampleMimeType : "";
+        if (mime.startsWith("audio/")) {
+            if (f.channelCount == 6) name += " · 5.1";
+            else if (f.channelCount == 2) name += " · Stereo";
+        } else if (mime.equals(MimeTypes.APPLICATION_CEA608)) {
+            name += " (CC)";
+        } else if (mime.equals(MimeTypes.APPLICATION_CEA708)) {
+            name += " (CC HD)";
+        } else if (mime.equals(MimeTypes.TEXT_VTT)) {
+            name += " (VTT)";
+        } else if (mime.equals(MimeTypes.APPLICATION_SUBRIP)) {
+            name += " (SRT)";
+        }
+        return name;
+    }
+
+    void deduplicateLabels(List<TrackOption> list) {
+        Map<String, Integer> counts = new HashMap<>();
+        for (TrackOption o : list) counts.put(o.label, counts.getOrDefault(o.label, 0) + 1);
+        Map<String, Integer> seen = new HashMap<>();
+        for (int i = 0; i < list.size(); i++) {
+            TrackOption o = list.get(i);
+            if (counts.get(o.label) > 1) {
+                int n = seen.getOrDefault(o.label, 0) + 1;
+                seen.put(o.label, n);
+                list.set(i, new TrackOption(o.label + " #" + n, o.override, o.height, o.bitrate, o.selected));
+            }
+        }
+    }
+
+    void showTracks() {
+        List<TrackOption> audio = new ArrayList<>();
+        List<TrackOption> text = new ArrayList<>();
+        for (Tracks.Group g : engine.getCurrentTracks().getGroups()) {
+            for (int i = 0; i < g.length; i++) {
+                if (!g.isTrackSupported(i)) continue;
+                Format f = g.getTrackFormat(i);
+                boolean sel = g.isTrackSelected(i);
+                if (g.getType() == C.TRACK_TYPE_AUDIO) {
+                    audio.add(new TrackOption(trackLabel(f, audio.size() + 1),
+                        new TrackSelectionOverride(g.getMediaTrackGroup(), i), 0, f.bitrate, sel));
+                } else if (g.getType() == C.TRACK_TYPE_TEXT) {
+                    text.add(new TrackOption(trackLabel(f, text.size() + 1),
+                        new TrackSelectionOverride(g.getMediaTrackGroup(), i), 0, 0, sel));
+                }
+            }
+        }
+        deduplicateLabels(audio);
+        deduplicateLabels(text);
+        ArrayList<String> menu = new ArrayList<>();
+        if (audio.size() > 1) menu.add(b.t("Audio language", "ऑडियो भाषा"));
+        if (!text.isEmpty()) menu.add(b.t("Subtitles / Captions", "उपशीर्षक"));
+        if (menu.isEmpty()) return;
+        if (menu.size() == 1) {
+            if (audio.size() > 1) pickAudio(audio);
+            else pickSubtitles(text);
+            return;
+        }
+        new AlertDialog.Builder(b).setTitle(b.t("Audio & Subtitles", "ऑडियो व उपशीर्षक"))
+            .setItems(menu.toArray(new String[0]), (d, i) -> {
+                if (i == 0) pickAudio(audio);
+                else pickSubtitles(text);
+            }).show();
+    }
+
+    void pickAudio(List<TrackOption> audio) {
+        String[] labels = audio.stream().map(o -> o.label).toArray(String[]::new);
+        int checked = 0;
+        TrackSelectionOverride active = null;
+        for (TrackSelectionOverride o : engine.getTrackSelectionParameters().overrides.values()) {
+            if (o.getType() == C.TRACK_TYPE_AUDIO) { active = o; break; }
+        }
+        for (int i = 0; i < audio.size(); i++) {
+            if (active != null ? active.equals(audio.get(i).override) : audio.get(i).selected) { checked = i; break; }
+        }
+        new AlertDialog.Builder(b).setTitle(b.t("Audio language", "ऑडियो भाषा"))
+            .setSingleChoiceItems(labels, checked, (d, i) -> {
+                d.dismiss();
+                engine.setTrackSelectionParameters(engine.getTrackSelectionParameters().buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                    .setOverrideForType(audio.get(i).override)
+                    .build());
+                controls(true);
+            }).setNegativeButton(b.t("Cancel", "रद्द करें"), null).show();
+    }
+
+    void pickSubtitles(List<TrackOption> text) {
+        String[] labels = new String[text.size() + 1];
+        labels[0] = b.t("Off", "बंद");
+        boolean disabled = engine.getTrackSelectionParameters().disabledTrackTypes.contains(C.TRACK_TYPE_TEXT);
+        TrackSelectionOverride active = null;
+        for (TrackSelectionOverride o : engine.getTrackSelectionParameters().overrides.values()) {
+            if (o.getType() == C.TRACK_TYPE_TEXT) { active = o; break; }
+        }
+        int checked = 0;
+        for (int i = 0; i < text.size(); i++) {
+            labels[i + 1] = text.get(i).label;
+            if (!disabled && (active != null ? active.equals(text.get(i).override) : text.get(i).selected)) {
+                checked = i + 1;
+            }
+        }
+        new AlertDialog.Builder(b).setTitle(b.t("Subtitles", "उपशीर्षक"))
+            .setSingleChoiceItems(labels, checked, (d, i) -> {
+                d.dismiss();
+                TrackSelectionParameters.Builder params = engine.getTrackSelectionParameters().buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT);
+                if (i == 0) {
+                    params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true);
+                } else {
+                    params.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        .setOverrideForType(text.get(i - 1).override);
+                }
+                engine.setTrackSelectionParameters(params.build());
+                controls(true);
+            }).setNegativeButton(b.t("Cancel", "रद्द करें"), null).show();
+    }
+
+    void pause() {
+        if (!playing) return;
+        playing = false;
+        engine.setPlayWhenReady(false);
+        updateToggleIcon();
+        updateKeepScreenOn();
+        controls(true);
+    }
+
+    void toggle() {
+        if (errorVisible) { retry(); return; }
+        playing = !playing;
+        if (playing && engine.getPlaybackState() == androidx.media3.common.Player.STATE_ENDED) {
+            engine.seekTo(0);
+        }
+        engine.setPlayWhenReady(playing);
+        updateToggleIcon();
+        updateKeepScreenOn();
+        controls(true);
+    }
+
+    void toggleLock() {
+        locked = !locked;
+        endSpeedBoost();
+        if (locked) {
+            top.setVisibility(View.GONE);
+            footer.setVisibility(View.GONE);
+            video.removeCallbacks(hide);
+            showUnlockTemporarily();
+        } else {
+            unlockBtn.setVisibility(View.GONE);
+            video.removeCallbacks(hideUnlock);
+            controls(true);
+        }
+    }
+
+    void showUnlockTemporarily() {
+        video.removeCallbacks(hideUnlock);
+        unlockBtn.setVisibility(View.VISIBLE);
+        video.postDelayed(hideUnlock, 2500);
+    }
+
+    void toggleZoom() {
+        setZoom(!zoomed);
+        controls(true);
+    }
+
+    void setZoom(boolean zoom) {
+        if (zoomed == zoom) return;
+        zoomed = zoom;
+        video.setResizeMode(zoomed ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM : AspectRatioFrameLayout.RESIZE_MODE_FIT);
+        aspectBtn.setColorFilter(zoomed ? 0xffff7a26 : Color.WHITE);
+        updateSubtitlePadding(top.isShown());
+        showHint(zoomed ? b.t("Zoom to fill", "ज़ूम फ़िल") : b.t("Fit screen", "स्क्रीन फ़िट"), true);
+    }
+
+    void controls(boolean visible) {
+        video.removeCallbacks(hide);
+        if (locked) {
+            top.setVisibility(View.GONE);
+            footer.setVisibility(View.GONE);
+            updateSubtitlePadding(false);
+            return;
+        }
+        top.setVisibility(visible ? View.VISIBLE : View.GONE);
+        footer.setVisibility(visible ? View.VISIBLE : View.GONE);
+        updateSubtitlePadding(visible);
+        if (visible && playing && !dragging && !errorVisible) {
+            video.postDelayed(hide, 3600);
+        } else if (!visible) {
+            applyImmersive();
+        }
+    }
+
+    void updateSubtitlePadding(boolean controlsVisible) {
+        SubtitleView subs = video.getSubtitleView();
+        if (subs == null) return;
+        float fraction = controlsVisible && (landscape || zoomed)
+            ? 0.24f : SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION;
+        subs.setBottomPaddingFraction(fraction);
+    }
+
+    void rotate() {
+        landscape = !landscape;
+        b.setRequestedOrientation(landscape ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : originalOrientation);
+        controls(true);
+        video.post(() -> updateSubtitlePadding(top.isShown()));
+    }
+
+    void applySpeed() {
+        engine.setPlaybackSpeed(speedBoost ? 2f : rate);
+    }
+
+    void endSpeedBoost() {
+        if (!speedBoost) return;
+        speedBoost = false;
+        applySpeed();
+        if (!dragging && pendingSeekDelta == 0) hint.setVisibility(View.GONE);
+    }
+
+    void speedMenu() {
+        int checked = 2;
+        for (int i = 0; i < SPEED_RATES.length; i++) {
+            if (Math.abs(rate - SPEED_RATES[i]) < 0.01f) { checked = i; break; }
+        }
+        new AlertDialog.Builder(b).setTitle(b.t("Playback speed", "वीडियो की गति"))
+            .setSingleChoiceItems(SPEED_LABELS, checked, (d, i) -> {
+                d.dismiss();
+                rate = SPEED_RATES[i];
+                speed.setText(SPEED_LABELS[i]);
+                applySpeed();
+                controls(true);
+            }).setNegativeButton(b.t("Cancel", "रद्द करें"), null).show();
+    }
+
+    void showHint(String message, boolean autoClear) {
+        hint.setText(message);
+        hint.setVisibility(View.VISIBLE);
+        video.removeCallbacks(clearPendingSeek);
+        if (autoClear) video.postDelayed(clearPendingSeek, 750);
+    }
+
+    void applyTapSeek(long deltaMs) {
+        if (!engine.isCurrentMediaItemSeekable() || validDuration() <= 0) return;
+        long total = validDuration();
+        long base = pendingSeekTarget >= 0 ? pendingSeekTarget : Math.max(0, engine.getCurrentPosition());
+        long target = Math.max(0, Math.min(total, base + deltaMs));
+        pendingSeekTarget = target;
+        pendingSeekDelta += (int) deltaMs;
+        lastSeekTapTime = SystemClock.uptimeMillis();
+        engine.seekTo(target);
+        int secs = Math.abs(pendingSeekDelta / 1000);
+        showHint(pendingSeekDelta < 0 ? "« " + secs + "s" : secs + "s »", true);
+    }
+
+    void jump(long delta, boolean showPill) {
+        if (engine.isCurrentMediaItemLive() || !engine.isCurrentMediaItemSeekable()) return;
+        long total = validDuration();
+        if (total <= 0) return;
+        if (showPill) {
+            applyTapSeek(delta);
+        } else {
+            long target = Math.max(0, Math.min(total, Math.max(0, engine.getCurrentPosition()) + delta));
+            engine.seekTo(target);
+        }
+        controls(true);
+    }
+
+    float currentBrightness() {
+        Window w = dialog.getWindow();
+        if (w != null && w.getAttributes().screenBrightness >= 0) {
+            return w.getAttributes().screenBrightness;
+        }
+        try {
+            return Settings.System.getInt(b.getContentResolver(), Settings.System.SCREEN_BRIGHTNESS) / 255f;
+        } catch (Settings.SettingNotFoundException e) {
+            return 0.5f;
+        }
+    }
+
+    void gestures(View touch) {
+        ScaleGestureDetector scaler = new ScaleGestureDetector(b, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override public boolean onScale(ScaleGestureDetector d) {
+                if (locked || errorVisible) return false;
+                float factor = d.getScaleFactor();
+                if (factor > 1.08f) { setZoom(true); return true; }
+                if (factor < 0.92f) { setZoom(false); return true; }
+                return false;
+            }
+        });
+
+        GestureDetector detector = new GestureDetector(b, new GestureDetector.SimpleOnGestureListener() {
+            @Override public boolean onDown(MotionEvent e) {
+                swallowedTap = false;
+                return true;
+            }
+            @Override public boolean onSingleTapUp(MotionEvent e) {
+                if (locked || errorVisible) return false;
+                if (pendingSeekDelta != 0 && SystemClock.uptimeMillis() - lastSeekTapTime < 700) {
+                    int side = e.getX() < touch.getWidth() * 0.35f ? -1 : (e.getX() > touch.getWidth() * 0.65f ? 1 : 0);
+                    if (side != 0 && side == lastSeekSide) {
+                        applyTapSeek(side * SEEK_STEP_MS);
+                        swallowedTap = true;
+                        return true;
+                    }
+                }
+                return false;
+            }
+            @Override public boolean onSingleTapConfirmed(MotionEvent e) {
+                if (swallowedTap) return true;
+                if (locked) {
+                    if (unlockBtn.isShown()) unlockBtn.setVisibility(View.GONE);
+                    else showUnlockTemporarily();
+                    return true;
+                }
+                controls(!top.isShown());
+                return true;
+            }
+            @Override public boolean onDoubleTap(MotionEvent e) {
+                if (locked || errorVisible) return true;
+                if (e.getX() < touch.getWidth() * 0.35f) {
+                    lastSeekSide = -1;
+                    applyTapSeek(-SEEK_STEP_MS);
+                } else if (e.getX() > touch.getWidth() * 0.65f) {
+                    lastSeekSide = 1;
+                    applyTapSeek(SEEK_STEP_MS);
+                } else {
+                    toggle();
+                    showHint(playing ? "▶" : "Ⅱ", true);
+                }
+                return true;
+            }
+            @Override public void onLongPress(MotionEvent e) {
+                if (locked || errorVisible || engine.isCurrentMediaItemLive() || !playing) return;
+                speedBoost = true;
+                applySpeed();
+                showHint(b.t("2× speed", "2× गति"), false);
+            }
+        });
+
+        touch.setOnTouchListener(new View.OnTouchListener() {
+            float startX, startY, startLevel;
+            int axis;
+            long startPos, targetPos;
+            int lastVolIndex = -1;
+            boolean pinching;
+
+            @Override public boolean onTouch(View view, MotionEvent event) {
+                scaler.onTouchEvent(event);
+                int action = event.getActionMasked();
+                if (event.getPointerCount() >= 2 || action == MotionEvent.ACTION_POINTER_DOWN) {
+                    pinching = true;
+                    axis = 0;
+                    endSpeedBoost();
+                    return true;
+                }
+                if (pinching) {
+                    if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                        pinching = false;
+                    }
+                    return true;
+                }
+                detector.onTouchEvent(event);
+                if (locked) return true;
+
+                float dx = event.getX() - startX;
+                float dy = startY - event.getY();
+                switch (action) {
+                    case MotionEvent.ACTION_DOWN:
+                        startX = event.getX();
+                        startY = event.getY();
+                        axis = 0;
+                        lastVolIndex = -1;
+                        startPos = Math.max(0, engine.getCurrentPosition());
+                        break;
+                    case MotionEvent.ACTION_MOVE:
+                        if (speedBoost || errorVisible) break;
+                        if (axis == 0 && Math.max(Math.abs(dx), Math.abs(dy)) > touchSlop * 2f) {
+                            if (Math.abs(dx) > Math.abs(dy)) {
+                                if (!engine.isCurrentMediaItemSeekable() || validDuration() <= 0) break;
+                                axis = 1;
+                            } else {
+                                axis = startX < view.getWidth() / 2f ? 2 : 3;
+                                if (axis == 2) {
+                                    startLevel = currentBrightness();
+                                } else if (audioManager != null && maxStreamVolume > 0) {
+                                    startLevel = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) / (float) maxStreamVolume;
+                                } else {
+                                    startLevel = engine.getVolume();
+                                }
+                            }
+                            video.removeCallbacks(hide);
+                        }
+                        if (axis == 0) break;
+                        if (axis == 1) {
+                            long duration = validDuration();
+                            if (duration <= 0) break;
+                            long span = Math.min(duration, 120_000L);
+                            long delta = (long) (dx / Math.max(1, view.getWidth()) * span);
+                            targetPos = Math.min(duration, Math.max(0, startPos + delta));
+                            showHint(formatDelta(targetPos - startPos) + "   " + time(targetPos) + " / " + time(duration), false);
+                        } else {
+                            float value = Math.min(1f, Math.max(0f, startLevel + dy / Math.max(1f, view.getHeight() * 0.8f)));
+                            if (axis == 2) {
+                                Window w = dialog.getWindow();
+                                if (w != null) {
+                                    WindowManager.LayoutParams p = w.getAttributes();
+                                    p.screenBrightness = Math.max(0.02f, value);
+                                    w.setAttributes(p);
+                                }
+                                showHint(b.t("Brightness ", "चमक ") + Math.round(value * 100) + "%", false);
+                            } else {
+                                if (audioManager != null && maxStreamVolume > 0) {
+                                    int idx = Math.round(value * maxStreamVolume);
+                                    if (idx != lastVolIndex) {
+                                        lastVolIndex = idx;
+                                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, idx, 0);
+                                    }
+                                    int pct = Math.round(idx * 100f / maxStreamVolume);
+                                    showHint(pct == 0 ? b.t("Muted", "म्यूट") : b.t("Volume ", "आवाज़ ") + pct + "%", false);
+                                } else {
+                                    engine.setVolume(value);
+                                    showHint(b.t("Volume ", "आवाज़ ") + Math.round(value * 100) + "%", false);
+                                }
+                            }
+                        }
+                        break;
+                    case MotionEvent.ACTION_UP:
+                        if (axis == 1 && engine.isCurrentMediaItemSeekable() && validDuration() > 0) {
+                            engine.seekTo(targetPos);
+                        }
+                    case MotionEvent.ACTION_CANCEL:
+                        if (speedBoost) endSpeedBoost();
+                        if (axis != 0) {
+                            hint.setVisibility(View.GONE);
+                            controls(true);
+                        }
+                        axis = 0;
+                        break;
+                }
+                return true;
+            }
+        });
+    }
+
+    String positionKey() {
+        if (url == null) return null;
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256").digest(url.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(hash.length * 2);
+            for (int i = 0; i < 12; i++) hex.append(String.format(Locale.ROOT, "%02x", hash[i]));
+            return hex.toString();
+        } catch (Exception e) {
+            return String.valueOf(url.hashCode());
+        }
+    }
+
+    long loadSavedPosition() {
+        if (b.guest) return 0;
+        String key = positionKey();
+        if (key == null) return 0;
+        String raw = b.getSharedPreferences(POS_PREFS, 0).getString(key, null);
+        if (raw == null) return 0;
+        try {
+            return Long.parseLong(raw.split(":")[0]);
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    void savePosition() {
+        if (b.guest || engine.isCurrentMediaItemLive()) return;
+        String key = positionKey();
+        long dur = validDuration();
+        long pos = Math.max(0, engine.getCurrentPosition());
+        if (key == null || dur < MIN_RESUME_DURATION_MS) return;
+        SharedPreferences prefs = b.getSharedPreferences(POS_PREFS, 0);
+        if (pos < MIN_RESUME_POS_MS || pos > dur * 0.92) {
+            prefs.edit().remove(key).apply();
+            return;
+        }
+        SharedPreferences.Editor editor = prefs.edit();
+        Map<String, ?> all = prefs.getAll();
+        if (all.size() >= MAX_SAVED_POSITIONS && !all.containsKey(key)) {
+            String oldestKey = null;
+            long oldestTs = Long.MAX_VALUE;
+            for (Map.Entry<String, ?> e : all.entrySet()) {
+                String[] parts = String.valueOf(e.getValue()).split(":");
+                long ts = parts.length > 1 ? parseLong(parts[1]) : 0;
+                if (ts < oldestTs) { oldestTs = ts; oldestKey = e.getKey(); }
+            }
+            if (oldestKey != null) editor.remove(oldestKey);
+        }
+        editor.putString(key, pos + ":" + System.currentTimeMillis()).apply();
+    }
+
+    void clearPosition() {
+        if (b.guest) return;
+        String key = positionKey();
+        if (key != null) b.getSharedPreferences(POS_PREFS, 0).edit().remove(key).apply();
+    }
+
+    static long parseLong(String s) {
+        try { return Long.parseLong(s); } catch (NumberFormatException e) { return 0; }
+    }
+
+    static String formatDelta(long deltaMs) {
+        return (deltaMs >= 0 ? "+" : "−") + time(Math.abs(deltaMs));
+    }
+
+    static String time(long ms) {
+        long totalSec = Math.max(0, ms) / 1000L;
+        long hours = totalSec / 3600L;
+        long minutes = (totalSec % 3600L) / 60L;
+        long seconds = totalSec % 60L;
+        if (hours > 0) return String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds);
+        return String.format(Locale.ROOT, "%d:%02d", minutes, seconds);
+    }
+
+    final Runnable tick = new Runnable() {
+        @Override public void run() {
+            if (!dialog.isShowing()) return;
+            if (!dragging) updateClock();
+            video.postDelayed(this, 400);
+        }
+    };
+}

@@ -177,6 +177,9 @@ public class Browser extends Activity {
         } else {
             restoreSessionIfEnabled();
             home();
+            if (!guest && OnboardingScreen.shouldShow(this)) {
+                root.post(this::openOnboarding);
+            }
         }
     }
 
@@ -948,53 +951,44 @@ public class Browser extends Activity {
         tabsButton.setText(""+tabs.size());
     }
 
+    void openOnboarding() {
+        new OnboardingScreen(this, theme, hindi, new OnboardingScreen.Listener() {
+            @Override public void onOpenLocalModels() { openLocalModels(); }
+            @Override public void onOpenAiSettings() { openSettings(); }
+        }).show();
+    }
+
+    void openHelp() {
+        new HelpCenterScreen(this, theme, hindi, this::openOnboarding).show();
+    }
+
     void protections() {
         String host = current == null || current.getUrl() == null ? "" : PrivacyEngine.hostOf(current.getUrl());
         boolean siteAllowed = !guest && !host.isEmpty() && DevOsDb.get(this).isAdsAllowed(host);
-        ArrayList<String> nameList = new ArrayList<>();
-        ArrayList<Boolean> flagList = new ArrayList<>();
-        nameList.add(t("Block ads and trackers","विज्ञापन व ट्रैकर रोकें"));
-        flagList.add(shield);
-        nameList.add(t("Block popups and ad redirects","पॉपअप व विज्ञापन रीडायरेक्ट रोकें"));
-        flagList.add(popupBlock);
-        nameList.add(t("Disable scripts (may break video)","स्क्रिप्ट रोकें (वीडियो प्रभावित हो सकता है)"));
-        flagList.add(strict);
-        if (!guest && !host.isEmpty()) {
-            nameList.add(t("Allow ads on ","इस साइट पर अनुमति दें: ") + host);
-            flagList.add(siteAllowed);
-        }
-        String[] names = nameList.toArray(new String[0]);
-        boolean[] flags = new boolean[flagList.size()];
-        for (int i = 0; i < flagList.size(); i++) flags[i] = flagList.get(i);
-        String stats = t("Ads blocked: ","रोके गए विज्ञापन: ") + blocked.get() +
-            t("  ·  Popups blocked: ","  ·  रोके गए पॉपअप: ") + popupsBlocked.get() +
-            t("\nFilter rules: HaGeZi LIGHT (100,899+) + Popunder list","\nफ़िल्टर नियम: HaGeZi LIGHT + पॉपअंडर सूची");
-        new AlertDialog.Builder(this)
-            .setTitle(t("Ad & Popup Blocker","विज्ञापन व पॉपअप ब्लॉकर"))
-            .setMultiChoiceItems(names, flags, (d, i, on) -> flags[i] = on)
-            .setNeutralButton(stats.contains("\n") ? t("Reset Stats","आँकड़े रीसेट") : t("Reset","रीसेट"), (d, i) -> {
-                blocked.set(0);
-                popupsBlocked.set(0);
-                if (current == null) home();
-            })
-            .setPositiveButton(t("Apply","लागू करें"), (d, i) -> {
-                shield = flags[0];
-                popupBlock = flags[1];
-                strict = flags[2];
-                prefs.edit().putBoolean("shield", shield).putBoolean("popup_block", popupBlock).putBoolean("strict", strict).apply();
-                if (!guest && !host.isEmpty() && flags.length > 3) {
-                    DevOsDb.get(this).setSiteSettings(host, flags[3], -1, desktopTabs.contains(current));
+        new PrivacyShieldScreen(this, theme, hindi, host, blocked.get(), popupsBlocked.get(),
+            shield, popupBlock, strict, siteAllowed, guest, new PrivacyShieldScreen.Callback() {
+                @Override public void onApply(boolean nextShield, boolean nextPopup, boolean nextStrict, boolean allowSite) {
+                    shield = nextShield;
+                    popupBlock = nextPopup;
+                    strict = nextStrict;
+                    prefs.edit().putBoolean("shield", shield).putBoolean("popup_block", popupBlock).putBoolean("strict", strict).apply();
+                    if (!guest && !host.isEmpty()) {
+                        DevOsDb.get(Browser.this).setSiteSettings(host, allowSite, -1, desktopTabs.contains(current));
+                    }
+                    stage.removeView(saveVideo);
+                    for (WebView w : tabs) {
+                        w.getSettings().setJavaScriptEnabled(!strict);
+                        w.getSettings().setJavaScriptCanOpenWindowsAutomatically(!popupBlock);
+                        w.reload();
+                    }
+                    if (current == null) home();
                 }
-                stage.removeView(saveVideo);
-                for (WebView w : tabs) {
-                    w.getSettings().setJavaScriptEnabled(!strict);
-                    w.getSettings().setJavaScriptCanOpenWindowsAutomatically(!popupBlock);
-                    w.reload();
+                @Override public void onResetStats() {
+                    blocked.set(0);
+                    popupsBlocked.set(0);
+                    if (current == null) home();
                 }
-                if (current == null) home();
-            })
-            .setNegativeButton(t("Cancel","रद्द करें"), null)
-            .show();
+            }).show();
     }
 
     void menuSection(LinearLayout panel, String title) {
@@ -1124,6 +1118,40 @@ public class Browser extends Activity {
             t("AMOLED/Dark/Light, search engine, AI keys","थीम, सर्च इंजन और API कुंजियाँ"), this::openSettings);
         menuRow(panel, sheet, "globe", theme.text, t("Language (English / हिन्दी)","भाषा (English / हिन्दी)"),
             t("Switch app language anytime","ऐप की भाषा बदलें"), this::language);
+        menuRow(panel, sheet, "book", Theme.BRAND_CYAN, t("Help & Getting Started","सहायता व गाइड"),
+            t("Plain-language guides & welcome tour","कैसे उपयोग करें — चरणबद्ध गाइड"), this::openHelp);
+
+        // Live searchable filter right at top of menu
+        EditText menuSearch = new EditText(this);
+        menuSearch.setSingleLine();
+        menuSearch.setHint(t("Search features (e.g. qwen, popup, pdf)…","सुविधा खोजें (जैसे qwen, popup, pdf)…"));
+        menuSearch.setTextColor(theme.text);
+        menuSearch.setHintTextColor(theme.textMuted);
+        menuSearch.setTextSize(13);
+        menuSearch.setPadding(dp(14), 0, dp(14), 0);
+        menuSearch.setBackground(round(theme.surfaceAlt, 12));
+        LinearLayout.LayoutParams mslp = new LinearLayout.LayoutParams(-1, dp(42));
+        mslp.setMargins(0, dp(8), 0, dp(4));
+        panel.addView(menuSearch, 1, mslp);
+        menuSearch.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                String q = s.toString().trim().toLowerCase(Locale.ROOT);
+                for (int i = 2; i < panel.getChildCount(); i++) {
+                    View child = panel.getChildAt(i);
+                    if (child instanceof LinearLayout) {
+                        LinearLayout r = (LinearLayout) child;
+                        StringBuilder text = new StringBuilder();
+                        collectText(r, text);
+                        child.setVisibility(q.isEmpty() || text.toString().toLowerCase(Locale.ROOT).contains(q)
+                            ? View.VISIBLE : View.GONE);
+                    } else if (child instanceof TextView) {
+                        child.setVisibility(q.isEmpty() ? View.VISIBLE : View.GONE);
+                    }
+                }
+            }
+            @Override public void afterTextChanged(android.text.Editable s) {}
+        });
 
         scroll.addView(panel);
         sheet.setContentView(scroll);
@@ -1132,6 +1160,14 @@ public class Browser extends Activity {
         window.setGravity(Gravity.BOTTOM);
         window.setLayout(-1, Math.round(getResources().getDisplayMetrics().heightPixels * 0.85f));
         sheet.show();
+    }
+
+    void collectText(ViewGroup vg, StringBuilder out) {
+        for (int i = 0; i < vg.getChildCount(); i++) {
+            View c = vg.getChildAt(i);
+            if (c instanceof TextView) out.append(' ').append(((TextView) c).getText());
+            else if (c instanceof ViewGroup) collectText((ViewGroup) c, out);
+        }
     }
 
     @Override public void onBackPressed() {

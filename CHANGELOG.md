@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0-alpha (Extensions & browserOS Hub)
+- Added complete declarative v1 Extensions subsystem (`api`, `sandbox`, `permissions`, `compatibility`, `storage`, `installer`, `updater`, `registry`, `runtime`) with pure-Java `SimpleJson` parser and comprehensive JVM security tests (`tests/ExtensionTest.java`).
+- Added 6 working built-in extensions (`Dark Mode`, `Reader Focus`, `Privacy Shield`, `URL Cleaner`, `Web Clipper`, `Developer Tools`) plus manifest files under `extensions/built-in/`.
+- Added `ExtensionsScreen` (search, toggles, permission review, ZIP import with approval gate, audit log, API compatibility matrix) and `HubScreen` (`browserOS Hub`).
+- Added `marketplace/catalog/catalog.json`, `marketplace/schemas/extension-manifest.schema.json`, `sdk/examples/minimal-dark-theme/`, `scripts/validate-extension`, `scripts/package-extension`, and `docs/extension-*.md`, `docs/compatibility-matrix.md`, `docs/browser-engine-evaluation.md`.
+- Added UC-style popup/popunder/redirect blocker, `OnboardingScreen`, `PrivacyShieldScreen`, `HelpCenterScreen`, `LocalModelManager`, and `LocalModelsScreen`.
+
 ## 0.9.0 (browserOS rebrand)
 - Rebranded **DevOS Browser** → **browserOS** (by developerOS), preserving `applicationId 'in.devos.browser'`.
 - Added SVG master branding assets under `branding/` and Android adaptive icons (`@mipmap/ic_launcher`).

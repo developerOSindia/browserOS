@@ -1,0 +1,22 @@
+{
+  "manifest_version": 1,
+  "id": "browseros.dark-mode",
+  "name": "Dark Mode",
+  "version": "1.0.0",
+  "author": "developerOS",
+  "license": "MIT",
+  "description": "Enable dark mode on HTTPS websites using safe declarative CSS.",
+  "permissions": [
+    "activeTab",
+    "storage",
+    "allSites"
+  ],
+  "content_styles": [
+    {
+      "matches": ["https://*/*"],
+      "css": ["content.css"]
+    }
+  ],
+  "toolbar_title": "Dark",
+  "private_browsing": false
+}

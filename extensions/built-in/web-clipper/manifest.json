@@ -1,0 +1,20 @@
+{
+  "manifest_version": 1,
+  "id": "browseros.web-clipper",
+  "name": "Web Clipper",
+  "version": "1.0.0",
+  "author": "developerOS",
+  "license": "MIT",
+  "description": "Clip the current webpage into your offline Knowledge Library.",
+  "permissions": ["activeTab", "storage", "aiTools"],
+  "native_tools": [
+    {
+      "id": "web_clipper_save",
+      "description": "Save active page text to Knowledge Library",
+      "risk_level": "MEDIUM",
+      "network_access": false
+    }
+  ],
+  "toolbar_title": "Clip",
+  "private_browsing": false
+}

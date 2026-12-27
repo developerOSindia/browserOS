@@ -34,6 +34,12 @@ Status labels: **Implemented & tested** · **Implemented (unverified on device)*
 | Offline Developer Tools | Implemented & compiled | JSON formatter, SHA-256, Base64 encode/decode, Regex tester (`DevToolsScreen`) |
 | Android Share menu integration | Implemented & compiled | `ACTION_SEND` (`text/plain`) opens HTTPS URL or searches text |
 | Streamable HTTP MCP client | Implemented & compiled | `tools/list` & `tools/call` with SSRF guard, timeouts, no stdio/shell |
+| Extensions subsystem (declarative v1) | Implemented & tested (JVM) | `ExtensionManifest`, `ExtensionSandbox`, `ExtensionPermissionManager`, `ExtensionStorage`, `ExtensionMessageBus`, `ExtensionValidator`, `ExtensionInstaller`, `ExtensionUpdateManager`, `ExtensionRegistry`, `ExtensionRuntime`, `ExtensionCompatibilityChecker`, `ExtensionAuditLog`, `ExtensionToolbarManager` |
+| Extensions UI & browserOS Hub | Implemented & compiled | `ExtensionsScreen` (search, toggles, permission details, ZIP import w/ review, audit log, compatibility matrix) + `HubScreen` (real built-in catalog) |
+| Built-in Extensions (6) | Implemented & validated | Dark Mode (CSS), Reader Focus (CSS), Privacy Shield, URL Cleaner, Web Clipper (registers Agent tool), Developer Tools |
+| Extension SDK, docs & scripts | Implemented & verified | `docs/extension-*.md`, `docs/compatibility-matrix.md`, `docs/browser-engine-evaluation.md`, `scripts/validate-extension`, `scripts/package-extension`, `sdk/examples/minimal-dark-theme` |
+| LocalModelManager & Qwen/GGUF setup | Implemented & verified (emulator) | Resumable HTTPS GGUF downloader, RAM/storage checks, Termux `llama-server` command, live `127.0.0.1:8080` test |
+| Onboarding, Privacy Shield & Help Center | Implemented & verified (emulator) | 4-step tour, live KPI shield dashboard, offline Help Center, live-searchable Main Menu |
 | Android Keystore API key vault | Implemented (unverified on device) | AES-256-GCM (`KeyStoreVault`); disabled in private mode |
 | Knowledge Library (SQLite FTS4) | Implemented (unverified on device) | `KnowledgeScreen` + notes, saved articles, agent reports |
 | Autonomous Browser Agent core | Implemented & tested (JVM) | `ToolRegistry`, `PermissionGateway`, `AgentController`, `AgentMemory`, `AgentAuditLog`, `AgentCancellationToken` |

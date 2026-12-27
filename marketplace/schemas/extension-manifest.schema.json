@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "browserOS Extension Manifest v1",
+  "type": "object",
+  "required": ["manifest_version", "id", "name", "version"],
+  "properties": {
+    "manifest_version": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$" },
+    "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+(\\.\\d+)?([+-][A-Za-z0-9._-]+)?$" },
+    "description": { "type": "string", "maxLength": 500 },
+    "author": { "type": "string" },
+    "license": { "type": "string" },
+    "icon": { "type": "string" },
+    "min_browser_version": { "type": "string" },
+    "permissions": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "activeTab", "storage", "declarativeNetRequest", "bookmarks",
+          "history", "downloads", "notifications", "clipboardWrite",
+          "siteAccess", "allSites", "aiTools", "mcpTools"
+        ]
+      }
+    },
+    "content_styles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["matches", "css"],
+        "properties": {
+          "matches": { "type": "array", "items": { "type": "string", "pattern": "^https://" } },
+          "css": { "type": "array", "items": { "type": "string", "pattern": "\\.css$" } }
+        }
+      }
+    },
+    "filter_rules": { "type": "array", "maxItems": 500, "items": { "type": "string" } },
+    "native_tools": { "type": "array" },
+    "private_browsing": { "type": "boolean" },
+    "update_url": { "type": "string", "pattern": "^https://" },
+    "sha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" }
+  }
+}

@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Validate a browserOS declarative v1 extension directory."""
+import json, os, re, sys
+
+ALLOWED_PERMS = {
+    "activeTab", "storage", "declarativeNetRequest", "bookmarks", "history",
+    "downloads", "notifications", "clipboardWrite", "siteAccess", "allSites",
+    "aiTools", "mcpTools"
+}
+ALLOWED_EXT = {".json", ".css", ".png", ".jpg", ".jpeg", ".webp", ".svg", ".md", ".txt", ""}
+
+if len(sys.argv) != 2:
+    print("Usage: validate-extension <extension-dir>", file=sys.stderr)
+    sys.exit(2)
+
+ext_dir = sys.argv[1]
+manifest_path = os.path.join(ext_dir, "manifest.json")
+if not os.path.isfile(manifest_path):
+    print("FAIL: missing manifest.json", file=sys.stderr)
+    sys.exit(1)
+
+with open(manifest_path, "r", encoding="utf-8") as f:
+    m = json.load(f)
+
+assert m.get("manifest_version") == 1, "manifest_version must be 1"
+assert re.match(r"^[a-z0-9][a-z0-9._-]{2,63}$", m.get("id", "")), "invalid id"
+assert m.get("name"), "missing name"
+assert re.match(r"^\d+\.\d+(\.\d+)?$", m.get("version", "")), "invalid version"
+assert "background" not in m and "content_scripts" not in m, "scripts not allowed in v1"
+
+for p in m.get("permissions", []):
+    assert p in ALLOWED_PERMS, f"unknown permission: {p}"
+
+for root, _, files in os.walk(ext_dir):
+    for fn in files:
+        ext = os.path.splitext(fn)[1].lower()
+        assert ext in ALLOWED_EXT, f"disallowed file type: {fn}"
+
+for style in m.get("content_styles", []):
+    for pat in style.get("matches", []):
+        assert pat.startswith("https://"), f"non-HTTPS match pattern: {pat}"
+    for css in style.get("css", []):
+        p = os.path.join(ext_dir, css)
+        assert os.path.isfile(p), f"missing css file: {css}"
+        content = open(p, "r", encoding="utf-8").read()
+        assert "@import" not in content.lower(), "@import not allowed"
+        assert "javascript:" not in content.lower(), "javascript: not allowed"
+        assert "</style" not in content.lower(), "</style not allowed"
+
+print(f"OK: {m['id']} v{m['version']} validated")

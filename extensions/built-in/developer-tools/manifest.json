@@ -1,0 +1,12 @@
+{
+  "manifest_version": 1,
+  "id": "browseros.developer-tools",
+  "name": "Developer Tools",
+  "version": "1.0.0",
+  "author": "developerOS",
+  "license": "MIT",
+  "description": "Offline JSON formatter, SHA-256, Base64, and Regex tester.",
+  "permissions": ["clipboardWrite"],
+  "toolbar_title": "Dev",
+  "private_browsing": true
+}

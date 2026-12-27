@@ -10,6 +10,7 @@ import android.webkit.*;
 import android.widget.*;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import in.devos.browser.extensions.runtime.ExtensionManager;
 import in.devos.browser.privacy.PrivacyEngine;
 import in.devos.browser.storage.DevOsDb;
 import in.devos.browser.ui.*;
@@ -64,9 +65,12 @@ public class Browser extends Activity {
     ArrayList<WebView> tabs = new ArrayList<>();
     HashSet<WebView> desktopTabs = new HashSet<>();
     HashSet<WebView> pinnedTabs = new HashSet<>();
+    java.util.concurrent.ConcurrentHashMap<WebView, String> tabHosts = new java.util.concurrent.ConcurrentHashMap<>();
     ArrayDeque<String> recentlyClosed = new ArrayDeque<>();
     ValueCallback<Uri[]> fileUploadCallback;
     static final int REQ_FILE_UPLOAD = 4102;
+    static final int REQ_EXT_ZIP = 4103;
+    ExtensionsScreen activeExtScreen;
     Theme theme;
     AtomicInteger blocked = new AtomicInteger();
     AtomicInteger popupsBlocked = new AtomicInteger();
@@ -462,7 +466,7 @@ public class Browser extends Activity {
                 }
                 public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
                     if (!shield || req.isForMainFrame()) return null;
-                    String pageHost = view.getUrl() == null ? "" : PrivacyEngine.hostOf(view.getUrl());
+                    String pageHost = tabHosts.getOrDefault(view, "");
                     if (!guest && !pageHost.isEmpty() && DevOsDb.get(Browser.this).isAdsAllowed(pageHost)) return null;
                     try { filters.get(); } catch (Exception e) { android.util.Log.e("DevOS","Filter unavailable",e); }
                     if (Policy.blocked(req.getUrl().getHost())) {
@@ -473,6 +477,7 @@ public class Browser extends Activity {
                     return null;
                 }
                 public void onPageFinished(WebView v,String url) {
+                    if (url != null) tabHosts.put(v, PrivacyEngine.hostOf(url));
                     if (!guest && url != null && url.startsWith("https://")) {
                         DevOsDb.get(Browser.this).recordVisit(url, v.getTitle());
                     }
@@ -490,11 +495,17 @@ public class Browser extends Activity {
                         "(document.head||document.documentElement).appendChild(s);}" +
                         (popupBlock ? "window.open=function(){return null;};" : "") +
                         "})()",null);
+                    if (url != null && url.startsWith("https://")) {
+                        String extJs = ExtensionManager.get(Browser.this).buildInjectionJs(url, guest);
+                        if (!extJs.isEmpty()) v.evaluateJavascript(extJs, null);
+                    }
                 }
                 public void onPageStarted(WebView v,String url,Bitmap icon) {
+                    if (url != null) tabHosts.put(v, PrivacyEngine.hostOf(url));
                     if (v == current) address.setText(url);
                 }
                 public void doUpdateVisitedHistory(WebView v,String url,boolean reload) {
+                    if (url != null) tabHosts.put(v, PrivacyEngine.hostOf(url));
                     if (v == current) address.setText(url);
                 }
             });
@@ -902,7 +913,98 @@ public class Browser extends Activity {
         DevOsDb.get(this).replaceTabs(list);
     }
 
+    void openExtensions() {
+        activeExtScreen = new ExtensionsScreen(this, theme, hindi, guest,
+            current == null ? "" : current.getUrl(), new ExtensionsScreen.Listener() {
+                @Override public void onImportZip() { pickExtensionZip(); }
+                @Override public void onOpenExtensionAction(String extensionId) {
+                    if ("browseros.privacy-shield".equals(extensionId)) protections();
+                    else if ("browseros.web-clipper".equals(extensionId)) saveArticleOffline();
+                    else if ("browseros.developer-tools".equals(extensionId)) new DevToolsScreen(Browser.this, theme, hindi).show();
+                }
+                @Override public void onExtensionsChanged() {
+                    if (current != null) current.reload();
+                }
+            });
+        activeExtScreen.show();
+    }
+
+    void openHub() {
+        new HubScreen(this, theme, hindi, new HubScreen.Listener() {
+            @Override public void onOpenExtensions() { openExtensions(); }
+            @Override public void onOpenModels() { openLocalModels(); }
+            @Override public void onOpenAgent() { openAgent(); }
+            @Override public void onOpenSettings() { openSettings(); }
+            @Override public void onOpenDevTools() { new DevToolsScreen(Browser.this, theme, hindi).show(); }
+        }).show();
+    }
+
+    void pickExtensionZip() {
+        if (guest) { say(t("Install extensions from a regular tab","एक्सटेंशन सामान्य टैब से इंस्टॉल करें")); return; }
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("application/zip");
+        try { startActivityForResult(pick, REQ_EXT_ZIP); }
+        catch (Exception e) { say(t("No file picker available","फ़ाइल पिकर उपलब्ध नहीं")); }
+    }
+
+    void importExtensionUri(Uri uri) {
+        if (uri == null) return;
+        try (java.io.InputStream stream = getContentResolver().openInputStream(uri)) {
+            if (stream == null) return;
+            java.io.ByteArrayOutputStream raw = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[16384];
+            int total = 0;
+            for (int n; (n = stream.read(buf)) != -1;) {
+                total += n;
+                if (total > in.devos.browser.extensions.installer.ExtensionValidator.MAX_TOTAL_BYTES) {
+                    throw new java.io.IOException("Extension ZIP exceeds 5 MB limit");
+                }
+                raw.write(buf, 0, n);
+            }
+            byte[] zipBytes = raw.toByteArray();
+            in.devos.browser.extensions.installer.ExtensionValidator.ValidatedPackage pkg =
+                in.devos.browser.extensions.installer.ExtensionValidator.validateZipBytes(zipBytes);
+            StringBuilder msg = new StringBuilder();
+            msg.append("ID: ").append(pkg.manifest.id)
+               .append("\nVersion: ").append(pkg.manifest.version)
+               .append("\nLicense: ").append(pkg.manifest.license)
+               .append("\nSHA-256: ").append(pkg.sha256.substring(0, 16)).append("…\n\nPermissions:\n");
+            if (pkg.manifest.permissions.isEmpty()) msg.append("• None\n");
+            for (String p : pkg.manifest.permissions) msg.append("• ").append(p).append("\n");
+            new AlertDialog.Builder(this)
+                .setTitle(t("Install ","इंस्टॉल करें: ") + pkg.manifest.name + "?")
+                .setMessage(msg.toString().trim())
+                .setNegativeButton(t("Cancel","रद्द करें"), null)
+                .setPositiveButton(t("Install & Approve","अनुमति दें व इंस्टॉल"), (d, i) -> {
+                    try {
+                        in.devos.browser.extensions.installer.ExtensionInstaller.InstallResult res =
+                            ExtensionManager.get(this).installFromZip(new java.io.ByteArrayInputStream(zipBytes), true);
+                        say(t("Installed ","इंस्टॉल हुआ: ") + res.manifest.name + " v" + res.manifest.version);
+                        if (activeExtScreen != null) activeExtScreen.refresh();
+                        if (current != null) current.reload();
+                    } catch (Exception ex) {
+                        new AlertDialog.Builder(this)
+                            .setTitle(t("Extension Rejected","एक्सटेंशन अस्वीकार"))
+                            .setMessage(ex.getMessage() == null ? "Invalid package" : ex.getMessage())
+                            .setPositiveButton(t("OK","ठीक है"), null)
+                            .show();
+                    }
+                }).show();
+        } catch (Exception e) {
+            new AlertDialog.Builder(this)
+                .setTitle(t("Extension Rejected","एक्सटेंशन अस्वीकार"))
+                .setMessage(e.getMessage() == null ? "Invalid package" : e.getMessage())
+                .setPositiveButton(t("OK","ठीक है"), null)
+                .show();
+        }
+    }
+
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_EXT_ZIP && resultCode == RESULT_OK && data != null) {
+            importExtensionUri(data.getData());
+            return;
+        }
         if (requestCode == REQ_FILE_UPLOAD && fileUploadCallback != null) {
             Uri[] result = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
             fileUploadCallback.onReceiveValue(result);
@@ -945,6 +1047,7 @@ public class Browser extends Activity {
         }
         desktopTabs.remove(old);
         pinnedTabs.remove(old);
+        tabHosts.remove(old);
         home();
         tabs.remove(old);
         old.destroy();
@@ -1076,6 +1179,12 @@ public class Browser extends Activity {
             menuRow(panel, sheet, "close", Theme.BRAND_RED, t("Close Tab","टैब बंद करें"),
                 t("Moves URL to recently closed","हाल ही में बंद सूची में रखें"), this::closeTab);
         }
+
+        menuSection(panel, t("Extensions & Hub", "एक्सटेंशन व हब"));
+        menuRow(panel, sheet, "plus", Theme.BRAND_RED, t("Extensions","एक्सटेंशन"),
+            t("Dark Mode, Reader, Web Clipper, ZIP import & API matrix","डार्क मोड, रीडर, क्लिपर और ZIP इंस्टॉल"), this::openExtensions);
+        menuRow(panel, sheet, "globe", Theme.BRAND_CYAN, t("browserOS Hub","browserOS हब"),
+            t("Browse extensions, models, skills, agents & themes","एक्सटेंशन, मॉडल, कौशल और थीम खोजें"), this::openHub);
 
         menuSection(panel, t("AI & Local Models", "AI और लोकल मॉडल"));
         menuRow(panel, sheet, "assistant", Theme.BRAND_RED, t("Run AI on Phone (Qwen / Llama)","फ़ोन पर AI चलाएँ (Qwen / Llama)"),

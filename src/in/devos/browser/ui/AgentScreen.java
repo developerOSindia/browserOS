@@ -224,6 +224,11 @@ public final class AgentScreen {
 
         long taskId = guest ? -1 : DevOsDb.get(activity).createAgentTask(goal, chosenMode.name());
         ToolRegistry registry = new ToolRegistry();
+        if (!guest) {
+            in.devos.browser.extensions.runtime.ExtensionManager em =
+                in.devos.browser.extensions.runtime.ExtensionManager.get(activity);
+            em.registry.registerAgentTools(registry, em.permissions);
+        }
         PermissionGateway gateway = PermissionGateway.defaultFor(chosenMode);
         AgentAuditLog audit = new AgentAuditLog(entry -> {
             if (!guest && taskId > 0) {

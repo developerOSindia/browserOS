@@ -1,0 +1,13 @@
+{
+  "catalog_version": 1,
+  "updated": "2026-12-28",
+  "note": "Real built-in metadata only. No fabricated ratings, reviews, or download counts.",
+  "extensions": [
+    { "id": "browseros.dark-mode", "name": "Dark Mode", "version": "1.0.0", "license": "MIT", "built_in": true, "type": "declarative-css" },
+    { "id": "browseros.reader-focus", "name": "Reader Focus", "version": "1.0.0", "license": "MIT", "built_in": true, "type": "declarative-css" },
+    { "id": "browseros.privacy-shield", "name": "Privacy Shield", "version": "1.0.0", "license": "MIT", "built_in": true, "type": "core-bridge" },
+    { "id": "browseros.url-cleaner", "name": "URL Cleaner", "version": "1.0.0", "license": "MIT", "built_in": true, "type": "core-bridge" },
+    { "id": "browseros.web-clipper", "name": "Web Clipper", "version": "1.0.0", "license": "MIT", "built_in": true, "type": "native-tool" },
+    { "id": "browseros.developer-tools", "name": "Developer Tools", "version": "1.0.0", "license": "MIT", "built_in": true, "type": "utility" }
+  ]
+}

@@ -1,0 +1,12 @@
+html {
+  filter: invert(0.92) hue-rotate(180deg) !important;
+  background: #fff !important;
+  color: #000 !important;
+}
+body {
+  background: #fff !important;
+  color: #000 !important;
+}
+img, video, picture, canvas, svg, iframe {
+  filter: invert(1) hue-rotate(180deg) !important;
+}

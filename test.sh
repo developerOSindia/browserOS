@@ -21,7 +21,20 @@ javac -d build/tests \
     src/in/devos/browser/ai/SmartModelRouter.java \
     src/in/devos/browser/ai/ResourceManager.java \
     src/in/devos/browser/ai/DevOsServerGuard.java \
+    src/in/devos/browser/extensions/api/*.java \
+    src/in/devos/browser/extensions/sandbox/*.java \
+    src/in/devos/browser/extensions/permissions/*.java \
+    src/in/devos/browser/extensions/compatibility/*.java \
+    src/in/devos/browser/extensions/storage/*.java \
+    src/in/devos/browser/extensions/installer/*.java \
+    src/in/devos/browser/extensions/updater/*.java \
+    src/in/devos/browser/extensions/registry/*.java \
+    src/in/devos/browser/extensions/runtime/ExtensionAuditLog.java \
+    src/in/devos/browser/extensions/runtime/ExtensionMessageBus.java \
+    src/in/devos/browser/extensions/runtime/ExtensionRuntime.java \
+    src/in/devos/browser/extensions/runtime/ExtensionToolbarManager.java \
     tests/*.java
 java -ea -cp build/tests in.devos.browser.PolicyTest
 java -ea -cp build/tests in.devos.browser.MediaTest
 java -ea -cp build/tests in.devos.browser.AgentPrivacyTest
+java -ea -cp build/tests in.devos.browser.ExtensionTest

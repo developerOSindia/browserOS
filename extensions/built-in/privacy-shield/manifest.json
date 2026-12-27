@@ -1,0 +1,12 @@
+{
+  "manifest_version": 1,
+  "id": "browseros.privacy-shield",
+  "name": "Privacy Shield",
+  "version": "1.0.0",
+  "author": "developerOS",
+  "license": "MIT",
+  "description": "Core ad, tracker, popup, and redirect protection dashboard.",
+  "permissions": ["declarativeNetRequest", "notifications"],
+  "toolbar_title": "Shield",
+  "private_browsing": true
+}

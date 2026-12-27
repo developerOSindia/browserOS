@@ -1,0 +1,17 @@
+{
+  "manifest_version": 1,
+  "id": "example.midnight-theme",
+  "name": "Midnight Theme",
+  "version": "1.0.0",
+  "author": "Community",
+  "license": "MIT",
+  "description": "Minimal example declarative CSS extension for browserOS.",
+  "permissions": ["activeTab", "allSites"],
+  "content_styles": [
+    {
+      "matches": ["https://*/*"],
+      "css": ["content.css"]
+    }
+  ],
+  "private_browsing": false
+}

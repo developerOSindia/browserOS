@@ -24,7 +24,9 @@ public final class AiProvider {
     public enum Kind {
         OFFLINE("Offline • Page search", "ऑफ़लाइन • पेज खोज", "", ""),
         LOCAL("Local OpenAI server", "स्थानीय सर्वर", "http://127.0.0.1:8080/v1/chat/completions", "local"),
+        LM_STUDIO("LM Studio (Local)", "LM Studio (स्थानीय)", "http://127.0.0.1:1234/v1/chat/completions", "local-model"),
         OLLAMA("Ollama (Local)", "ओलामा (स्थानीय)", "http://127.0.0.1:11434/v1/chat/completions", "llama3.2"),
+        XAI_GROK("xAI Grok", "xAI Grok", "https://api.x.ai/v1/chat/completions", "grok-2-latest"),
         OPENAI("OpenAI", "OpenAI", "https://api.openai.com/v1/chat/completions", "gpt-4o-mini"),
         GEMINI("Gemini", "Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "gemini-2.5-flash"),
         ANTHROPIC("Anthropic Claude", "Anthropic Claude", "https://api.anthropic.com/v1/messages", "claude-3-5-sonnet-latest"),
@@ -41,7 +43,7 @@ public final class AiProvider {
             this.defaultModel = defaultModel;
         }
         public String label(boolean hindi) { return hindi ? labelHi : labelEn; }
-        public boolean requiresKey() { return this != OFFLINE && this != LOCAL && this != OLLAMA; }
+        public boolean requiresKey() { return this != OFFLINE && this != LOCAL && this != LM_STUDIO && this != OLLAMA; }
     }
 
     public static final class Response {
@@ -143,7 +145,7 @@ public final class AiProvider {
             ? "https://api.cloudflare.com/client/v4/accounts/" + accountId + "/ai/v1/chat/completions"
             : (endpointOverride != null && !endpointOverride.isEmpty() ? endpointOverride : kind.defaultEndpoint);
         if (endpoint == null || endpoint.isEmpty()) throw new IOException("Endpoint not configured");
-        if (kind != Kind.LOCAL && kind != Kind.OLLAMA && !endpoint.startsWith("https://")) {
+        if (kind != Kind.LOCAL && kind != Kind.LM_STUDIO && kind != Kind.OLLAMA && !endpoint.startsWith("https://")) {
             throw new IOException("Cloud AI endpoint must use HTTPS");
         }
 

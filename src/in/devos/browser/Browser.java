@@ -248,7 +248,7 @@ public class Browser extends Activity {
         tile(row,"globe",t("YouTube","यूट्यूब"),()->open("https://www.youtube.com/"));
         tile(row,"play",t("Player","प्लेयर"),this::mediaLink);
         tile(row,"book",t("Knowledge","नॉलेज"),this::openKnowledge);
-        tile(row,"assistant",t("Agent","एजेंट"),this::openAgent);
+        tile(row,"assistant",t("AI","AI"),this::openAiHub);
         row = row(grid);
         tile(row,"bookmark",t("Files","फ़ाइलें"),this::files);
         tile(row,"download",t("Downloads","डाउनलोड"),this::downloads);
@@ -638,6 +638,15 @@ public class Browser extends Activity {
         new AlertDialog.Builder(this).setItems(labels.toArray(new String[0]),action).show();
     }
 
+    void openAiHub() {
+        new AiHubScreen(this, theme, hindi, new AiHubScreen.Listener() {
+            @Override public void onOpenAgent() { openAgent(); }
+            @Override public void onOpenKnowledge() { openKnowledge(); }
+            @Override public void onOpenClassicChat() { ask(); }
+            @Override public void onOpenSettings() { openSettings(); }
+        }).show();
+    }
+
     void openKnowledge() {
         if (guest) { say(t("Open Knowledge from a regular tab","नॉलेज सामान्य टैब से खोलें")); return; }
         new KnowledgeScreen(this, theme, hindi, this::open).show();
@@ -854,6 +863,7 @@ public class Browser extends Activity {
             }
             items.put(t("Close tab","टैब बंद करें"),this::closeTab);
         }
+        items.put(t("AI Workspace","AI कार्यक्षेत्र"),this::openAiHub);
         items.put(t("DevOS Agent","डेवओएस एजेंट"),this::openAgent);
         items.put(t("Ask DevOS (Classic)","डेवओएस से पूछें"),this::ask);
         items.put(t("Knowledge Library","नॉलेज लाइब्रेरी"),this::openKnowledge);

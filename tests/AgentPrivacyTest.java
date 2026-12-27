@@ -1,6 +1,7 @@
 package in.devos.browser;
 
 import in.devos.browser.agent.*;
+import in.devos.browser.ai.SmartModelRouter;
 import in.devos.browser.privacy.PrivacyEngine;
 import java.util.*;
 
@@ -12,7 +13,9 @@ public final class AgentPrivacyTest {
         testPermissionGateway();
         testEndToEndResearchAgent();
         testApprovalDeniedAndCancel();
-        System.out.println("Privacy and Agent checks passed");
+        testSmartModelRouter();
+        testSkillRegistry();
+        System.out.println("Privacy, Router, Skills, and Agent checks passed");
     }
 
     static void testTrackingParams() {
@@ -136,6 +139,37 @@ public final class AgentPrivacyTest {
         cancel.cancel();
         AgentController.Result cancelled = controller.run("Cancelled task", AgentMode.RESEARCH, cancel);
         assertEquals("cancelled", cancelled.status);
+    }
+
+    static void testSmartModelRouter() {
+        // Private browsing MUST NEVER route to cloud
+        SmartModelRouter.Context priv = new SmartModelRouter.Context(true, false, true, true, false, false, false, true);
+        assertEquals(SmartModelRouter.Target.LOCAL_MODEL,
+            SmartModelRouter.route(SmartModelRouter.RoutingMode.CLOUD_ONLY, priv));
+        assertEquals(SmartModelRouter.Target.LOCAL_MODEL,
+            SmartModelRouter.route(SmartModelRouter.RoutingMode.HYBRID, priv));
+
+        // Local file in CLOUD_ONLY must require explicit consent
+        SmartModelRouter.Context localFile = new SmartModelRouter.Context(false, true, false, true, false, false, false, false);
+        assertEquals(SmartModelRouter.Target.REQUIRE_CLOUD_CONSENT,
+            SmartModelRouter.route(SmartModelRouter.RoutingMode.CLOUD_ONLY, localFile));
+
+        // Battery saver on low battery stays deterministic offline
+        SmartModelRouter.Context lowBatt = new SmartModelRouter.Context(false, false, true, true, true, false, false, false);
+        assertEquals(SmartModelRouter.Target.OFFLINE_DETERMINISTIC,
+            SmartModelRouter.route(SmartModelRouter.RoutingMode.BATTERY_SAVER, lowBatt));
+
+        // Hybrid complex reasoning asks cloud consent before falling back
+        SmartModelRouter.Context complex = new SmartModelRouter.Context(false, false, true, true, false, false, false, true);
+        assertEquals(SmartModelRouter.Target.REQUIRE_CLOUD_CONSENT,
+            SmartModelRouter.route(SmartModelRouter.RoutingMode.HYBRID, complex));
+    }
+
+    static void testSkillRegistry() {
+        SkillRegistry reg = new SkillRegistry();
+        assertTrue(reg.all().size() == 11);
+        assertTrue(reg.get("web_research").allowedTools.contains("export_report"));
+        assertTrue(!reg.get("file_org").allowedTools.contains("delete_file"));
     }
 
     static Map<String, String> map(String k, String v) {

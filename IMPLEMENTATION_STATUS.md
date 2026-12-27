@@ -22,12 +22,18 @@ Status labels: **Implemented & tested** · **Implemented (unverified on device)*
 | Upgraded Media3 ExoPlayer 1.11.2 | Implemented & tested (emulator) | Buffering spinner, buffered bar, live seek, system volume, brightness, pinch-zoom, hold-2×, double-tap accumulate, lock, CC/audio picker, sorted quality, retry overlay, resume position |
 | Download Library & HLS VOD muxing | Implemented & tested (v0.7) | 2 concurrent transfers, segment checkpointing, paired AAC muxing |
 | v0.8 Files (rename, folders, search, share) | Implemented & compiled | `FileProvider` + `androidx.core:core:1.7.0`; needs device re-test |
-| Unified AI Provider layer | Implemented (unverified live) | Offline, Local OpenAI, Ollama, OpenAI, Gemini, Anthropic (Messages API), OpenRouter, Groq, Cloudflare, Custom HTTPS |
+| Unified AI Provider layer | Implemented (unverified live) | Offline, Local OpenAI, LM Studio, Ollama, xAI Grok, OpenAI, Gemini, Anthropic (Messages API), OpenRouter, Groq, Cloudflare, Custom HTTPS |
+| DeviceCapabilityManager | Implemented (unverified on device) | Detects RAM, free RAM budget, memory class, CPU ABI/cores, storage, API, battery, charging, thermal, network |
+| SmartModelRouter | Implemented & tested (JVM) | 6 modes; never silently routes private data or local files to cloud |
+| ModelCatalog | Implemented & compiled | Metadata, licenses, RAM/storage checks for 7 quantized families (SmolLM, Qwen, Llama, Gemma, Phi) |
+| AI Hub UI & Support DevOS | Implemented & compiled | Unified hub for Agent, Chat, Knowledge, Device Info, Models, 11 Skills, Settings, Support DevOS |
+| Declarative SkillRegistry (11 built-in) | Implemented & tested (JVM) | Explicit native tool allowlists; never executes imported code |
+| Streamable HTTP MCP client | Implemented & compiled | `tools/list` & `tools/call` with SSRF guard, timeouts, no stdio/shell |
 | Android Keystore API key vault | Implemented (unverified on device) | AES-256-GCM (`KeyStoreVault`); disabled in private mode |
 | Knowledge Library (SQLite FTS4) | Implemented (unverified on device) | `KnowledgeScreen` + notes, saved articles, agent reports |
 | Autonomous Browser Agent core | Implemented & tested (JVM) | `ToolRegistry`, `PermissionGateway`, `AgentController`, `AgentMemory`, `AgentAuditLog`, `AgentCancellationToken` |
 | Autonomous Browser Agent UI | Implemented (unverified on device) | `AgentScreen` with 4 modes, offline planner, LLM JSON planner, approval dialogs, pause/resume/cancel |
-| Product flavors (`foss`, `standard`, `pro`, `dev`) | Implemented & built | Zero ad SDKs in any flavor; `MonetizationManager` enforces no-ad FOSS & private mode |
+| Product flavors (`foss`, `standard`, `pro`, `dev`) | Implemented & built | 100% free in all builds; zero ad/billing SDKs bundled |
 | Scheduled background agent (WorkManager) | In progress / foundation | Mode & permission profile exist; WorkManager worker pending |
 | Visual Automation Studio | Not implemented | Planned Phase 6 |
 | Remote MCP Java SDK client | Not implemented | Planned Phase 6 |

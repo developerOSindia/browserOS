@@ -3328,6 +3328,35 @@ public class Browser extends Activity {
 
     Set<String> saved() { return new TreeSet<>(prefs.getStringSet("saved",Collections.emptySet())); }
 
+    void exportBookmarksHtml() {
+        Set<String> list = saved();
+        if (list.isEmpty()) {
+            say(t("No bookmarks to export", "निर्यात के लिए कोई बुकमार्क नहीं है"));
+            return;
+        }
+        StringBuilder html = new StringBuilder();
+        html.append("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n")
+            .append("<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n")
+            .append("<TITLE>browserOS Bookmarks</TITLE>\n<H1>browserOS Bookmarks</H1>\n<DL><p>\n");
+        for (String rawUrl : list) {
+            if (!PrivacyEngine.isPublicHttpsUrl(rawUrl)) continue;
+            String host = PrivacyEngine.hostOf(rawUrl);
+            String escUrl = rawUrl.replace("&", "&amp;").replace("\"", "&quot;").replace("<", "&lt;").replace(">", "&gt;");
+            String escTitle = (host.isEmpty() ? rawUrl : host).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+            html.append("    <DT><A HREF=\"").append(escUrl).append("\">").append(escTitle).append("</A>\n");
+        }
+        html.append("</DL><p>\n");
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/html");
+            send.putExtra(Intent.EXTRA_SUBJECT, "browserOS-bookmarks.html");
+            send.putExtra(Intent.EXTRA_TEXT, html.toString());
+            startActivity(Intent.createChooser(send, t("Export Bookmarks (HTML)", "बुकमार्क निर्यात करें (HTML)")));
+        } catch (Exception e) {
+            say(t("Could not open share menu", "शेयर मेन्यू नहीं खुल सका"));
+        }
+    }
+
     void bookmarks() {
         Dialog sheet = new Dialog(this);
         sheet.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -3351,6 +3380,15 @@ public class Browser extends Activity {
         hdrTitle.setTextSize(18);
         hdrTitle.setTypeface(Theme.font(this, true));
         header.addView(hdrTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        if (!guest) {
+            TextView exportBtn = DesignTokens.secondaryButton(this, theme, t("Export", "निर्यात"));
+            exportBtn.setMinHeight(dp(36));
+            exportBtn.setPadding(dp(12), 0, dp(12), 0);
+            exportBtn.setOnClickListener(v -> exportBookmarksHtml());
+            LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(-2, dp(36));
+            elp.rightMargin = dp(8);
+            header.addView(exportBtn, elp);
+        }
         TextView closeHdr = DesignTokens.secondaryButton(this, theme, "✕");
         closeHdr.setMinHeight(dp(36));
         closeHdr.setPadding(dp(12), 0, dp(12), 0);

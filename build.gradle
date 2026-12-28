@@ -73,8 +73,16 @@ android {
             keyPassword signingValue('BROWSEROS_KEY_PASSWORD', 'keyPassword')
         }
     }
-    buildTypes.debug {
-        signingConfig isolatedDebugSigning ? signingConfigs.debug : signingConfigs.local
+    buildTypes {
+        debug {
+            signingConfig isolatedDebugSigning ? signingConfigs.debug : signingConfigs.local
+        }
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig isolatedDebugSigning ? signingConfigs.debug : signingConfigs.local
+        }
     }
 }
 dependencies {

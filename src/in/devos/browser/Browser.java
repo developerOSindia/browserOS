@@ -832,6 +832,8 @@ public class Browser extends Activity {
             settings.setJavaScriptCanOpenWindowsAutomatically(!popupBlock);
             settings.setSupportMultipleWindows(true);
             if (guest) settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+            else settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+            settings.setOffscreenPreRaster(false);
             settings.setDomStorageEnabled(true);
             settings.setAllowFileAccess(false);
             settings.setAllowContentAccess(false);
@@ -1207,15 +1209,12 @@ public class Browser extends Activity {
     }
 
     void openUnifiedSearch() {
-        new UnifiedSearchScreen(this, theme, hindi, guest, new UnifiedSearchScreen.Listener() {
-            @Override public void onOpenUrl(String url) { open(cleanUrl(url)); }
-            @Override public void onSearchWeb(String query) { open(searchUrl(query)); }
-            @Override public List<String> getOpenTabUrls() {
-                List<String> urls = new ArrayList<>();
-                for (WebView w : tabs) if (w.getUrl() != null) urls.add(w.getUrl());
-                return urls;
-            }
-        }).show();
+        ArrayList<String> urls = new ArrayList<>();
+        for (WebView w : tabs) if (w.getUrl() != null) urls.add(w.getUrl());
+        startActivityForResult(
+            in.devos.browser.ui.compose.ComposeHostActivity.searchIntent(this, hindi, guest, urls),
+            REQ_COMPOSE_HOST
+        );
     }
 
     void pickSpace() {
@@ -1244,7 +1243,7 @@ public class Browser extends Activity {
 
     void openKnowledge() {
         if (guest) { say(t("Open Knowledge from a regular tab","नॉलेज सामान्य टैब से खोलें")); return; }
-        new KnowledgeScreen(this, theme, hindi, this::open).show();
+        startActivityForResult(in.devos.browser.ui.compose.ComposeHostActivity.knowledgeIntent(this, hindi), REQ_COMPOSE_HOST);
     }
 
     void openHistory() {
@@ -1390,7 +1389,7 @@ public class Browser extends Activity {
                 @Override public void onOpenExtensionAction(String extensionId) {
                     if ("browseros.privacy-shield".equals(extensionId)) protections();
                     else if ("browseros.web-clipper".equals(extensionId)) saveArticleOffline();
-                    else if ("browseros.developer-tools".equals(extensionId)) new DevToolsScreen(Browser.this, theme, hindi).show();
+                    else if ("browseros.developer-tools".equals(extensionId)) startActivity(in.devos.browser.ui.compose.ComposeHostActivity.devToolsIntent(Browser.this, hindi));
                 }
                 @Override public void onExtensionsChanged() {
                     if (current != null) current.reload();
@@ -1405,7 +1404,7 @@ public class Browser extends Activity {
             @Override public void onOpenModels() { openLocalModels(); }
             @Override public void onOpenAgent() { openAgent(); }
             @Override public void onOpenSettings() { openSettings(); }
-            @Override public void onOpenDevTools() { new DevToolsScreen(Browser.this, theme, hindi).show(); }
+            @Override public void onOpenDevTools() { startActivity(in.devos.browser.ui.compose.ComposeHostActivity.devToolsIntent(Browser.this, hindi)); }
         }).show();
     }
 
@@ -1525,6 +1524,10 @@ public class Browser extends Activity {
                 String openUrl = data.getStringExtra(in.devos.browser.ui.compose.ComposeHostActivity.RESULT_OPEN_URL);
                 if (openUrl != null && !openUrl.isEmpty()) {
                     open(cleanUrl(openUrl));
+                }
+                String searchWebQuery = data.getStringExtra(in.devos.browser.ui.compose.ComposeHostActivity.RESULT_SEARCH_WEB);
+                if (searchWebQuery != null && !searchWebQuery.isEmpty()) {
+                    open(searchUrl(searchWebQuery));
                 }
                 if (data.getBooleanExtra(in.devos.browser.ui.compose.ComposeHostActivity.RESULT_THEME_CHANGED, false)) {
                     recreate();
@@ -1889,10 +1892,10 @@ public class Browser extends Activity {
             case "classic_ai": ask(); break;
             case "mcp": new McpScreen(this, theme, hindi, guest).show(); break;
             case "workflow_studio": new WorkflowStudioScreen(this, theme, hindi).show(); break;
-            case "agent_inbox": new AgentInboxScreen(this, theme, hindi).show(); break;
+            case "agent_inbox": startActivityForResult(in.devos.browser.ui.compose.ComposeHostActivity.inboxIntent(this, hindi), REQ_COMPOSE_HOST); break;
             case "connectivity": new ConnectivityScreen(this, theme, hindi).show(); break;
             case "knowledge": openKnowledge(); break;
-            case "devtools": new DevToolsScreen(this, theme, hindi).show(); break;
+            case "devtools": startActivity(in.devos.browser.ui.compose.ComposeHostActivity.devToolsIntent(this, hindi)); break;
             case "search": openUnifiedSearch(); break;
             case "spaces": pickSpace(); break;
             case "history": openHistory(); break;

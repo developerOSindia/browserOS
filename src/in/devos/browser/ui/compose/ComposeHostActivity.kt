@@ -34,6 +34,7 @@ class ComposeHostActivity : ComponentActivity() {
         const val EXTRA_ALLOW_SITE = "allow_site"
         const val EXTRA_INITIAL_PROMPT = "initial_prompt"
         const val EXTRA_PAGE_CONTEXT = "page_context"
+        const val EXTRA_OPEN_TABS = "open_tabs"
 
         const val ROUTE_SETTINGS = "settings"
         const val ROUTE_PRIVACY = "privacy"
@@ -42,6 +43,10 @@ class ComposeHostActivity : ComponentActivity() {
         const val ROUTE_CHAT = "chat"
         const val ROUTE_MODELS = "models"
         const val ROUTE_HISTORY = "history"
+        const val ROUTE_KNOWLEDGE = "knowledge"
+        const val ROUTE_SEARCH = "search"
+        const val ROUTE_DEVTOOLS = "devtools"
+        const val ROUTE_INBOX = "inbox"
 
         const val RESULT_THEME_CHANGED = "theme_changed"
         const val RESULT_CLEAR_DATA = "clear_data"
@@ -50,6 +55,7 @@ class ComposeHostActivity : ComponentActivity() {
         const val RESULT_PLAY_PATH = "play_path"
         const val RESULT_PLAY_TITLE = "play_title"
         const val RESULT_OPEN_URL = "open_url"
+        const val RESULT_SEARCH_WEB = "search_web"
 
         @JvmStatic
         fun settingsIntent(context: Context, hindi: Boolean, guest: Boolean): Intent =
@@ -89,6 +95,32 @@ class ComposeHostActivity : ComponentActivity() {
         fun historyIntent(context: Context, hindi: Boolean): Intent =
             Intent(context, ComposeHostActivity::class.java)
                 .putExtra(EXTRA_ROUTE, ROUTE_HISTORY)
+                .putExtra(EXTRA_HINDI, hindi)
+
+        @JvmStatic
+        fun knowledgeIntent(context: Context, hindi: Boolean): Intent =
+            Intent(context, ComposeHostActivity::class.java)
+                .putExtra(EXTRA_ROUTE, ROUTE_KNOWLEDGE)
+                .putExtra(EXTRA_HINDI, hindi)
+
+        @JvmStatic
+        fun searchIntent(context: Context, hindi: Boolean, guest: Boolean, openTabs: ArrayList<String>): Intent =
+            Intent(context, ComposeHostActivity::class.java)
+                .putExtra(EXTRA_ROUTE, ROUTE_SEARCH)
+                .putExtra(EXTRA_HINDI, hindi)
+                .putExtra(EXTRA_GUEST, guest)
+                .putStringArrayListExtra(EXTRA_OPEN_TABS, openTabs)
+
+        @JvmStatic
+        fun devToolsIntent(context: Context, hindi: Boolean): Intent =
+            Intent(context, ComposeHostActivity::class.java)
+                .putExtra(EXTRA_ROUTE, ROUTE_DEVTOOLS)
+                .putExtra(EXTRA_HINDI, hindi)
+
+        @JvmStatic
+        fun inboxIntent(context: Context, hindi: Boolean): Intent =
+            Intent(context, ComposeHostActivity::class.java)
+                .putExtra(EXTRA_ROUTE, ROUTE_INBOX)
                 .putExtra(EXTRA_HINDI, hindi)
 
         @JvmStatic
@@ -162,6 +194,44 @@ class ComposeHostActivity : ComponentActivity() {
                         )
 
                         ROUTE_HISTORY -> HistoryComposeScreen(
+                            hindi = hindi,
+                            onBack = { finish() },
+                            onOpenUrl = { url ->
+                                setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_OPEN_URL, url))
+                                finish()
+                            }
+                        )
+
+                        ROUTE_KNOWLEDGE -> KnowledgeComposeScreen(
+                            hindi = hindi,
+                            onBack = { finish() },
+                            onOpenUrl = { url ->
+                                setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_OPEN_URL, url))
+                                finish()
+                            }
+                        )
+
+                        ROUTE_SEARCH -> UnifiedSearchComposeScreen(
+                            hindi = hindi,
+                            guest = guest,
+                            openTabs = intent.getStringArrayListExtra(EXTRA_OPEN_TABS) ?: emptyList(),
+                            onBack = { finish() },
+                            onOpenUrl = { url ->
+                                setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_OPEN_URL, url))
+                                finish()
+                            },
+                            onSearchWeb = { query ->
+                                setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_SEARCH_WEB, query))
+                                finish()
+                            }
+                        )
+
+                        ROUTE_DEVTOOLS -> DevToolsComposeScreen(
+                            hindi = hindi,
+                            onBack = { finish() }
+                        )
+
+                        ROUTE_INBOX -> AgentInboxComposeScreen(
                             hindi = hindi,
                             onBack = { finish() },
                             onOpenUrl = { url ->

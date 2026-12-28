@@ -290,6 +290,41 @@ fun AgentComposeScreen(
                 val clean = AgentMemory.sanitizeUntrustedText(text, 2200)
                 if (clean.isEmpty()) "No readable text found on current page." else clean
             }
+            "observe_dom" -> {
+                if (bridge == null) return "Browser tab unavailable."
+                val dom = bridge.observeDomBlocking()
+                if (dom.isBlank()) "No visible interactive elements found." else AgentMemory.sanitizeUntrustedText(dom, 2400)
+            }
+            "scroll_page" -> {
+                if (bridge == null) return "Browser tab unavailable."
+                val dir = if ((action.args["direction"] ?: "down").equals("up", ignoreCase = true)) "up" else "down"
+                mainHandler.post { bridge.scrollPage(dir) }
+                "Scrolled page $dir."
+            }
+            "go_back" -> {
+                if (bridge == null) return "Browser tab unavailable."
+                mainHandler.post { bridge.goBack() }
+                "Navigated back."
+            }
+            "switch_tab" -> {
+                if (bridge == null) return "Browser tab unavailable."
+                val idx = (action.args["index"] ?: "1").trim().toIntOrNull() ?: 1
+                mainHandler.post { bridge.switchTab(idx) }
+                "Switched to tab #$idx."
+            }
+            "open_new_tab" -> {
+                if (bridge == null) return "Browser tab unavailable."
+                val u = action.args["url"] ?: ""
+                if (!PrivacyEngine.isPublicHttpsUrl(u)) return "Blocked non-public URL."
+                mainHandler.post { bridge.openNewTab(u) }
+                memory.addVisited(u)
+                "Opened new tab: $u"
+            }
+            "click_element" -> {
+                if (guest || bridge == null) return "Element clicking is disabled in Private Mode."
+                val id = (action.args["id"] ?: "").trim().toIntOrNull() ?: return "Invalid numeric element ID."
+                bridge.clickElementBlocking(id)
+            }
             "extract_links" -> {
                 if (bridge == null) return "Browser tab unavailable."
                 val links = bridge.extractLinksBlocking()

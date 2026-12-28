@@ -11,6 +11,12 @@ public final class AgentScreen {
         String currentTitle();
         List<String> listTabs();
         String readPageTextBlocking();
+        default String observeDomBlocking() { return ""; }
+        default void scrollPage(String direction) {}
+        default void goBack() {}
+        default void switchTab(int index) {}
+        default void openNewTab(String url) { openUrl(url); }
+        default String clickElementBlocking(int id) { return "Element click unavailable."; }
         default String extractLinksBlocking() { return ""; }
         default String extractTableBlocking() { return ""; }
         default String fillVisibleFieldBlocking(String field, String value) {

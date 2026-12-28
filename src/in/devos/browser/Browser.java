@@ -2451,6 +2451,78 @@ public class Browser extends Activity {
             @Override public void openUrl(String url) { open(cleanUrl(url)); }
             @Override public void searchWeb(String query) { open(searchUrl(query)); }
             @Override public void requestDownload(String url) { confirm(url, "video/*"); }
+            @Override public String observeDomBlocking() {
+                if (current == null) return "";
+                final String[] result = {""};
+                final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+                String js = "(function(){var out=[],n=0;var sel='a[href],button,input,select,textarea,[role=\"button\"]';"
+                    + "var els=document.querySelectorAll(sel);"
+                    + "for(var i=0;i<els.length&&n<40;i++){var e=els[i];"
+                    + "var r=e.getBoundingClientRect();if(r.width<2||r.height<2)continue;"
+                    + "var tp=(e.type||'').toLowerCase();"
+                    + "if(tp==='password'||tp==='hidden'||tp==='file')continue;"
+                    + "n++;e.setAttribute('data-bos-id',String(n));"
+                    + "var tag=e.tagName.toLowerCase();"
+                    + "var txt=(e.innerText||e.value||e.placeholder||e.getAttribute('aria-label')||e.title||'').replace(/\\s+/g,' ').trim().slice(0,50);"
+                    + "var extra='';if(tag==='a'&&e.href&&e.href.indexOf('https://')===0)extra=' -> '+e.href.slice(0,60);"
+                    + "out.push('['+n+'] '+tag+(txt?' \"'+txt+'\"':'')+extra);}"
+                    + "return out.join('\\n').slice(0,3000);})()";
+                runOnUiThread(() -> {
+                    if (current == null) { latch.countDown(); return; }
+                    current.evaluateJavascript(js, raw -> {
+                        try {
+                            Object v = new org.json.JSONTokener(raw).nextValue();
+                            if (v instanceof String) result[0] = (String) v;
+                        } catch (Exception ignored) {}
+                        latch.countDown();
+                    });
+                });
+                try { latch.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+                return result[0];
+            }
+            @Override public void scrollPage(String direction) {
+                runOnUiThread(() -> {
+                    if (current == null) return;
+                    int dy = "up".equalsIgnoreCase(direction) ? -900 : 900;
+                    current.scrollBy(0, dy);
+                });
+            }
+            @Override public void goBack() {
+                runOnUiThread(() -> { if (current != null && current.canGoBack()) current.goBack(); });
+            }
+            @Override public void switchTab(int index) {
+                runOnUiThread(() -> {
+                    int idx = index - 1;
+                    if (idx >= 0 && idx < tabs.size()) select(tabs.get(idx));
+                });
+            }
+            @Override public void openNewTab(String url) {
+                runOnUiThread(() -> { current = null; open(cleanUrl(url)); });
+            }
+            @Override public String clickElementBlocking(int id) {
+                if (current == null || id <= 0) return "Invalid element ID.";
+                final String[] result = {"Element not found."};
+                final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+                String js = "(function(id){var e=document.querySelector('[data-bos-id=\"'+id+'\"]');"
+                    + "if(!e)return 'Element ['+id+'] not found. Run observe_dom first.';"
+                    + "var tp=(e.type||'').toLowerCase();"
+                    + "if(tp==='password'||tp==='file')return 'Blocked sensitive input.';"
+                    + "e.scrollIntoView({block:'center'});e.click();"
+                    + "var t=(e.innerText||e.value||e.getAttribute('aria-label')||e.tagName).replace(/\\s+/g,' ').trim().slice(0,50);"
+                    + "return 'Clicked ['+id+']: '+t;})(" + id + ")";
+                runOnUiThread(() -> {
+                    if (current == null) { latch.countDown(); return; }
+                    current.evaluateJavascript(js, raw -> {
+                        try {
+                            Object v = new org.json.JSONTokener(raw).nextValue();
+                            if (v instanceof String) result[0] = (String) v;
+                        } catch (Exception ignored) {}
+                        latch.countDown();
+                    });
+                });
+                try { latch.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+                return result[0];
+            }
         };
         in.devos.browser.ui.compose.AgentHostBridge.register(activeAgentBridge);
         startActivity(in.devos.browser.ui.compose.ComposeHostActivity.agentIntent(this, hindi, false, initialGoal, autoStart));

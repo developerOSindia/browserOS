@@ -14,6 +14,12 @@ public final class ToolRegistry {
         register(new AgentTool("open_url", "Open a public HTTPS URL in the browser", RiskLevel.LOW, "url"));
         register(new AgentTool("list_tabs", "List open tab titles and URLs", RiskLevel.LOW));
         register(new AgentTool("read_page", "Read visible text excerpt from the current page", RiskLevel.LOW));
+        register(new AgentTool("observe_dom", "Inspect visible interactive elements with numeric IDs (skips passwords/hidden)", RiskLevel.LOW));
+        register(new AgentTool("scroll_page", "Scroll the current page up or down", RiskLevel.LOW, "direction"));
+        register(new AgentTool("go_back", "Go back to the previous page in the active tab", RiskLevel.LOW));
+        register(new AgentTool("switch_tab", "Switch to an open tab by 1-based index", RiskLevel.LOW, "index"));
+        register(new AgentTool("open_new_tab", "Open a public HTTPS URL in a new tab", RiskLevel.LOW, "url"));
+        register(new AgentTool("click_element", "Click a visible element by numeric ID from observe_dom (always requires approval)", RiskLevel.HIGH, "id"));
         register(new AgentTool("extract_links", "Extract public HTTPS links from the current page", RiskLevel.LOW));
         register(new AgentTool("extract_table", "Extract structured table rows from the current page", RiskLevel.LOW));
         register(new AgentTool("compare_pages", "Compare collected evidence across visited pages", RiskLevel.LOW));

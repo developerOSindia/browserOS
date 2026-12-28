@@ -138,6 +138,13 @@ public final class ModelDownloadService extends Service {
     }
 
     @Override
+    public void onTimeout(int startId, int fgsType) {
+        for (AtomicBoolean flag : CANCELS.values()) flag.set(true);
+        stopForeground(true);
+        stopSelf(startId);
+    }
+
+    @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         ensureForeground("Preparing model download…", 0, true);
         if (intent == null || intent.getAction() == null) {
@@ -192,9 +199,14 @@ public final class ModelDownloadService extends Service {
     }
 
     private void runDownload(LocalModelManager.DownloadableModel model, AtomicBoolean cancel) {
+        if (cancel.get()) {
+            CANCELS.remove(model.id, cancel);
+            stopIfIdle();
+            return;
+        }
         long freeMb = manager.freeStorageMb();
         if (freeMb > 0 && freeMb < model.sizeMb + 300) {
-            CANCELS.remove(model.id);
+            CANCELS.remove(model.id, cancel);
             update(model.id, new Status(model.id, State.ERROR, 0, model.sizeMb * 1024L * 1024L, 0, 0,
                     "Low storage (" + freeMb + " MB free, need ~" + (model.sizeMb + 300) + " MB)"));
             stopIfIdle();
@@ -212,17 +224,31 @@ public final class ModelDownloadService extends Service {
             if (existing > 0) conn.setRequestProperty("Range", "bytes=" + existing + "-");
             int code = conn.getResponseCode();
             if (!"https".equalsIgnoreCase(conn.getURL().getProtocol())) {
-                CANCELS.remove(model.id);
+                CANCELS.remove(model.id, cancel);
                 update(model.id, new Status(model.id, State.ERROR, existing, model.sizeMb * 1024L * 1024L, 0, 0,
                         "Blocked non-HTTPS redirect"));
                 stopIfIdle();
                 return;
             }
-            if (code == 200) existing = 0;
-            else if (code != 206) {
-                CANCELS.remove(model.id);
+            if (code == 200) {
+                existing = 0;
+            } else if (code == 206) {
+                String cr = conn.getHeaderField("Content-Range");
+                if (existing > 0 && (cr == null || !cr.startsWith("bytes " + existing + "-"))) {
+                    existing = 0;
+                    throw new java.io.IOException("Range offset mismatch — please retry download");
+                }
+            } else {
+                CANCELS.remove(model.id, cancel);
                 update(model.id, new Status(model.id, State.ERROR, existing, model.sizeMb * 1024L * 1024L, 0, 0,
                         "Server HTTP " + code));
+                stopIfIdle();
+                return;
+            }
+            if (cancel.get()) {
+                CANCELS.remove(model.id, cancel);
+                update(model.id, new Status(model.id, State.PAUSED, existing, model.sizeMb * 1024L * 1024L,
+                        model.sizeMb > 0 ? (int) Math.min(99, (existing * 100L) / (model.sizeMb * 1024L * 1024L)) : 0, 0, "Paused"));
                 stopIfIdle();
                 return;
             }
@@ -242,7 +268,7 @@ public final class ModelDownloadService extends Service {
                 for (int n; (n = in.read(buf)) != -1;) {
                     if (cancel.get()) {
                         int p = total > 0 ? (int) Math.min(99, (done * 100L) / total) : 0;
-                        CANCELS.remove(model.id);
+                        CANCELS.remove(model.id, cancel);
                         update(model.id, new Status(model.id, State.PAUSED, done, total, p, 0, "Paused"));
                         stopIfIdle();
                         return;
@@ -264,16 +290,16 @@ public final class ModelDownloadService extends Service {
             }
             if (target.exists()) target.delete();
             if (!part.renameTo(target)) {
-                CANCELS.remove(model.id);
+                CANCELS.remove(model.id, cancel);
                 update(model.id, new Status(model.id, State.ERROR, done, total, 99, 0, "Could not finalize file"));
                 stopIfIdle();
                 return;
             }
-            CANCELS.remove(model.id);
+            CANCELS.remove(model.id, cancel);
             update(model.id, new Status(model.id, State.DONE, done, done, 100, 0, "Ready"));
             postCompletedNotification(model.name);
         } catch (Exception e) {
-            CANCELS.remove(model.id);
+            CANCELS.remove(model.id, cancel);
             int p = model.sizeMb > 0 ? (int) Math.min(99, (existing * 100L) / (model.sizeMb * 1024L * 1024L)) : 0;
             update(model.id, new Status(model.id, State.ERROR, existing, model.sizeMb * 1024L * 1024L, p, 0,
                     e.getMessage() == null ? "Download failed" : e.getMessage()));

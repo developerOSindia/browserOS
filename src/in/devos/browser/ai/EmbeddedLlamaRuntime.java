@@ -101,14 +101,18 @@ public final class EmbeddedLlamaRuntime implements NativeInferenceRuntime {
         return modelPath;
     }
 
+    private volatile LlamaContext pendingRelease;
+
     /** Formats multi-turn chat using the GGUF's embedded template when available, with ChatML fallback. */
     public String formatChat(List<Map<String, Object>> messages) {
-        LlamaContext ctx = context;
-        if (ctx != null) {
-            try {
-                String formatted = ctx.getFormattedChat(messages, "");
-                if (formatted != null && !formatted.trim().isEmpty()) return formatted;
-            } catch (Throwable ignored) {}
+        synchronized (lock) {
+            LlamaContext ctx = context;
+            if (ctx != null && !generating.get()) {
+                try {
+                    String formatted = ctx.getFormattedChat(messages, "");
+                    if (formatted != null && !formatted.trim().isEmpty()) return formatted;
+                } catch (Throwable ignored) {}
+            }
         }
         StringBuilder sb = new StringBuilder();
         for (Map<String, Object> msg : messages) {
@@ -186,9 +190,17 @@ public final class EmbeddedLlamaRuntime implements NativeInferenceRuntime {
             }
         } finally {
             try { ctx.setTokenCallback(null); } catch (Throwable ignored) {}
-            generating.set(false);
+            LlamaContext deferred = null;
             synchronized (lock) {
+                generating.set(false);
+                if (pendingRelease == ctx) {
+                    deferred = pendingRelease;
+                    pendingRelease = null;
+                }
                 lock.notifyAll();
+            }
+            if (deferred != null) {
+                try { deferred.release(); } catch (Throwable ignored) {}
             }
         }
     }
@@ -209,6 +221,7 @@ public final class EmbeddedLlamaRuntime implements NativeInferenceRuntime {
     public synchronized void unload() {
         cancelled.set(true);
         LlamaContext old;
+        boolean stillRunning;
         synchronized (lock) {
             old = this.context;
             if (old != null) {
@@ -218,10 +231,15 @@ public final class EmbeddedLlamaRuntime implements NativeInferenceRuntime {
             while (generating.get() && System.currentTimeMillis() < waitEnd) {
                 try { lock.wait(100L); } catch (InterruptedException e) { break; }
             }
+            stillRunning = generating.get();
+            if (stillRunning && old != null) {
+                // Defer native release to the generating thread's finally block (prevents native UAF!)
+                pendingRelease = old;
+            }
             this.context = null;
             this.modelPath = null;
         }
-        if (old != null) {
+        if (old != null && !stillRunning) {
             try { old.release(); } catch (Throwable ignored) {}
         }
     }

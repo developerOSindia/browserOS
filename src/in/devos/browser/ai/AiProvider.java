@@ -141,12 +141,28 @@ public final class AiProvider {
         if (kind == Kind.OFFLINE) {
             throw new IllegalStateException("Offline mode does not use network completion");
         }
-        String endpoint = kind == Kind.CLOUDFLARE
-            ? "https://api.cloudflare.com/client/v4/accounts/" + accountId + "/ai/v1/chat/completions"
-            : (endpointOverride != null && !endpointOverride.isEmpty() ? endpointOverride : kind.defaultEndpoint);
+        if (apiKey != null && (apiKey.indexOf('\r') >= 0 || apiKey.indexOf('\n') >= 0)) {
+            throw new IOException("Invalid control characters in API key");
+        }
+        String endpoint;
+        if (kind == Kind.CLOUDFLARE) {
+            String acct = accountId == null ? "" : accountId.trim();
+            if (!acct.matches("^[a-fA-F0-9]{32}$")) {
+                throw new IOException("Invalid Cloudflare Account ID format");
+            }
+            endpoint = "https://api.cloudflare.com/client/v4/accounts/" + acct + "/ai/v1/chat/completions";
+        } else {
+            endpoint = (endpointOverride != null && !endpointOverride.isEmpty()) ? endpointOverride.trim() : kind.defaultEndpoint;
+        }
         if (endpoint == null || endpoint.isEmpty()) throw new IOException("Endpoint not configured");
-        if (kind != Kind.LOCAL && kind != Kind.LM_STUDIO && kind != Kind.OLLAMA && !endpoint.startsWith("https://")) {
-            throw new IOException("Cloud AI endpoint must use HTTPS");
+        if (kind == Kind.LOCAL || kind == Kind.LM_STUDIO || kind == Kind.OLLAMA) {
+            URI u = URI.create(endpoint);
+            String host = u.getHost() == null ? "" : u.getHost().toLowerCase(Locale.ROOT);
+            if (!("127.0.0.1".equals(host) || "localhost".equals(host) || "::1".equals(host))) {
+                throw new IOException("Local server endpoint must point to loopback (127.0.0.1 / localhost)");
+            }
+        } else if (!in.devos.browser.privacy.PrivacyEngine.isPublicHttpsUrl(endpoint)) {
+            throw new IOException("Cloud AI endpoint must be a public HTTPS URL");
         }
 
         byte[] payload;

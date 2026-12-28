@@ -32,6 +32,11 @@ public final class DevOsDb extends SQLiteOpenHelper {
         super(context, DB_NAME, null, DB_VERSION);
     }
 
+    @Override public void onConfigure(SQLiteDatabase db) {
+        super.onConfigure(db);
+        db.enableWriteAheadLogging();
+    }
+
     @Override public void onCreate(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE tabs (" +
             "id INTEGER PRIMARY KEY AUTOINCREMENT," +
@@ -54,6 +59,7 @@ public final class DevOsDb extends SQLiteOpenHelper {
             "title TEXT NOT NULL DEFAULT ''," +
             "folder TEXT NOT NULL DEFAULT ''," +
             "created_at INTEGER NOT NULL)");
+        db.execSQL("CREATE INDEX idx_bookmarks_folder ON bookmarks(folder)");
 
         db.execSQL("CREATE TABLE knowledge (" +
             "id INTEGER PRIMARY KEY AUTOINCREMENT," +
@@ -64,6 +70,7 @@ public final class DevOsDb extends SQLiteOpenHelper {
             "tags TEXT NOT NULL DEFAULT ''," +
             "created_at INTEGER NOT NULL," +
             "updated_at INTEGER NOT NULL)");
+        db.execSQL("CREATE INDEX idx_knowledge_updated ON knowledge(updated_at DESC)");
         db.execSQL("CREATE VIRTUAL TABLE knowledge_fts USING fts4(" +
             "doc_id UNINDEXED, title, body, tags, url)");
 
@@ -82,6 +89,7 @@ public final class DevOsDb extends SQLiteOpenHelper {
             "report TEXT NOT NULL DEFAULT ''," +
             "created_at INTEGER NOT NULL," +
             "updated_at INTEGER NOT NULL)");
+        db.execSQL("CREATE INDEX idx_agent_tasks_updated ON agent_tasks(updated_at DESC)");
 
         db.execSQL("CREATE TABLE agent_audit (" +
             "id INTEGER PRIMARY KEY AUTOINCREMENT," +
@@ -91,6 +99,7 @@ public final class DevOsDb extends SQLiteOpenHelper {
             "decision TEXT NOT NULL," +
             "detail TEXT NOT NULL DEFAULT ''," +
             "created_at INTEGER NOT NULL)");
+        db.execSQL("CREATE INDEX idx_agent_audit_task ON agent_audit(task_id)");
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
@@ -405,9 +414,15 @@ public final class DevOsDb extends SQLiteOpenHelper {
 
     public synchronized void clearAllBrowsingData() {
         SQLiteDatabase db = getWritableDatabase();
-        db.delete("history", null, null);
-        db.delete("tabs", null, null);
-        db.delete("agent_tasks", null, null);
-        db.delete("agent_audit", null, null);
+        db.beginTransaction();
+        try {
+            db.delete("history", null, null);
+            db.delete("tabs", null, null);
+            db.delete("agent_tasks", null, null);
+            db.delete("agent_audit", null, null);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
     }
 }

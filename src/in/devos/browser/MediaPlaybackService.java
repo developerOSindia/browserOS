@@ -2,6 +2,7 @@ package in.devos.browser;
 
 import android.app.*;
 import android.content.*;
+import android.content.pm.ServiceInfo;
 import android.os.*;
 import androidx.core.app.NotificationCompat;
 
@@ -74,13 +75,22 @@ public final class MediaPlaybackService extends Service {
         }
         if (ACTION_TOGGLE.equals(action)) {
             Controller c = controller;
-            if (c != null) c.onMediaToggle();
-            activePlaying = !activePlaying;
+            if (c == null) {
+                stopForeground(true);
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+            c.onMediaToggle();
         } else if (intent != null) {
             if (intent.hasExtra(EXTRA_TITLE)) activeTitle = intent.getStringExtra(EXTRA_TITLE);
             activePlaying = intent.getBooleanExtra(EXTRA_PLAYING, true);
         }
-        startForeground(NOTIF_ID, buildNotification());
+        Notification notif = buildNotification();
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+        } else {
+            startForeground(NOTIF_ID, notif);
+        }
         return START_NOT_STICKY;
     }
 

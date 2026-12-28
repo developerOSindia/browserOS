@@ -200,36 +200,41 @@ final class Player {
         top = new LinearLayout(b);
         top.setBackgroundColor(0xb3070c16);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(control("×", dialog::dismiss), b.dp(48), -1);
+        Button closeBtn = control("×", dialog::dismiss);
+        closeBtn.setContentDescription(b.t("Close player", "प्लेयर बंद करें"));
+        top.addView(closeBtn, b.dp(44), -1);
         titleView = new TextView(b);
         titleView.setText(resolveTitle());
         titleView.setSingleLine();
         titleView.setEllipsize(TextUtils.TruncateAt.END);
-        titleView.setTextSize(15);
+        titleView.setTextSize(14.5f);
+        titleView.setTypeface(in.devos.browser.ui.Theme.font(b, true));
         titleView.setGravity(Gravity.CENTER_VERTICAL);
         titleView.setTextColor(Color.WHITE);
         top.addView(titleView, new LinearLayout.LayoutParams(0, -1, 1));
 
         tracksBtn = iconButton("captions", b.t("Audio and subtitles", "ऑडियो व उपशीर्षक"), this::showTracks);
         tracksBtn.setVisibility(View.GONE);
-        top.addView(tracksBtn, b.dp(44), b.dp(44));
+        top.addView(tracksBtn, b.dp(38), b.dp(44));
 
         Button pipBtn = iconButton("pip", b.t("Picture in picture", "पिक्चर-इन-पिक्चर"), this::enterPip);
-        top.addView(pipBtn, b.dp(42), b.dp(42));
+        top.addView(pipBtn, b.dp(38), b.dp(44));
 
         lockBtn = iconButton("lock", b.t("Lock controls", "नियंत्रण लॉक करें"), this::toggleLock);
-        top.addView(lockBtn, b.dp(44), b.dp(44));
+        top.addView(lockBtn, b.dp(38), b.dp(44));
 
         Button moreBtn = control("⋯", this::showMoreControls);
-        moreBtn.setTextSize(20);
+        moreBtn.setTextSize(19);
         moreBtn.setContentDescription(b.t("More player controls", "अधिक नियंत्रण"));
-        top.addView(moreBtn, b.dp(40), b.dp(44));
+        top.addView(moreBtn, b.dp(36), b.dp(44));
 
         save = control(b.t("↓ Save", "↓ सहेजें"), this::save);
         save.setBackground(b.round(Browser.ORANGE, 18));
-        save.setTextSize(14);
+        save.setTextSize(12.5f);
+        save.setTypeface(in.devos.browser.ui.Theme.font(b, true));
+        save.setPadding(b.dp(10), 0, b.dp(10), 0);
         if (!isLocal()) {
-            LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(b.dp(88), b.dp(40));
+            LinearLayout.LayoutParams saveLp = new LinearLayout.LayoutParams(-2, b.dp(38));
             saveLp.leftMargin = b.dp(4);
             top.addView(save, saveLp);
         } else {
@@ -431,8 +436,10 @@ final class Player {
                 }
             }
             @Override public void onIsPlayingChanged(boolean isPlaying) {
+                playing = isPlaying || (engine.getPlayWhenReady() && engine.getPlaybackState() == androidx.media3.common.Player.STATE_BUFFERING);
                 updateToggleIcon();
                 updateKeepScreenOn();
+                if (bgAudioEnabled) MediaPlaybackService.update(b, resolveTitle(), playing);
             }
             @Override public void onPlayerError(PlaybackException error) {
                 ready = false;
@@ -744,7 +751,7 @@ final class Player {
         ArrayList<String> choices = new ArrayList<>(sources.keySet());
         if (variants.values().stream().anyMatch(v -> v.audio != null)) choices.remove(url);
         String[] labels = choices.stream().map(sources::get).toArray(String[]::new);
-        new AlertDialog.Builder(b).setTitle(b.t("Download quality", "डाउनलोड की गुणवत्ता"))
+        new AlertDialog.Builder(b, b.theme.dialogTheme()).setTitle(b.t("Download quality", "डाउनलोड की गुणवत्ता"))
             .setItems(labels, (d, i) -> {
                 String selected = choices.get(i);
                 Hls.Variant variant = variants.get(selected);
@@ -774,7 +781,7 @@ final class Player {
         if (!Browser.stream(url) && sources.size() > 1) {
             ArrayList<String> urls = new ArrayList<>(sources.keySet());
             int current = Math.max(0, urls.indexOf(url));
-            new AlertDialog.Builder(b).setTitle(b.t("Playback quality", "प्लेबैक गुणवत्ता"))
+            new AlertDialog.Builder(b, b.theme.dialogTheme()).setTitle(b.t("Playback quality", "प्लेबैक गुणवत्ता"))
                 .setSingleChoiceItems(sources.values().toArray(new String[0]), current, (d, i) -> {
                     d.dismiss();
                     if (url.equals(urls.get(i))) return;
@@ -810,7 +817,7 @@ final class Player {
             labels[i + 1] = options.get(i).label;
             if (active != null && active.equals(options.get(i).override)) checked = i + 1;
         }
-        new AlertDialog.Builder(b).setTitle(b.t("Playback quality", "प्लेबैक गुणवत्ता"))
+        new AlertDialog.Builder(b, b.theme.dialogTheme()).setTitle(b.t("Playback quality", "प्लेबैक गुणवत्ता"))
             .setSingleChoiceItems(labels, checked, (d, i) -> {
                 d.dismiss();
                 TrackSelectionParameters.Builder settings = engine.getTrackSelectionParameters().buildUpon()
@@ -903,7 +910,7 @@ final class Player {
             else pickSubtitles(text);
             return;
         }
-        new AlertDialog.Builder(b).setTitle(b.t("Audio & Subtitles", "ऑडियो व उपशीर्षक"))
+        new AlertDialog.Builder(b, b.theme.dialogTheme()).setTitle(b.t("Audio & Subtitles", "ऑडियो व उपशीर्षक"))
             .setItems(menu.toArray(new String[0]), (d, i) -> {
                 if (i == 0) pickAudio(audio);
                 else pickSubtitles(text);
@@ -920,7 +927,7 @@ final class Player {
         for (int i = 0; i < audio.size(); i++) {
             if (active != null ? active.equals(audio.get(i).override) : audio.get(i).selected) { checked = i; break; }
         }
-        new AlertDialog.Builder(b).setTitle(b.t("Audio language", "ऑडियो भाषा"))
+        new AlertDialog.Builder(b, b.theme.dialogTheme()).setTitle(b.t("Audio language", "ऑडियो भाषा"))
             .setSingleChoiceItems(labels, checked, (d, i) -> {
                 d.dismiss();
                 engine.setTrackSelectionParameters(engine.getTrackSelectionParameters().buildUpon()
@@ -946,7 +953,7 @@ final class Player {
                 checked = i + 1;
             }
         }
-        new AlertDialog.Builder(b).setTitle(b.t("Subtitles", "उपशीर्षक"))
+        new AlertDialog.Builder(b, b.theme.dialogTheme()).setTitle(b.t("Subtitles", "उपशीर्षक"))
             .setSingleChoiceItems(labels, checked, (d, i) -> {
                 d.dismiss();
                 TrackSelectionParameters.Builder params = engine.getTrackSelectionParameters().buildUpon()
@@ -1077,7 +1084,7 @@ final class Player {
             b.t("Aspect ratio mode", "स्क्रीन अनुपात"),
             b.t("Load external subtitle (.srt / .vtt)", "बाहरी उपशीर्षक चुनें (.srt / .vtt)")
         };
-        new AlertDialog.Builder(b)
+        new AlertDialog.Builder(b, b.theme.dialogTheme())
             .setTitle(b.t("Player Controls (UC Mode)", "प्लेयर नियंत्रण"))
             .setItems(opts, (d, i) -> {
                 switch (i) {
@@ -1141,7 +1148,7 @@ final class Player {
             b.t("End of video", "वीडियो समाप्त पर")
         };
         long[] mins = {0, 15, 30, 60, -1};
-        new AlertDialog.Builder(b)
+        new AlertDialog.Builder(b, b.theme.dialogTheme())
             .setTitle(b.t("Sleep timer", "स्लीप टाइमर"))
             .setItems(labels, (d, i) -> {
                 if (mins[i] == 0) {
@@ -1268,7 +1275,7 @@ final class Player {
         for (int i = 0; i < SPEED_RATES.length; i++) {
             if (Math.abs(rate - SPEED_RATES[i]) < 0.01f) { checked = i; break; }
         }
-        new AlertDialog.Builder(b).setTitle(b.t("Playback speed", "वीडियो की गति"))
+        new AlertDialog.Builder(b, b.theme.dialogTheme()).setTitle(b.t("Playback speed", "वीडियो की गति"))
             .setSingleChoiceItems(SPEED_LABELS, checked, (d, i) -> {
                 d.dismiss();
                 rate = SPEED_RATES[i];

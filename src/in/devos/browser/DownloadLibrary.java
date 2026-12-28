@@ -64,7 +64,7 @@ public final class DownloadLibrary {
         if(!folder.mkdir())throw new IOException("Cannot create job directory");
         String safe=fileName.replaceAll("[^A-Za-z0-9._-]","_");
         if(safe.length()>100)safe=safe.substring(0,100);
-        if(safe.isEmpty() || safe.startsWith(".") || Arrays.asList("job.json","working.part","deleted","validator","segments","mux").contains(safe))safe="video-"+safe+".mp4";
+        if(safe.isEmpty() || safe.startsWith(".") || Arrays.asList("job.json","chunks.json","working.part","deleted","validator","segments","mux").contains(safe))safe="video-"+safe+".mp4";
         Job job=new Job(folder,url,safe,audio==null?"":audio.toString(),hls);
         try{write(job);}
         catch(IOException error){erase(folder);throw error;}
@@ -205,7 +205,15 @@ public final class DownloadLibrary {
             URL u = new URL(currentUrl);
             if (!"https".equalsIgnoreCase(u.getProtocol()) || u.getHost() == null || u.getUserInfo() != null)
                 throw new IOException("HTTPS required");
-            HttpURLConnection c = (HttpURLConnection) u.openConnection();
+            if (in.devos.browser.privacy.PrivacyEngine.isPrivateOrLocalHost(u.getHost()))
+                throw new IOException("Blocked private host");
+            for (InetAddress addr : InetAddress.getAllByName(u.getHost())) {
+                if (addr.isAnyLocalAddress() || addr.isLoopbackAddress() || addr.isLinkLocalAddress()
+                        || addr.isSiteLocalAddress() || addr.isMulticastAddress()) {
+                    throw new IOException("Blocked private IP redirect");
+                }
+            }
+            HttpURLConnection c = (HttpURLConnection) u.openConnection(Proxy.NO_PROXY);
             c.setInstanceFollowRedirects(false);
             c.setConnectTimeout(connectMs);
             c.setReadTimeout(readMs);
@@ -274,6 +282,7 @@ public final class DownloadLibrary {
                         }
                         long sz = cached.length();
                         long acc = totalBytesAcc.addAndGet(sz);
+                        if (acc > 2147483648L) throw new IOException("HLS exceeds 2 GB cap");
                         job.downloadedBytes = acc;
                         double secs = Math.max(0.1, (System.nanoTime() - startNs) / 1e9);
                         job.speedBytesPerSec = (long) (acc / secs);
@@ -433,8 +442,11 @@ public final class DownloadLibrary {
                         int status = c.getResponseCode();
                         String respEtag = c.getHeaderField("ETag");
                         String respRange = c.getHeaderField("Content-Range");
-                        if (status != 206 || (respEtag != null && !respEtag.trim().equals(fEtag))
-                                || respRange == null || !respRange.startsWith("bytes " + cur + "-"))
+                        String respType = c.getContentType();
+                        if (status != 206 || respEtag == null || !respEtag.trim().equals(fEtag)
+                                || respRange == null || !respRange.startsWith("bytes " + cur + "-")
+                                || !respRange.endsWith("/" + fTotal)
+                                || respType == null || !(respType.startsWith("video/") || respType.startsWith("application/octet-stream")))
                             throw new IOException("Range chunk rejected HTTP " + status);
                         raf.seek(cur);
                         byte[] buf = new byte[131072]; // 128 KB turbo buffer

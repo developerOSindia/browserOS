@@ -5,8 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
@@ -227,6 +229,12 @@ class ComposeHostActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val initialTheme = LegacyTheme.load(this)
+        val initialRoute = intent.getStringExtra(EXTRA_ROUTE) ?: ROUTE_SETTINGS
+        val hindi = intent.getBooleanExtra(EXTRA_HINDI, false)
+        val guest = intent.getBooleanExtra(EXTRA_GUEST, false)
+        if (guest) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
         val barStyle = if (initialTheme.isDark) {
             SystemBarStyle.dark(AndroidColor.TRANSPARENT)
         } else {
@@ -234,9 +242,6 @@ class ComposeHostActivity : ComponentActivity() {
         }
         enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
 
-        val initialRoute = intent.getStringExtra(EXTRA_ROUTE) ?: ROUTE_SETTINGS
-        val hindi = intent.getBooleanExtra(EXTRA_HINDI, false)
-        val guest = intent.getBooleanExtra(EXTRA_GUEST, false)
         val initialPrompt = intent.getStringExtra(EXTRA_INITIAL_PROMPT) ?: ""
         val pageContext = intent.getStringExtra(EXTRA_PAGE_CONTEXT) ?: ""
 
@@ -244,6 +249,20 @@ class ComposeHostActivity : ComponentActivity() {
             var themeMode by remember { mutableIntStateOf(initialTheme.mode) }
             var accentIdx by remember { mutableIntStateOf(LegacyTheme.getAccentIndex(this)) }
             var activeRoute by remember { mutableStateOf(initialRoute) }
+
+            val isDarkNow = themeMode != LegacyTheme.MODE_LIGHT
+            LaunchedEffect(isDarkNow) {
+                val style = if (isDarkNow) {
+                    SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+            }
+
+            BackHandler(enabled = activeRoute != initialRoute) {
+                activeRoute = initialRoute
+            }
 
             BrowserOsTheme(themeMode = themeMode, accentIdx = accentIdx, isPrivate = guest) {
                 val reduceMotion = rememberReduceMotion()

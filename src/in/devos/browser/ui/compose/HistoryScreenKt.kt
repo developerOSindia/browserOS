@@ -75,7 +75,15 @@ fun HistoryComposeScreen(
                 placeholder = { Text(t("Search history…", "इतिहास खोजें…"), color = c.textMuted) },
                 leadingIcon = { Icon(painterResource(R.drawable.search), contentDescription = null, tint = c.textMuted, modifier = Modifier.size(18.dp)) },
                 singleLine = true,
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = c.surface,
+                    unfocusedContainerColor = c.surface,
+                    focusedBorderColor = c.accent.copy(alpha = 0.6f),
+                    unfocusedBorderColor = c.border,
+                    focusedTextColor = c.text,
+                    unfocusedTextColor = c.text
+                )
             )
 
             if (entries.isEmpty()) {
@@ -97,8 +105,13 @@ fun HistoryComposeScreen(
                                     Text(entry.title.ifBlank { entry.url }, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(entry.url, color = c.textMuted, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                TextButton(onClick = { db.deleteHistory(entry.id); refreshTick++ }) {
-                                    Text("×", color = c.textMuted, fontSize = 18.sp)
+                                IconButton(onClick = { db.deleteHistory(entry.id); refreshTick++ }) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.close),
+                                        contentDescription = t("Delete history entry", "इतिहास प्रविष्टि हटाएँ"),
+                                        tint = c.textMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
                                 }
                             }
                         }

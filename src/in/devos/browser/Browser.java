@@ -87,7 +87,7 @@ public class Browser extends Activity {
     static final int REQ_SUBTITLE = 4104;
     static final int REQ_COMPOSE_HOST = 4105;
     String pendingShieldHost = "";
-    ExtensionsScreen activeExtScreen;
+    AgentScreen.Bridge activeAgentBridge;
     Theme theme;
     AtomicInteger blocked = new AtomicInteger();
     AtomicInteger popupsBlocked = new AtomicInteger();
@@ -889,7 +889,7 @@ public class Browser extends Activity {
         int[] values = {85, 100, 125, 150};
         int cur = 1;
         for (int i = 0; i < values.length; i++) if (values[i] == textZoom) cur = i;
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, theme.dialogTheme())
             .setTitle(t("Text Size / Zoom","फ़ॉन्ट आकार / ज़ूम"))
             .setSingleChoiceItems(labels, cur, (d, i) -> {
                 d.dismiss();
@@ -958,7 +958,7 @@ public class Browser extends Activity {
     }
 
     void language() {
-        new AlertDialog.Builder(this).setTitle(t("Language","भाषा"))
+        new AlertDialog.Builder(this, theme.dialogTheme()).setTitle(t("Language","भाषा"))
             .setSingleChoiceItems(new String[]{"English","हिन्दी"},hindi?1:0,(dialog,i)->{
                 dialog.dismiss();
                 java.io.FileOutputStream out=null;
@@ -1287,7 +1287,7 @@ public class Browser extends Activity {
                         request.deny();
                         return;
                     }
-                    new AlertDialog.Builder(Browser.this)
+                    new AlertDialog.Builder(Browser.this, theme.dialogTheme())
                         .setTitle(t("Site permission request","वेबसाइट अनुमति"))
                         .setMessage(origin.getHost()+"\n"+Arrays.toString(request.getResources()))
                         .setNegativeButton(t("Deny","अस्वीकार"),(d,i)->request.deny())
@@ -1422,6 +1422,7 @@ public class Browser extends Activity {
             }
             w.evaluateJavascript("document.querySelectorAll('video').forEach(v=>v.pause())",null);
             exitVideo();
+            if (player != null) player.dialog.dismiss();
             player=new Player(this,urls,position,safeReferer(pageUrl),ua,pageTitle);
             player.show();
         });
@@ -1436,16 +1437,26 @@ public class Browser extends Activity {
         }
         LinkedHashMap<String,String> urls=new LinkedHashMap<>();
         urls.put(url,stream(url)?t("Automatic","अपने आप"):URLUtil.guessFileName(url,null,null));
+        if (player != null) player.dialog.dismiss();
         player=new Player(this,urls,0);
         player.show();
     }
 
     void mediaLink() {
-        EditText link=new EditText(this);
+        EditText link = new EditText(this);
         link.setSingleLine();
         link.setHint("https://…");
         link.setInputType(17);
-        new AlertDialog.Builder(this).setTitle(t("Play a video link","वीडियो लिंक चलाएँ")).setView(link)
+        link.setTextColor(theme.text);
+        link.setHintTextColor(theme.textMuted);
+        link.setTypeface(Theme.font(this, false));
+        link.setBackgroundTintList(android.content.res.ColorStateList.valueOf(theme.accent));
+        int p = dp(18);
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.setPadding(p, dp(8), p, dp(4));
+        wrap.addView(link, new FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(this, theme.dialogTheme()).setTitle(t("Play a video link","वीडियो लिंक चलाएँ")).setView(wrap)
             .setNegativeButton(t("Cancel","रद्द करें"),null)
             .setPositiveButton(t("Open","खोलें"),(d,i)->openMedia(link.getText().toString().trim())).show();
     }
@@ -1462,7 +1473,7 @@ public class Browser extends Activity {
         }
         boolean playlist = Uri.parse(url).getPath().toLowerCase(Locale.ROOT).endsWith(".m3u8");
         String name = playlist ? t("HLS • selected source, up to 2 GB. Keep open.","चुना हुआ वीडियो, 2 जीबी तक। ऐप खुला रखें।") : URLUtil.guessFileName(url,null,mime).replaceAll("[^a-zA-Z0-9._-]","_");
-        new AlertDialog.Builder(this).setTitle(t("Download file?","फ़ाइल डाउनलोड करें?"))
+        new AlertDialog.Builder(this, theme.dialogTheme()).setTitle(t("Download file?","फ़ाइल डाउनलोड करें?"))
             .setMessage(Uri.parse(url).getHost()+"\n"+name+(guest?t("\nThis file stays in Downloads after exit.","\nयह फ़ाइल डाउनलोड में रहेगी।"):""))
             .setNegativeButton(t("Cancel","रद्द करें"),null)
             .setPositiveButton(t("Download","डाउनलोड"),(d,i)-> {
@@ -1479,10 +1490,6 @@ public class Browser extends Activity {
     }
 
 
-    final String[] keys={"","","",""};
-    final String[] models={"","local","gemini-2.5-flash","@cf/meta/llama-3.1-8b-instruct"};
-    String account="";
-    int provider;
     void ask(){
         startActivity(in.devos.browser.ui.compose.ComposeHostActivity.chatIntent(this, hindi, guest, "", ""));
     }
@@ -1503,6 +1510,7 @@ public class Browser extends Activity {
         String uri=Uri.fromFile(file).toString();
         LinkedHashMap<String,String> source=new LinkedHashMap<>();
         source.put(uri,title);
+        if (player != null) player.dialog.dismiss();
         player=new Player(this,source,0);
         player.show();
     }
@@ -1538,7 +1546,7 @@ public class Browser extends Activity {
         SharedPreferences bp = getSharedPreferences("devos_browser_prefs", MODE_PRIVATE);
         String[] spaces = {t("Personal","व्यक्तिगत"), t("Work","कार्य"), t("Study","अध्ययन"), t("Research","शोध")};
         int cur = bp.getInt("active_space", 0);
-        new AlertDialog.Builder(this)
+        new AlertDialog.Builder(this, theme.dialogTheme())
             .setTitle(t("browserOS Spaces (logical)", "browserOS स्पेसेज़"))
             .setSingleChoiceItems(spaces, cur, (d, i) -> {
                 d.dismiss();
@@ -1568,7 +1576,14 @@ public class Browser extends Activity {
     }
 
     void openAgent() {
-        in.devos.browser.ui.compose.AgentHostBridge.register(new AgentScreen.Bridge() {
+        if (guest) {
+            say(t("Autonomous cross-tab Agent is paused in isolated Private Mode", "निजी मोड में स्वायत्त क्रॉस-टैब एजेंट बंद है"));
+            in.devos.browser.ui.compose.AgentHostBridge.register(null);
+            activeAgentBridge = null;
+            startActivity(in.devos.browser.ui.compose.ComposeHostActivity.agentIntent(this, hindi, true));
+            return;
+        }
+        activeAgentBridge = new AgentScreen.Bridge() {
             @Override public String currentUrl() { return current == null ? "" : (current.getUrl() == null ? "" : current.getUrl()); }
             @Override public String currentTitle() { return current == null ? "" : (current.getTitle() == null ? "" : current.getTitle()); }
             @Override public List<String> listTabs() {
@@ -1596,8 +1611,9 @@ public class Browser extends Activity {
             @Override public void openUrl(String url) { open(cleanUrl(url)); }
             @Override public void searchWeb(String query) { open(searchUrl(query)); }
             @Override public void requestDownload(String url) { confirm(url, "video/*"); }
-        });
-        startActivity(in.devos.browser.ui.compose.ComposeHostActivity.agentIntent(this, hindi, guest));
+        };
+        in.devos.browser.ui.compose.AgentHostBridge.register(activeAgentBridge);
+        startActivity(in.devos.browser.ui.compose.ComposeHostActivity.agentIntent(this, hindi, false));
     }
 
     void findInPage() {
@@ -1746,7 +1762,7 @@ public class Browser extends Activity {
                .append("\nSHA-256: ").append(pkg.sha256.substring(0, 16)).append("…\n\nPermissions:\n");
             if (pkg.manifest.permissions.isEmpty()) msg.append("• None\n");
             for (String p : pkg.manifest.permissions) msg.append("• ").append(p).append("\n");
-            new AlertDialog.Builder(this)
+            new AlertDialog.Builder(this, theme.dialogTheme())
                 .setTitle(t("Install ","इंस्टॉल करें: ") + pkg.manifest.name + "?")
                 .setMessage(msg.toString().trim())
                 .setNegativeButton(t("Cancel","रद्द करें"), null)
@@ -1755,10 +1771,9 @@ public class Browser extends Activity {
                         in.devos.browser.extensions.installer.ExtensionInstaller.InstallResult res =
                             ExtensionManager.get(this).installFromZip(new java.io.ByteArrayInputStream(zipBytes), true);
                         say(t("Installed ","इंस्टॉल हुआ: ") + res.manifest.name + " v" + res.manifest.version);
-                        if (activeExtScreen != null) activeExtScreen.refresh();
                         if (current != null) current.reload();
                     } catch (Exception ex) {
-                        new AlertDialog.Builder(this)
+                        new AlertDialog.Builder(this, theme.dialogTheme())
                             .setTitle(t("Extension Rejected","एक्सटेंशन अस्वीकार"))
                             .setMessage(ex.getMessage() == null ? "Invalid package" : ex.getMessage())
                             .setPositiveButton(t("OK","ठीक है"), null)
@@ -1766,7 +1781,7 @@ public class Browser extends Activity {
                     }
                 }).show();
         } catch (Exception e) {
-            new AlertDialog.Builder(this)
+            new AlertDialog.Builder(this, theme.dialogTheme())
                 .setTitle(t("Extension Rejected","एक्सटेंशन अस्वीकार"))
                 .setMessage(e.getMessage() == null ? "Invalid package" : e.getMessage())
                 .setPositiveButton(t("OK","ठीक है"), null)
@@ -1793,7 +1808,9 @@ public class Browser extends Activity {
         }
         if (requestCode == REQ_COMPOSE_HOST) {
             dataSaver = prefs.getBoolean("data_saver", false);
+            boolean prevNoHistory = noHistoryTracking;
             noHistoryTracking = prefs.getBoolean("no_history_tracking", true);
+            if (!prevNoHistory && noHistoryTracking) wipeAllHistoryData();
             boolean nextBottom = getSharedPreferences("devos_browser_prefs", MODE_PRIVATE).getBoolean("bottom_omnibar", false);
             for (WebView w : tabs) w.getSettings().setBlockNetworkImage(dataSaver);
             if (resultCode == RESULT_OK && data != null) {
@@ -2547,7 +2564,15 @@ public class Browser extends Activity {
         root.post(detect);
         if (current!=null) current.onResume();
     }
+    @Override protected void onStop() {
+        if (player != null && !isInPictureInPictureMode()) {
+            player.pause();
+        }
+        super.onStop();
+    }
     @Override protected void onDestroy() {
+        activeAgentBridge = null;
+        in.devos.browser.ui.compose.AgentHostBridge.register(null);
         if(player!=null) player.dialog.dismiss();
 
         exitVideo();

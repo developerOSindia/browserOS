@@ -161,12 +161,14 @@ fun AgentComposeScreen(
                 if (text.isEmpty()) "Page text unavailable" else text.take(2000)
             }
             "create_note" -> {
-                if (guest) return "Skipped note creation in private mode"
+                val zeroHistory = ctx.getSharedPreferences("Browser", Context.MODE_PRIVATE).getBoolean("no_history_tracking", true)
+                if (guest || zeroHistory) return "Skipped note creation (Zero History / Private Mode active)"
                 DevOsDb.get(ctx).addKnowledge("note", action.args["title"], bridge.currentUrl(), action.args["body"], "agent")
                 "Saved note: ${action.args["title"]}"
             }
             "save_article" -> {
-                if (guest) return "Skipped saving article in private mode"
+                val zeroHistory = ctx.getSharedPreferences("Browser", Context.MODE_PRIVATE).getBoolean("no_history_tracking", true)
+                if (guest || zeroHistory) return "Skipped saving article (Zero History / Private Mode active)"
                 val text = bridge.readPageTextBlocking()
                 DevOsDb.get(ctx).addKnowledge("article", bridge.currentTitle(), bridge.currentUrl(), text, "saved")
                 "Saved article to Knowledge Library"
@@ -319,6 +321,10 @@ fun AgentComposeScreen(
     }
 
     fun prepareJobDraft() {
+        if (guest) {
+            pushItem(t("PRIVATE MODE", "निजी मोड"), t("Job profile is disabled in private mode.", "निजी मोड में जॉब प्रोफ़ाइल बंद है।"), BrandPalette.Orange)
+            return
+        }
         val p = store.loadProfile()
         if (p.isEmpty) {
             showProfileDialog = true
@@ -671,7 +677,7 @@ fun AgentComposeScreen(
     }
 
     if (showPlaybooksDialog) {
-        val list = remember(showPlaybooksDialog) { store.listPlaybooks() }
+        val list = remember(showPlaybooksDialog, guest) { if (guest) emptyList() else store.listPlaybooks() }
         AlertDialog(
             onDismissRequest = { showPlaybooksDialog = false },
             containerColor = c.surfaceElevated,
@@ -698,37 +704,52 @@ fun AgentComposeScreen(
 
     if (showCronDialog) {
         var name by remember { mutableStateOf("") }
-        var goal by remember { mutableStateOf(AgentHostBridge.get()?.currentUrl() ?: "") }
+        var goal by remember { mutableStateOf(if (guest) "" else (AgentHostBridge.get()?.currentUrl() ?: "")) }
         var mins by remember { mutableStateOf("360") }
+        val zeroHistory = remember(showCronDialog) {
+            ctx.getSharedPreferences("Browser", Context.MODE_PRIVATE).getBoolean("no_history_tracking", true)
+        }
         AlertDialog(
             onDismissRequest = { showCronDialog = false },
             containerColor = c.surfaceElevated,
             title = { Text(t("Cron Bot [BETA]", "क्रॉन बॉट [BETA]"), color = c.text, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(t("OS JobScheduler active jobs: ${CronBotScheduler.scheduledCount(ctx)}", "सक्रिय जॉब: ${CronBotScheduler.scheduledCount(ctx)}"), color = BrandPalette.Cyan, fontSize = 12.sp)
-                    OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text(t("Bot name", "बॉट का नाम")) })
-                    OutlinedTextField(value = goal, onValueChange = { goal = it }, singleLine = true, label = { Text(t("Goal / HTTPS URL", "लक्ष्य / URL")) })
-                    OutlinedTextField(value = mins, onValueChange = { mins = it }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), label = { Text(t("Interval (min ≥15)", "अंतराल (मिनट ≥15)")) })
+                if (guest || zeroHistory) {
+                    Text(
+                        t("Scheduled Cron Bot is paused while Private Mode or Zero History Tracking is enabled.", "निजी मोड या ज़ीरो हिस्ट्री चालू होने पर शेड्यूल बंद है।"),
+                        color = c.textMuted, fontSize = 13.sp
+                    )
+                } else {
+                    val activeJobs = remember(showCronDialog) { CronBotScheduler.scheduledCount(ctx) }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(t("OS JobScheduler active jobs: $activeJobs", "सक्रिय जॉब: $activeJobs"), color = BrandPalette.Cyan, fontSize = 12.sp)
+                        OutlinedTextField(value = name, onValueChange = { name = it }, singleLine = true, label = { Text(t("Bot name", "बॉट का नाम")) })
+                        OutlinedTextField(value = goal, onValueChange = { goal = it }, singleLine = true, label = { Text(t("Goal / HTTPS URL", "लक्ष्य / URL")) })
+                        OutlinedTextField(value = mins, onValueChange = { mins = it }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), label = { Text(t("Interval (min ≥15)", "अंतराल (मिनट ≥15)")) })
+                    }
                 }
             },
             dismissButton = {
-                TextButton(onClick = {
-                    CronBotScheduler.cancelAll(ctx)
-                    Toast.makeText(ctx, t("Cleared scheduled jobs", "सभी जॉब हटाए गए"), Toast.LENGTH_SHORT).show()
-                    showCronDialog = false
-                }) { Text(t("Clear All", "सब हटाएँ"), color = BrandPalette.Red) }
+                if (!guest && !zeroHistory) {
+                    TextButton(onClick = {
+                        CronBotScheduler.cancelAll(ctx)
+                        Toast.makeText(ctx, t("Cleared scheduled jobs", "सभी जॉब हटाए गए"), Toast.LENGTH_SHORT).show()
+                        showCronDialog = false
+                    }) { Text(t("Clear All", "सब हटाएँ"), color = BrandPalette.Red) }
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    val safeMins = mins.trim().toIntOrNull()?.coerceAtLeast(15) ?: 360
-                    val nm = name.trim().ifBlank { "Scheduled Bot" }
-                    val gl = goal.trim()
-                    store.addSchedule(nm, gl, safeMins)
-                    val ok = CronBotScheduler.schedule(ctx, "$nm|$gl", nm, gl, safeMins)
-                    pushItem(t("CRON BOT", "क्रॉन बॉट"), "$nm · every ${safeMins}m" + if (ok) " (JobScheduler active)" else " (saved locally)", BrandPalette.Orange)
+                    if (!guest && !zeroHistory) {
+                        val safeMins = mins.trim().toIntOrNull()?.coerceAtLeast(15) ?: 360
+                        val nm = name.trim().ifBlank { "Scheduled Bot" }
+                        val gl = goal.trim()
+                        store.addSchedule(nm, gl, safeMins)
+                        val ok = CronBotScheduler.schedule(ctx, "$nm|$gl", nm, gl, safeMins)
+                        pushItem(t("CRON BOT", "क्रॉन बॉट"), "$nm · every ${safeMins}m" + if (ok) " (JobScheduler active)" else " (saved locally)", BrandPalette.Orange)
+                    }
                     showCronDialog = false
-                }) { Text(t("Schedule", "शेड्यूल करें"), color = c.accent, fontWeight = FontWeight.Bold) }
+                }) { Text(if (guest || zeroHistory) t("OK", "ठीक है") else t("Schedule", "शेड्यूल करें"), color = c.accent, fontWeight = FontWeight.Bold) }
             }
         )
     }

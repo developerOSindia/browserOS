@@ -95,6 +95,7 @@ public final class PrivacyEngine {
 
     public static boolean isPrivateOrLocalHost(String host) {
         String h = host.toLowerCase(Locale.ROOT).trim();
+        while (h.endsWith(".")) h = h.substring(0, h.length() - 1);
         if (h.startsWith("[") && h.endsWith("]")) {
             h = h.substring(1, h.length() - 1);
         }

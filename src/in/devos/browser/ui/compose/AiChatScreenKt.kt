@@ -445,7 +445,7 @@ fun AiChatComposeScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 shape = RoundedCornerShape(28.dp),
-                color = if (c.isDark) Color(0xFF151924) else Color.White,
+                color = c.surfaceElevated,
                 border = BorderStroke(1.dp, if (c.isDark) Color(0x2BFFFFFF) else Color(0x1F000000)),
                 shadowElevation = 6.dp
             ) {
@@ -657,7 +657,7 @@ private fun ChatBubbleItem(msg: ChatMessage, onCopy: () -> Unit) {
                             Modifier.background(BrandPalette.BrandGradient)
                         } else {
                             Modifier
-                                .background(if (c.isDark) Color(0xFF161A25) else Color.White)
+                                .background(if (c.isDark) c.surfaceElevated else Color.White)
                         }
                     )
                     .padding(horizontal = 14.dp, vertical = 10.dp)

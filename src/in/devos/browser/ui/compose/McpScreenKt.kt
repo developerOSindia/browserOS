@@ -38,8 +38,9 @@ fun McpComposeScreen(
     var showAdd by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<Pair<String, String>?>(null) }
 
-    val servers = remember(refreshTick) {
-        prefs.all.entries.map { it.key to it.value.toString() }.sortedBy { it.first.lowercase() }
+    val servers = remember(refreshTick, guest) {
+        if (guest) emptyList()
+        else prefs.all.entries.map { it.key to it.value.toString() }.sortedBy { it.first.lowercase() }
     }
 
     fun testServer(name: String, url: String) {

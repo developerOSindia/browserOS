@@ -1,0 +1,10 @@
+# browserOS — Blockers Log
+
+| ID | Milestone | Component | Exact Blocker | Attempted / Mitigation | Owner Action Needed |
+| --- | --- | --- | --- | --- | --- |
+| BLK-001 | v1.1 | Embedded `llama.cpp` / `LiteRT-LM` JNI runtime | No Android NDK or CMake installed in `/private/tmp/devos-platform/ndk` (also no Rust toolchain for `adblock-rust`). | Built clean `NativeInferenceRuntime` abstraction + real `LocalServerRuntime` (`127.0.0.1:8080` Termux `llama-server` / Ollama / LM Studio) + honest `UnavailableEmbeddedRuntime`. | Install Android NDK + CMake (or enable downloadable inference APK module) to compile `libllama.so`. |
+| BLK-002 | v1.1 | `whisper.cpp` / `sherpa-onnx` offline voice AI | Requires NDK + downloadable acoustic/model weights outside the base APK. | Uses Android platform TTS/intent hooks where available; documented as blocked for embedded offline STT. | Provide NDK & approve model hosting URLs. |
+| BLK-003 | v1.1 / v1.2 / v1.3 | Live cloud AI & remote MCP server tests | No owner-supplied API keys or live MCP endpoint credentials. | Unit-tested protocol formatting, SSRF guards, redaction, and Keystore vault locally. | Supply test credentials if live verification is desired. |
+| BLK-004 | v1.4 | `libtorrent` / `WireGuard` native modules | Requires NDK, license/policy review, and user VPN/network infrastructure. | Kept strictly out of lightweight core APK; evaluated in docs. | Approve optional separate flavor/module if desired. |
+| BLK-005 | v2.0 | Production GeckoView / Chromium engine migration | Heavy APK size increase & maintenance cost; owner approval required before replacing WebView. | Built `BrowserEngine` abstraction + documented evaluation in `docs/browser-engine-evaluation.md`. | Explicit owner approval required to migrate engine. |
+| BLK-006 | Release | GitHub push / public release / live signing keys | No remote configured, no production release keystore, owner approval required before pushing/publishing. | Local `main` commits + debug-signed `foss`/`standard` APKs/AABs + SHA-256 checksums. | Provide release keystore & push manually or authorize push. |

@@ -2,6 +2,18 @@
 
 ## 1.0.0-alpha.1
 - Resolved version consistency (`versionCode 10`, `versionName '1.0.0-alpha.1'`, `CURRENT_BROWSER_VERSION = "1.0.0"`).
+- Added `.agents/` multi-agent orchestrator state (`MASTER_PLAN.md`, `TASK_BOARD.md`, `DEPENDENCY_GRAPH.md`, `DECISIONS.md`, `BLOCKERS.md`, `HANDOFFS.md`, `EXECUTION_STATE.json`) and `docs/audits/` (`FEATURE_MATRIX.md`, `DEPENDENCY_INVENTORY.md`).
+- Added v1.0–v2.0 pure-Java engines tested by `tests/PlatformSuiteTest.java`:
+  - `FilterSubscriptionManager` (validation, SHA-256 integrity, atomic replace, rollback, per-site protection profiles)
+  - `NativeInferenceRuntime` + honest `UnavailableEmbeddedRuntime` + `InferenceBenchmark` (NDK boundary)
+  - `DocumentExtractor` (HTML/TXT/MD/CSV/JSON) + `LocalRagEngine` (BM25 lexical retrieval with citations)
+  - `WorkflowEngine` (declarative triggers, bounded retries, dry-run, approval gates, script rejection) + `WorkflowStudioScreen`
+  - `AgentInbox` + `AgentInboxScreen` (search, unread count, mark read, archive)
+  - `CatalogVerifier` (HTTPS + SHA-256 Hub catalog verification)
+  - `DropProtocol` (approval gate, traversal-safe filenames, SHA-256, pairing PIN), `WebDavSyncPlan` (conflict detection, secret exclusion), `DeviceMeshRegistry` (trust revocation) + `ConnectivityScreen`
+  - `BrowserEngine`, `BrowserProfile` (honest WebView cookie-isolation disclosure), `WorkspaceManager` (Markdown export)
+- Wired `Automation Studio`, `Agent Inbox`, and `Devices, Sync & Profiles` into `FeatureRegistry`, `AiHubScreen`, and `Browser.runFeature()`.
+- Added `Tools` chip (`Developer Tools`) to `HubScreen`.
 - Added centralized `FeatureRegistry` driving the searchable Main Menu (only working features listed).
 - Added `McpScreen` (remote HTTPS MCP server manager with Keystore-encrypted tokens and live `tools/list` discovery).
 - Added Picture-in-Picture (PiP) mode to Media3 `Player` + `Browser.onPictureInPictureModeChanged` + `onPause` guard.

@@ -99,7 +99,7 @@ public final class HubScreen {
         HorizontalScrollView chipScroll = new HorizontalScrollView(activity);
         chipScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout chips = new LinearLayout(activity);
-        String[] cats = {"All", "Extensions", "AI Models", "Skills", "Agents", "Themes"};
+        String[] cats = {"All", "Extensions", "AI Models", "Skills", "Agents", "Themes", "Tools"};
         for (String cat : cats) {
             Button b = btn(cat, () -> { selectedCategory = cat; refresh(); });
             b.setTextSize(12);
@@ -150,6 +150,8 @@ public final class HubScreen {
             "Pure black developerOS surface theme for OLED displays.", () -> { dialog.dismiss(); listener.onOpenSettings(); }));
         allItems.add(new CatalogItem("Themes", "Graphite Dark", "Built-in · #1B1B1B",
             "High-contrast dark theme with Signal Red & Flame Orange accents.", () -> { dialog.dismiss(); listener.onOpenSettings(); }));
+        allItems.add(new CatalogItem("Tools", "Developer Tools", "Built-in · Offline",
+            "JSON formatter, SHA-256 hash, Base64 encode/decode & Regex tester.", () -> { dialog.dismiss(); listener.onOpenDevTools(); }));
     }
 
     public void show() {

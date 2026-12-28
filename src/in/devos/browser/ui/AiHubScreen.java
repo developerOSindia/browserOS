@@ -66,6 +66,15 @@ public final class AiHubScreen {
         addCard(list, t("External Tools (MCP Servers)", "बाहरी टूल्स (MCP सर्वर)"),
             t("Connect opt-in remote HTTPS tool servers & inspect discovered tools", "ऑप्ट-इन HTTPS MCP सर्वर जोड़ें और जाँचें"),
             () -> new McpScreen(activity, theme, hindi, false).show());
+        addCard(list, t("Automation Studio", "ऑटोमेशन स्टूडियो"),
+            t("Declarative workflows with dry-run & approval gates (no scripts)", "ड्राई-रन व अनुमति वाले वर्कफ़्लो"),
+            () -> new WorkflowStudioScreen(activity, theme, hindi).show());
+        addCard(list, t("Agent Inbox", "एजेंट इनबॉक्स"),
+            t("Reports, briefings, alerts & pending approvals", "रिपोर्ट, अलर्ट व लंबित अनुमतियाँ"),
+            () -> new AgentInboxScreen(activity, theme, hindi).show());
+        addCard(list, t("Devices, Sync & Profiles", "डिवाइस, सिंक व प्रोफ़ाइल"),
+            t("browserOS Drop rules, WebDAV sync policy, Mesh & profile isolation", "ड्रॉप, सिंक नीति व प्रोफ़ाइल विवरण"),
+            () -> new ConnectivityScreen(activity, theme, hindi).show());
         addCard(list, t("Knowledge Library", "नॉलेज लाइब्रेरी"),
             t("Search saved articles, notes, and cited reports (SQLite FTS4)", "सहेजे लेख, नोट्स और रिपोर्ट खोजें"),
             () -> { dialog.dismiss(); listener.onOpenKnowledge(); });

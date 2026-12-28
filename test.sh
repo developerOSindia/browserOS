@@ -18,9 +18,15 @@ javac -d build/tests \
     src/in/devos/browser/agent/AgentController.java \
     src/in/devos/browser/agent/SkillRegistry.java \
     src/in/devos/browser/agent/AgentStudio.java \
+    src/in/devos/browser/agent/AgentInbox.java \
     src/in/devos/browser/ai/SmartModelRouter.java \
     src/in/devos/browser/ai/ResourceManager.java \
     src/in/devos/browser/ai/DevOsServerGuard.java \
+    src/in/devos/browser/ai/NativeInferenceRuntime.java \
+    src/in/devos/browser/automation/*.java \
+    src/in/devos/browser/knowledge/*.java \
+    src/in/devos/browser/connectivity/*.java \
+    src/in/devos/browser/engine/*.java \
     src/in/devos/browser/extensions/api/*.java \
     src/in/devos/browser/extensions/sandbox/*.java \
     src/in/devos/browser/extensions/permissions/*.java \
@@ -38,3 +44,4 @@ java -ea -cp build/tests in.devos.browser.PolicyTest
 java -ea -cp build/tests in.devos.browser.MediaTest
 java -ea -cp build/tests in.devos.browser.AgentPrivacyTest
 java -ea -cp build/tests in.devos.browser.ExtensionTest
+java -ea -cp build/tests in.devos.browser.PlatformSuiteTest

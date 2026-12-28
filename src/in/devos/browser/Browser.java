@@ -1179,6 +1179,9 @@ public class Browser extends Activity {
             case "agent": openAgent(); break;
             case "classic_ai": ask(); break;
             case "mcp": new McpScreen(this, theme, hindi, guest).show(); break;
+            case "workflow_studio": new WorkflowStudioScreen(this, theme, hindi).show(); break;
+            case "agent_inbox": new AgentInboxScreen(this, theme, hindi).show(); break;
+            case "connectivity": new ConnectivityScreen(this, theme, hindi).show(); break;
             case "knowledge": openKnowledge(); break;
             case "devtools": new DevToolsScreen(this, theme, hindi).show(); break;
             case "search": openUnifiedSearch(); break;

@@ -50,7 +50,15 @@ Status labels: **Implemented & tested** · **Implemented (unverified on device)*
 | Release docs (`CHANGELOG`, `ROADMAP`, `TESTING`, `THIRD_PARTY_LICENSES`) | Implemented | Version aligned to `1.0.0-alpha.1`; license inventory documents MIT + GPLv3 split |
 | Scheduled background agent (WorkManager) | In progress / foundation | Mode & permission profile exist; WorkManager worker pending |
 | Background audio MediaSession service | Not implemented | Planned |
-| Embedded local inference runtime (`llama.cpp` / `LiteRT-LM` JNI) | Not implemented | Downloads run via Termux `llama-server` (`127.0.0.1:8080`) or Ollama/LM Studio |
+| Filter subscription validation, SHA-256 & rollback | Implemented & tested (JVM) | `FilterSubscriptionManager.java` (`PlatformSuiteTest`) |
+| `NativeInferenceRuntime` contract | Implemented & tested (JVM) | Honest `UnavailableEmbeddedRuntime` reports missing NDK (`BLK-001`) |
+| `DocumentExtractor` & `LocalRagEngine` (BM25) | Implemented & tested (JVM) | HTML/TXT/MD/CSV/JSON extraction + cited lexical RAG (`PlatformSuiteTest`) |
+| Declarative `WorkflowEngine` & `WorkflowStudioScreen` | Implemented & tested (JVM) / compiled UI | Templates, dry-run, approval gates, rejects scripts |
+| `AgentInbox` & `AgentInboxScreen` | Implemented & tested (JVM) / compiled UI | Unread counts, search, mark read, archive |
+| `CatalogVerifier` (HTTPS + SHA-256) | Implemented & tested (JVM) | Static Hub catalog integrity verification |
+| `DropProtocol`, `WebDavSyncPlan`, `DeviceMeshRegistry` & `ConnectivityScreen` | Implemented & tested (JVM) / compiled UI | Explicit approval gate, traversal guard, secret exclusion, trust revocation |
+| `BrowserEngine`, `BrowserProfile` & `WorkspaceManager` | Implemented & tested (JVM) | Honest WebView cookie-isolation disclosure + Markdown export |
+| Embedded local inference runtime (`llama.cpp` / `LiteRT-LM` JNI) | Blocked (`BLK-001`) | No Android NDK installed; use Termux `llama-server` (`127.0.0.1:8080`) / Ollama / LM Studio |
 | Visual Automation Studio (`browserOS Flow`) | Not implemented | Planned |
 | `browserOS Drop` (LocalSend) & WebDAV Sync | Not implemented | Planned |
 | Remote GitHub Hub catalog auto-update | Not implemented | Static built-in catalog only |

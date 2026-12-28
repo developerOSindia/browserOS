@@ -1,0 +1,13 @@
+{
+  "project": "browserOS",
+  "applicationId": "in.devos.browser",
+  "baselineCommit": "dceee45",
+  "versionName": "1.0.0-alpha.1",
+  "versionCode": 10,
+  "updatedAt": "2026-12-28T09:05:00+05:30",
+  "ndkInstalled": false,
+  "executionMode": "role-based-with-parallel-read-only-audit-subagents",
+  "wavesCompleted": [0, 1, 2, 3, 4, 5, 6],
+  "activeBuildTask": "task-636",
+  "blockers": ["BLK-001", "BLK-002", "BLK-003", "BLK-004", "BLK-005", "BLK-006"]
+}

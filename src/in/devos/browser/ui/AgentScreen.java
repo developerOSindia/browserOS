@@ -605,16 +605,35 @@ public final class AgentScreen {
         }
         new AlertDialog.Builder(activity)
             .setTitle(t("Scheduled Cron Bot [BETA]", "शेड्यूल्ड क्रॉन बॉट [BETA]"))
-            .setMessage(t("Saves recurring bot tasks locally (posted to Agent Inbox when triggered). Android Doze may defer background runs.",
-                "बार-बार चलने वाले बॉट कार्य सहेजता है। Android बैटरी बचत समय बदल सकती है।"))
+            .setMessage(t("Saves recurring bot tasks via Android JobScheduler (posts reminders to Agent Inbox). Active OS jobs: ",
+                "Android JobScheduler से बार-बार चलने वाले बॉट कार्य सहेजता है। सक्रिय जॉब: ")
+                + CronBotScheduler.scheduledCount(activity))
             .setView(box)
             .setNegativeButton(t("Close", "बंद करें"), null)
+            .setNeutralButton(t("Clear All Jobs", "सभी जॉब हटाएँ"), (d, i) -> {
+                CronBotScheduler.cancelAll(activity);
+                addBubble(t("Cron Bot Cleared", "जॉब हटाए गए"),
+                    t("All pending OS-scheduled Cron Bot jobs cancelled.", "सभी शेड्यूल जॉब रद्द कर दिए गए।"));
+            })
             .setPositiveButton(t("Save Schedule", "शेड्यूल सहेजें"), (d, i) -> {
                 int mins = 360;
                 try { mins = Integer.parseInt(iv.getText().toString().trim()); } catch (Exception ignored) {}
-                store.addSchedule(nm.getText().toString(), gl.getText().toString(), mins);
-                addBubble(t("Cron Bot Saved [BETA]", "क्रॉन बॉट सहेजा गया"),
-                    nm.getText().toString() + " · every " + Math.max(15, mins) + " min");
+                String nameStr = nm.getText().toString().trim();
+                String goalStr = gl.getText().toString().trim();
+                int safeMins = Math.max(15, mins);
+                store.addSchedule(nameStr, goalStr, safeMins);
+                boolean scheduled = CronBotScheduler.schedule(
+                    activity,
+                    nameStr + "|" + goalStr,
+                    nameStr,
+                    goalStr,
+                    safeMins
+                );
+                addBubble(
+                    scheduled ? t("Cron Bot Scheduled", "क्रॉन बॉट शेड्यूल हुआ") : t("Cron Bot Saved [BETA]", "क्रॉन बॉट सहेजा गया"),
+                    (nameStr.isEmpty() ? "Scheduled Bot" : nameStr) + " · every " + safeMins + " min"
+                        + (scheduled ? t(" (JobScheduler active)", " (JobScheduler सक्रिय)") : t(" (saved locally)", " (लोकल सहेजा गया)"))
+                );
             }).show();
     }
 

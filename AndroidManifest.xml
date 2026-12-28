@@ -13,6 +13,7 @@
   <activity android:name=".PrivateBrowser" android:exported="false" android:process=":private" android:excludeFromRecents="true" android:configChanges="orientation|screenSize|keyboardHidden"/>
   <service android:name=".ai.ModelDownloadService" android:exported="false" android:foregroundServiceType="dataSync"/>
   <service android:name=".MediaPlaybackService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
+  <service android:name=".agent.CronBotJobService" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
   <provider android:name="androidx.core.content.FileProvider"
       android:authorities="${applicationId}.savedfiles" android:exported="false" android:grantUriPermissions="true">
       <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/download_share_paths"/>

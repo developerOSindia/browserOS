@@ -31,17 +31,19 @@ local cleanup with `scripts/clean-local --dry-run`. Run
 `scripts/clean-local --apply` after builds finish to remove disposable build
 and project cache directories.
 
-## Publish the alpha preview
+## Build and publish the alpha preview
 
-Sign the alpha APK with the existing browserOS certificate. Sign in to
-`gh` with release access to the repository and run:
+Configure the Android SDK and existing browserOS signing key as above, and
+sign in to `gh` with release access to the repository. Run from the repository:
 
 ```sh
-scripts/publish-alpha-preview path/to/signed-alpha.apk
+scripts/publish-alpha-preview
 ```
 
-Set `APKSIGNER` if the Android SDK signing tool is outside your PATH and
-SDK directory. The script updates the APK and checksum on the fixed
-`alpha-preview` prerelease and verifies GitHub's asset hashes. Run it for
-each alpha you want the README to serve. Individually tagged releases
-remain available separately.
+The script builds the signed FOSS release from your current working tree,
+verifies the package and signing certificate, then uploads the APK and
+checksum to the fixed `alpha-preview` prerelease. It checks both uploaded
+hashes after publishing. Run it whenever you want to update the README
+download. For an APK you already built, pass its path as the only argument.
+Set `APKSIGNER` if the SDK signing tool is outside your PATH and SDK
+directory.

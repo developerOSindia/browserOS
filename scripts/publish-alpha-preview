@@ -1,12 +1,22 @@
 #!/bin/sh
 set -eu
 
-if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
-    echo "Usage: scripts/publish-alpha-preview <signed-alpha.apk>" >&2
-    exit 2
-fi
+case "$#" in
+    0)
+        project=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+        apk="$project/build/outputs/apk/foss/release/browserOS-foss-release.apk"
+        build=true
+        ;;
+    1)
+        apk=$1
+        build=false
+        ;;
+    *)
+        echo "Usage: scripts/publish-alpha-preview [signed-alpha.apk]" >&2
+        exit 2
+        ;;
+esac
 
-apk=$1
 repo=developerOSindia/browserOS
 tag=alpha-preview
 name=browserOS-alpha-preview.apk
@@ -18,6 +28,14 @@ if [ -z "${APKSIGNER:-}" ] && ! command -v "$signer" >/dev/null 2>&1; then
 fi
 if ! command -v "$signer" >/dev/null 2>&1; then
     echo "Set APKSIGNER to the Android SDK apksigner executable." >&2
+    exit 1
+fi
+
+if [ "$build" = true ]; then
+    (cd "$project" && BROWSEROS_CI_DEBUG=false ./gradlew --no-daemon assembleFossRelease)
+fi
+if [ ! -f "$apk" ]; then
+    echo "APK file not found: $apk" >&2
     exit 1
 fi
 

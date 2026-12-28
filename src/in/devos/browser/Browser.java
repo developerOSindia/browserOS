@@ -71,12 +71,14 @@ public class Browser extends Activity {
     long lastRedirectTimeMs = 0L;
     int redirectBurstCount = 0;
     boolean dataSaver = false;
+    boolean noHistoryTracking = true;
     int textZoom = 100;
     int omnibarMode = 0; // 0 = Search, 1 = Ask AI (Comet), 2 = Agent [BETA]
     ArrayDeque<String> recentlyClosed = new ArrayDeque<>();
     ValueCallback<Uri[]> fileUploadCallback;
     static final int REQ_FILE_UPLOAD = 4102;
     static final int REQ_EXT_ZIP = 4103;
+    static final int REQ_SUBTITLE = 4104;
     ExtensionsScreen activeExtScreen;
     Theme theme;
     AtomicInteger blocked = new AtomicInteger();
@@ -128,7 +130,11 @@ public class Browser extends Activity {
         shield = prefs.getBoolean("shield",true);
         popupBlock = prefs.getBoolean("popup_block",true);
         dataSaver = prefs.getBoolean("data_saver",false);
+        noHistoryTracking = prefs.getBoolean("no_history_tracking",true);
         textZoom = prefs.getInt("text_zoom",100);
+        if (!guest && noHistoryTracking) {
+            wipeAllHistoryData();
+        }
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(theme.bg);
@@ -889,7 +895,7 @@ public class Browser extends Activity {
                 }
                 public void onPageFinished(WebView v,String url) {
                     if (url != null) tabHosts.put(v, PrivacyEngine.hostOf(url));
-                    if (!guest && url != null && url.startsWith("https://")) {
+                    if (!guest && !noHistoryTracking && url != null && url.startsWith("https://")) {
                         DevOsDb.get(Browser.this).recordVisit(url, v.getTitle());
                     }
                     String pageHost = url == null ? "" : PrivacyEngine.hostOf(url);
@@ -1330,8 +1336,26 @@ public class Browser extends Activity {
         pm.print(jobName, current.createPrintDocumentAdapter(jobName), null);
     }
 
+    void wipeAllHistoryData() {
+        recentlyClosed.clear();
+        try {
+            DevOsDb.get(this).clearHistory();
+            DevOsDb.get(this).replaceTabs(Collections.emptyList());
+            getSharedPreferences("player_positions", 0).edit().clear().apply();
+        } catch (Exception ignored) {}
+    }
+
+    void toggleNoHistoryTracking() {
+        noHistoryTracking = !noHistoryTracking;
+        prefs.edit().putBoolean("no_history_tracking", noHistoryTracking).apply();
+        if (noHistoryTracking) wipeAllHistoryData();
+        say(noHistoryTracking
+            ? t("No history tracking ON — history cleared","इतिहास ट्रैकिंग बंद — डेटा साफ़ किया गया")
+            : t("History tracking enabled","इतिहास ट्रैकिंग चालू"));
+    }
+
     void restoreSessionIfEnabled() {
-        if (guest) return;
+        if (guest || noHistoryTracking) return;
         SharedPreferences bp = getSharedPreferences("devos_browser_prefs", MODE_PRIVATE);
         if (!bp.getBoolean("persist_tabs", true)) return;
         List<DevOsDb.SavedTab> savedTabs = DevOsDb.get(this).loadTabs();
@@ -1345,7 +1369,7 @@ public class Browser extends Activity {
     }
 
     void saveSession() {
-        if (guest) return;
+        if (guest || noHistoryTracking) return;
         List<DevOsDb.SavedTab> list = new ArrayList<>();
         for (WebView w : tabs) {
             String u = w.getUrl();
@@ -1454,6 +1478,12 @@ public class Browser extends Activity {
             fileUploadCallback = null;
             return;
         }
+        if (requestCode == REQ_SUBTITLE) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null && player != null) {
+                player.attachExternalSubtitle(data.getData());
+            }
+            return;
+        }
         super.onActivityResult(requestCode, resultCode, data);
     }
 
@@ -1515,7 +1545,7 @@ public class Browser extends Activity {
         for (WebView w : tabs) if (!pinnedTabs.contains(w)) toClose.add(w);
         if (toClose.isEmpty()) return;
         for (WebView w : toClose) {
-            if (w.getUrl() != null && w.getUrl().startsWith("https://")) {
+            if (!noHistoryTracking && w.getUrl() != null && w.getUrl().startsWith("https://")) {
                 recentlyClosed.addFirst(w.getUrl());
                 while (recentlyClosed.size() > 10) recentlyClosed.removeLast();
             }
@@ -1685,7 +1715,7 @@ public class Browser extends Activity {
     void closeTab() {
         WebView old = current;
         if (old == null) return;
-        if (old.getUrl() != null && old.getUrl().startsWith("https://")) {
+        if (!noHistoryTracking && old.getUrl() != null && old.getUrl().startsWith("https://")) {
             recentlyClosed.addFirst(old.getUrl());
             while (recentlyClosed.size() > 10) recentlyClosed.removeLast();
         }
@@ -1718,6 +1748,8 @@ public class Browser extends Activity {
                     shield = nextShield;
                     popupBlock = nextPopup;
                     strict = nextStrict;
+                    noHistoryTracking = prefs.getBoolean("no_history_tracking", true);
+                    if (noHistoryTracking) wipeAllHistoryData();
                     prefs.edit().putBoolean("shield", shield).putBoolean("popup_block", popupBlock).putBoolean("strict", strict).apply();
                     if (!guest && !host.isEmpty()) {
                         DevOsDb.get(Browser.this).setSiteSettings(host, allowSite, -1, desktopTabs.contains(current));

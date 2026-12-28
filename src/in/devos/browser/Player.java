@@ -68,6 +68,27 @@ final class Player {
     boolean variantsLoading;
     boolean pendingSave;
     boolean manualQuality;
+    boolean loopEnabled;
+    boolean muted;
+    boolean bgAudioEnabled;
+    boolean sleepAtEnd;
+    long sleepDeadlineMs;
+    long abStartMs = -1, abEndMs = -1;
+    int aspectMode = 0; // 0=FIT, 1=ZOOM, 2=FILL, 3=FIXED_WIDTH
+    final MediaPlaybackService.Controller bgController = new MediaPlaybackService.Controller() {
+        @Override public void onMediaToggle() {
+            b.runOnUiThread(() -> {
+                toggle();
+                if (bgAudioEnabled) MediaPlaybackService.update(b, resolveTitle(), playing);
+            });
+        }
+        @Override public void onMediaStop() {
+            b.runOnUiThread(() -> {
+                bgAudioEnabled = false;
+                dialog.dismiss();
+            });
+        }
+    };
 
     long pendingSeekTarget = -1;
     int pendingSeekDelta;
@@ -198,6 +219,11 @@ final class Player {
 
         lockBtn = iconButton("lock", b.t("Lock controls", "नियंत्रण लॉक करें"), this::toggleLock);
         top.addView(lockBtn, b.dp(44), b.dp(44));
+
+        Button moreBtn = control("⋯", this::showMoreControls);
+        moreBtn.setTextSize(20);
+        moreBtn.setContentDescription(b.t("More player controls", "अधिक नियंत्रण"));
+        top.addView(moreBtn, b.dp(40), b.dp(44));
 
         save = control(b.t("↓ Save", "↓ सहेजें"), this::save);
         save.setBackground(b.round(Browser.ORANGE, 18));
@@ -333,6 +359,11 @@ final class Player {
 
         dialog.setOnDismissListener(d -> {
             savePosition();
+            MediaPlaybackService.detach(bgController);
+            if (bgAudioEnabled) {
+                bgAudioEnabled = false;
+                MediaPlaybackService.stop(b);
+            }
             video.removeCallbacks(tick);
             video.removeCallbacks(hide);
             video.removeCallbacks(hideUnlock);
@@ -951,6 +982,7 @@ final class Player {
     }
 
     void pause() {
+        if (bgAudioEnabled) return; // Keep playing in UC-style Background Audio mode
         if (!playing) return;
         playing = false;
         engine.setPlayWhenReady(false);
@@ -993,17 +1025,168 @@ final class Player {
     }
 
     void toggleZoom() {
-        setZoom(!zoomed);
+        aspectMode = (aspectMode + 1) % 4;
+        applyAspectMode();
         controls(true);
     }
 
     void setZoom(boolean zoom) {
-        if (zoomed == zoom) return;
-        zoomed = zoom;
-        video.setResizeMode(zoomed ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM : AspectRatioFrameLayout.RESIZE_MODE_FIT);
+        aspectMode = zoom ? 1 : 0;
+        applyAspectMode();
+    }
+
+    void applyAspectMode() {
+        zoomed = (aspectMode != 0);
+        int mode;
+        String label;
+        switch (aspectMode) {
+            case 1: mode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM; label = b.t("Zoom to fill", "ज़ूम फ़िल"); break;
+            case 2: mode = AspectRatioFrameLayout.RESIZE_MODE_FILL; label = b.t("Stretch fill", "स्ट्रेच फ़िल"); break;
+            case 3: mode = AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH; label = b.t("Fixed width", "फ़िक्स्ड चौड़ाई"); break;
+            default: mode = AspectRatioFrameLayout.RESIZE_MODE_FIT; label = b.t("Fit screen", "स्क्रीन फ़िट"); break;
+        }
+        video.setResizeMode(mode);
         aspectBtn.setColorFilter(zoomed ? 0xffff7a26 : Color.WHITE);
         updateSubtitlePadding(top.isShown());
-        showHint(zoomed ? b.t("Zoom to fill", "ज़ूम फ़िल") : b.t("Fit screen", "स्क्रीन फ़िट"), true);
+        showHint(label, true);
+    }
+
+    void showMoreControls() {
+        String abLabel = (abStartMs >= 0 && abEndMs > abStartMs)
+            ? b.t("Clear A–B Loop (", "A–B लूप हटाएँ (") + time(abStartMs) + "–" + time(abEndMs) + ")"
+            : (abStartMs >= 0
+                ? b.t("Set B Point (A=", "B पॉइंट चुनें (A=") + time(abStartMs) + ")"
+                : b.t("Set A–B Loop Start (A)", "A–B लूप शुरू (A)"));
+        String sleepLabel = sleepAtEnd
+            ? b.t("Sleep timer: End of video", "स्लीप टाइमर: वीडियो समाप्त पर")
+            : (sleepDeadlineMs > System.currentTimeMillis()
+                ? b.t("Sleep timer: ", "स्लीप टाइमर: ") + time(sleepDeadlineMs - System.currentTimeMillis())
+                : b.t("Sleep timer: Off", "स्लीप टाइमर: बंद"));
+        String[] opts = {
+            (loopEnabled ? "✓ " : "") + b.t("Repeat / Loop video", "वीडियो लूप करें"),
+            (muted ? "✓ " : "") + b.t("Mute audio", "आवाज़ म्यूट करें"),
+            (bgAudioEnabled ? "✓ " : "") + b.t("Background audio (screen off)", "बैकग्राउंड ऑडियो (स्क्रीन बंद)"),
+            sleepLabel,
+            abLabel,
+            b.t("Aspect ratio mode", "स्क्रीन अनुपात"),
+            b.t("Load external subtitle (.srt / .vtt)", "बाहरी उपशीर्षक चुनें (.srt / .vtt)")
+        };
+        new AlertDialog.Builder(b)
+            .setTitle(b.t("Player Controls (UC Mode)", "प्लेयर नियंत्रण"))
+            .setItems(opts, (d, i) -> {
+                switch (i) {
+                    case 0:
+                        loopEnabled = !loopEnabled;
+                        engine.setRepeatMode(loopEnabled
+                            ? androidx.media3.common.Player.REPEAT_MODE_ONE
+                            : androidx.media3.common.Player.REPEAT_MODE_OFF);
+                        showHint(loopEnabled ? b.t("Loop ON", "लूप चालू") : b.t("Loop OFF", "लूप बंद"), true);
+                        break;
+                    case 1:
+                        muted = !muted;
+                        engine.setVolume(muted ? 0f : 1f);
+                        showHint(muted ? b.t("Muted", "म्यूट") : b.t("Unmuted", "अनम्यूट"), true);
+                        break;
+                    case 2:
+                        bgAudioEnabled = !bgAudioEnabled;
+                        if (bgAudioEnabled) {
+                            MediaPlaybackService.attach(bgController);
+                            MediaPlaybackService.update(b, resolveTitle(), playing);
+                            showHint(b.t("Background audio ON", "बैकग्राउंड ऑडियो चालू"), true);
+                        } else {
+                            MediaPlaybackService.detach(bgController);
+                            MediaPlaybackService.stop(b);
+                            showHint(b.t("Background audio OFF", "बैकग्राउंड ऑडियो बंद"), true);
+                        }
+                        break;
+                    case 3:
+                        showSleepTimerMenu();
+                        break;
+                    case 4:
+                        long cur = Math.max(0, engine.getCurrentPosition());
+                        if (abStartMs < 0) {
+                            abStartMs = cur;
+                            abEndMs = -1;
+                            showHint("A = " + time(abStartMs), true);
+                        } else if (abEndMs < 0 && cur > abStartMs + 500) {
+                            abEndMs = cur;
+                            showHint("A–B Loop: " + time(abStartMs) + " → " + time(abEndMs), true);
+                        } else {
+                            abStartMs = -1;
+                            abEndMs = -1;
+                            showHint(b.t("A–B Loop cleared", "A–B लूप हटाया गया"), true);
+                        }
+                        break;
+                    case 5:
+                        toggleZoom();
+                        break;
+                    case 6:
+                        pickExternalSubtitle();
+                        break;
+                }
+                controls(true);
+            }).setNegativeButton(b.t("Close", "बंद करें"), null).show();
+    }
+
+    void showSleepTimerMenu() {
+        String[] labels = {
+            b.t("Off", "बंद"),
+            "15 min", "30 min", "60 min",
+            b.t("End of video", "वीडियो समाप्त पर")
+        };
+        long[] mins = {0, 15, 30, 60, -1};
+        new AlertDialog.Builder(b)
+            .setTitle(b.t("Sleep timer", "स्लीप टाइमर"))
+            .setItems(labels, (d, i) -> {
+                if (mins[i] == 0) {
+                    sleepDeadlineMs = 0;
+                    sleepAtEnd = false;
+                    showHint(b.t("Sleep timer OFF", "स्लीप टाइमर बंद"), true);
+                } else if (mins[i] < 0) {
+                    sleepDeadlineMs = 0;
+                    sleepAtEnd = true;
+                    showHint(b.t("Stops at end of video", "वीडियो के अंत में रुकेगा"), true);
+                } else {
+                    sleepAtEnd = false;
+                    sleepDeadlineMs = System.currentTimeMillis() + mins[i] * 60_000L;
+                    showHint(b.t("Sleep in ", "स्लीप: ") + mins[i] + "m", true);
+                }
+            }).show();
+    }
+
+    void pickExternalSubtitle() {
+        try {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            b.startActivityForResult(i, Browser.REQ_SUBTITLE);
+        } catch (Exception e) {
+            b.say(b.t("File picker unavailable", "फ़ाइल पिकर उपलब्ध नहीं"));
+        }
+    }
+
+    void attachExternalSubtitle(Uri subUri) {
+        try {
+            String path = String.valueOf(subUri.getLastPathSegment()).toLowerCase(Locale.ROOT);
+            String mime = path.endsWith(".vtt") ? MimeTypes.TEXT_VTT : MimeTypes.APPLICATION_SUBRIP;
+            long pos = Math.max(0, engine.getCurrentPosition());
+            MediaItem.SubtitleConfiguration sub = new MediaItem.SubtitleConfiguration.Builder(subUri)
+                .setMimeType(mime)
+                .setLanguage("und")
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+                .build();
+            MediaItem currentItem = engine.getCurrentMediaItem();
+            if (currentItem == null) return;
+            MediaItem updated = currentItem.buildUpon()
+                .setSubtitleConfigurations(Collections.singletonList(sub))
+                .build();
+            engine.setMediaItem(updated, pos);
+            engine.prepare();
+            engine.setPlayWhenReady(playing);
+            showHint(b.t("Subtitle loaded", "उपशीर्षक जोड़ा गया"), true);
+        } catch (Exception e) {
+            b.say(b.t("Could not load subtitle file", "उपशीर्षक लोड नहीं हो सका"));
+        }
     }
 
     void controls(boolean visible) {
@@ -1312,7 +1495,7 @@ final class Player {
     }
 
     long loadSavedPosition() {
-        if (b.guest) return 0;
+        if (b.guest || b.noHistoryTracking) return 0;
         String key = positionKey();
         if (key == null) return 0;
         String raw = b.getSharedPreferences(POS_PREFS, 0).getString(key, null);
@@ -1325,7 +1508,7 @@ final class Player {
     }
 
     void savePosition() {
-        if (b.guest || engine.isCurrentMediaItemLive()) return;
+        if (b.guest || b.noHistoryTracking || engine.isCurrentMediaItemLive()) return;
         String key = positionKey();
         long dur = validDuration();
         long pos = Math.max(0, engine.getCurrentPosition());
@@ -1377,6 +1560,22 @@ final class Player {
         @Override public void run() {
             if (!dialog.isShowing()) return;
             if (!dragging) updateClock();
+            long cur = Math.max(0, engine.getCurrentPosition());
+            // A-B clip loop
+            if (abStartMs >= 0 && abEndMs > abStartMs && cur >= abEndMs) {
+                engine.seekTo(abStartMs);
+            }
+            // Sleep timer countdown & end-of-video stop
+            if (sleepDeadlineMs > 0 && System.currentTimeMillis() >= sleepDeadlineMs) {
+                sleepDeadlineMs = 0;
+                bgAudioEnabled = false;
+                pause();
+                showHint(b.t("Sleep timer paused video", "स्लीप टाइमर से वीडियो रुका"), true);
+            } else if (sleepAtEnd && engine.getPlaybackState() == androidx.media3.common.Player.STATE_ENDED) {
+                sleepAtEnd = false;
+                bgAudioEnabled = false;
+                pause();
+            }
             video.postDelayed(this, 400);
         }
     };

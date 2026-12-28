@@ -217,9 +217,13 @@ final class DownloadsScreen {
             name.setText(job.displayName);
             String status=done?t("Available offline","ऑफ़लाइन उपलब्ध") :
                 job.failed?t("Interrupted","रुक गया") : job.paused?t("Paused","रुका है"):t("Downloading","डाउनलोड हो रहा है");
+            String speedTxt = "";
+            if (!done && !job.paused && !job.failed && job.speedBytesPerSec > 0) {
+                speedTxt = "  ·  ⚡ " + job.activeThreads + "T · "
+                    + android.text.format.Formatter.formatShortFileSize(browser, job.speedBytesPerSec) + "/s";
+            }
             detail.setText(status+(done ? "  ·  "+android.text.format.Formatter.formatShortFileSize(browser,job.file().length())+
-                    (job.collection.isEmpty()?"":"  ·  "+job.collection) :
-                "  ·  "+job.percent+"%"));
+                (job.collection.isEmpty()?"":"  ·  "+job.collection) : ("  ·  "+job.percent+"%"+speedTxt)));
             progress.setVisibility(done?View.GONE:View.VISIBLE);
             progress.setProgress(job.percent);
             progress.setProgressTintList(android.content.res.ColorStateList.valueOf(job.paused?0xffaf8172:ACCENT));

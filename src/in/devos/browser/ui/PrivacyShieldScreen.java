@@ -90,6 +90,21 @@ public final class PrivacyShieldScreen {
             t("Disables JavaScript (maximum privacy, may break video)", "JavaScript बंद करता है"),
             this.strict, v -> this.strict = v);
 
+        // Zero History Tracking toggle (ON by default)
+        android.content.SharedPreferences bp = activity.getSharedPreferences("Browser", android.content.Context.MODE_PRIVATE);
+        boolean noHistInit = bp.getBoolean("no_history_tracking", true);
+        addToggle(body, t("No History Tracking (Zero Logs)", "इतिहास ट्रैकिंग बंद रखें"),
+            t("Never save browsing history, closed tabs, or video watch positions",
+              "ब्राउज़िंग इतिहास, बंद टैब या वीडियो वॉच हिस्ट्री कभी न सहेजें"),
+            noHistInit, v -> {
+                bp.edit().putBoolean("no_history_tracking", v).apply();
+                if (v) {
+                    in.devos.browser.storage.DevOsDb.get(activity).clearHistory();
+                    in.devos.browser.storage.DevOsDb.get(activity).replaceTabs(java.util.Collections.emptyList());
+                    activity.getSharedPreferences("player_positions", 0).edit().clear().apply();
+                }
+            });
+
         if (!isPrivate && currentHost != null && !currentHost.isEmpty()) {
             addToggle(body, t("Pause shield on ", "इस साइट पर रोकें: ") + currentHost,
                 t("Temporarily allow ads on this website if it breaks", "यदि साइट न खुले तो अनुमति दें"),

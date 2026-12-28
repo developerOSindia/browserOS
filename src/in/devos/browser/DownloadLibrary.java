@@ -24,6 +24,8 @@ final class DownloadLibrary {
         final boolean hls;
         volatile boolean paused=true, running, failed, cancel;
         volatile int percent;
+        volatile long downloadedBytes, totalBytes, speedBytesPerSec;
+        volatile int activeThreads = 1;
         volatile String displayName, collection="";
         Job(File folder,String url,String name,String audio,boolean hls){
             this.folder=folder;this.url=url;this.name=name;this.audio=audio;this.hls=hls;this.displayName=name;
@@ -34,7 +36,7 @@ final class DownloadLibrary {
     }
 
     final File base;
-    final ExecutorService workers=Executors.newFixedThreadPool(2);
+    final ExecutorService workers=Executors.newFixedThreadPool(4);
     final List<Job> jobs=new ArrayList<>();
 
     DownloadLibrary(Context context){
@@ -130,6 +132,9 @@ final class DownloadLibrary {
             check(job);
             if(job.hls){
                 segments.mkdirs();
+                job.activeThreads = 6;
+                prefetchHlsSegments(job, segments, URI.create(job.url));
+                if(!job.audio.isEmpty()) prefetchHlsSegments(job, segments, URI.create(job.audio));
                 Hls.Source source=new Hls.Source(){
                     public InputStream open(URI uri)throws IOException{return openCached(job,segments,uri);}
                     public void discard(URI uri){cacheFile(segments,uri).delete();}
@@ -150,7 +155,9 @@ final class DownloadLibrary {
                     try {PairedDownload.save(scratch,part,video,URI.create(job.audio),source,gate,progress);}
                     finally {erase(scratch);}
                 }
-            }else downloadFile(job,part);
+            }else downloadFileFast(job,part);
+            job.speedBytesPerSec = 0;
+            job.activeThreads = 1;
             synchronized(this){
                 check(job);
                 if(!part.renameTo(job.file()))throw new IOException("Cannot publish video");
@@ -207,6 +214,249 @@ final class DownloadLibrary {
         return new File(directory,key);
     }
 
+    void prefetchHlsSegments(Job job, File directory, URI playlistUri) {
+        try {
+            List<URI> segs = parseHlsSegmentList(playlistUri, true);
+            if (segs.isEmpty()) return;
+            ExecutorService pool = Executors.newFixedThreadPool(6);
+            java.util.concurrent.atomic.AtomicInteger done = new java.util.concurrent.atomic.AtomicInteger();
+            java.util.concurrent.atomic.AtomicLong totalBytesAcc = new java.util.concurrent.atomic.AtomicLong();
+            long startNs = System.nanoTime();
+            List<Future<?>> futures = new ArrayList<>();
+            for (URI u : segs) {
+                futures.add(pool.submit(() -> {
+                    try {
+                        check(job);
+                        File cached = cacheFile(directory, u);
+                        if (!cached.isFile()) {
+                            openCached(job, directory, u).close();
+                        }
+                        long sz = cached.length();
+                        long acc = totalBytesAcc.addAndGet(sz);
+                        job.downloadedBytes = acc;
+                        double secs = Math.max(0.1, (System.nanoTime() - startNs) / 1e9);
+                        job.speedBytesPerSec = (long) (acc / secs);
+                        int finished = done.incrementAndGet();
+                        progress(job, finished, segs.size() + 2);
+                    } catch (IOException ignored) {}
+                }));
+            }
+            for (Future<?> f : futures) {
+                try { f.get(); } catch (Exception ignored) {}
+            }
+            pool.shutdownNow();
+        } catch (Exception ignored) {}
+    }
+
+    private List<URI> parseHlsSegmentList(URI base, boolean master) throws IOException {
+        if (!"https".equalsIgnoreCase(base.getScheme()) || base.getHost() == null || base.getUserInfo() != null)
+            return Collections.emptyList();
+        List<URI> segs = new ArrayList<>();
+        URI bestVariant = null;
+        long bestBw = 0, nextBw = 0;
+        boolean dur = false;
+        try (InputStream raw = Hls.HTTPS.open(base);
+             BufferedReader in = new BufferedReader(new InputStreamReader(raw, StandardCharsets.UTF_8))) {
+            if (!"#EXTM3U".equals(in.readLine())) return Collections.emptyList();
+            for (String line; (line = in.readLine()) != null; ) {
+                line = line.trim();
+                if (line.isEmpty()) continue;
+                if (line.startsWith("#EXT-X-KEY") || line.startsWith("#EXT-X-SESSION-KEY")) return Collections.emptyList();
+                if (line.startsWith("#EXT-X-STREAM-INF:")) {
+                    if (!master) return Collections.emptyList();
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile("[:,]BANDWIDTH=([0-9]+)").matcher(line);
+                    if (m.find()) nextBw = Long.parseLong(m.group(1));
+                } else if (line.startsWith("#EXTINF:")) {
+                    dur = true;
+                } else if (!line.startsWith("#")) {
+                    URI u = base.resolve(line);
+                    if (!"https".equalsIgnoreCase(u.getScheme()) || !base.getAuthority().equalsIgnoreCase(u.getAuthority())) continue;
+                    if (nextBw > 0) {
+                        if (nextBw > bestBw) { bestBw = nextBw; bestVariant = u; }
+                        nextBw = 0;
+                    } else if (dur) {
+                        dur = false;
+                        if (segs.size() < 4000) segs.add(u);
+                    }
+                }
+            }
+        }
+        if (bestVariant != null && segs.isEmpty()) return parseHlsSegmentList(bestVariant, false);
+        return segs;
+    }
+
+    /**
+     * UC Browser-style multi-thread HTTP Range downloader (up to 6 parallel byte-range workers).
+     * Automatically falls back to single-stream resumable download when Range is unsupported.
+     */
+    void downloadFileFast(Job job, File target) throws IOException {
+        check(job);
+        long totalLen = -1;
+        String strongEtag = "";
+        boolean supportsRanges = false;
+        HttpURLConnection probe = (HttpURLConnection) new URL(job.url).openConnection();
+        probe.setConnectTimeout(10000);
+        probe.setReadTimeout(12000);
+        probe.setRequestProperty("Accept-Encoding", "identity");
+        probe.setRequestProperty("Range", "bytes=0-0");
+        try {
+            int code = probe.getResponseCode();
+            if (!"https".equals(probe.getURL().getProtocol())) throw new IOException("HTTPS required");
+            String type = probe.getContentType();
+            if (type == null || !(type.startsWith("video/") || type.startsWith("application/octet-stream")))
+                throw new IOException("Unexpected video content type");
+            String etag = probe.getHeaderField("ETag");
+            if (etag != null && !etag.startsWith("W/")) strongEtag = etag;
+            String cr = probe.getHeaderField("Content-Range");
+            if (code == 206 && cr != null && cr.contains("/")) {
+                String totStr = cr.substring(cr.lastIndexOf('/') + 1).trim();
+                if (!totStr.equals("*")) {
+                    totalLen = Long.parseLong(totStr);
+                    supportsRanges = totalLen >= 1024L * 1024L && totalLen <= 2147483648L;
+                }
+            }
+        } catch (Exception ignored) {
+            supportsRanges = false;
+        } finally {
+            probe.disconnect();
+        }
+
+        if (!supportsRanges) {
+            job.activeThreads = 1;
+            downloadFile(job, target);
+            return;
+        }
+
+        final int threads = Math.min(6, Math.max(2, (int) (totalLen / (512L * 1024L))));
+        final long chunkSize = (totalLen + threads - 1) / threads;
+        final File chunksFile = new File(job.folder, "chunks.json");
+        final long[] offsets = new long[threads];
+        final long[] ends = new long[threads];
+        boolean resumed = false;
+        if (chunksFile.isFile() && target.isFile() && target.length() == totalLen) {
+            try {
+                byte[] raw = new AtomicFile(chunksFile).readFully();
+                JSONObject meta = new JSONObject(new String(raw, StandardCharsets.UTF_8));
+                if (meta.optLong("total") == totalLen && meta.optInt("threads") == threads
+                        && strongEtag.equals(meta.optString("etag", ""))) {
+                    JSONArray arr = meta.getJSONArray("offsets");
+                    for (int i = 0; i < threads; i++) {
+                        offsets[i] = arr.getLong(i);
+                        ends[i] = Math.min(totalLen - 1, (i + 1L) * chunkSize - 1);
+                    }
+                    resumed = true;
+                }
+            } catch (Exception ignored) {}
+        }
+        if (!resumed) {
+            try (RandomAccessFile raf = new RandomAccessFile(target, "rw")) {
+                raf.setLength(totalLen);
+            }
+            for (int i = 0; i < threads; i++) {
+                offsets[i] = i * chunkSize;
+                ends[i] = Math.min(totalLen - 1, (i + 1L) * chunkSize - 1);
+            }
+        }
+
+        job.totalBytes = totalLen;
+        job.activeThreads = threads;
+        final long fTotal = totalLen;
+        final String fEtag = strongEtag;
+        final java.util.concurrent.atomic.AtomicLong doneAcc = new java.util.concurrent.atomic.AtomicLong();
+        for (int i = 0; i < threads; i++) doneAcc.addAndGet(offsets[i] - i * chunkSize);
+        job.downloadedBytes = doneAcc.get();
+        final long startBytes = doneAcc.get();
+        final long startNs = System.nanoTime();
+        final java.util.concurrent.atomic.AtomicReference<IOException> failure = new java.util.concurrent.atomic.AtomicReference<>();
+        final Object metaLock = new Object();
+        final long[] lastPersist = {0L};
+
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        List<Future<?>> futures = new ArrayList<>();
+        for (int idx = 0; idx < threads; idx++) {
+            final int ti = idx;
+            futures.add(pool.submit(() -> {
+                long cur = offsets[ti];
+                long end = ends[ti];
+                if (cur > end) return;
+                HttpURLConnection c = null;
+                try (RandomAccessFile raf = new RandomAccessFile(target, "rw")) {
+                    c = (HttpURLConnection) new URL(job.url).openConnection();
+                    c.setConnectTimeout(12000);
+                    c.setReadTimeout(25000);
+                    c.setRequestProperty("Accept-Encoding", "identity");
+                    c.setRequestProperty("Range", "bytes=" + cur + "-" + end);
+                    if (!fEtag.isEmpty()) c.setRequestProperty("If-Range", fEtag);
+                    int status = c.getResponseCode();
+                    if (status != 206 || !"https".equals(c.getURL().getProtocol()))
+                        throw new IOException("Range chunk failed HTTP " + status);
+                    raf.seek(cur);
+                    byte[] buf = new byte[131072]; // 128 KB turbo buffer
+                    try (InputStream in = c.getInputStream()) {
+                        for (int n; (n = in.read(buf)) != -1; ) {
+                            check(job);
+                            if (failure.get() != null) throw failure.get();
+                            raf.write(buf, 0, n);
+                            cur += n;
+                            offsets[ti] = cur;
+                            long acc = doneAcc.addAndGet(n);
+                            job.downloadedBytes = acc;
+                            long now = System.currentTimeMillis();
+                            double secs = Math.max(0.15, (System.nanoTime() - startNs) / 1e9);
+                            job.speedBytesPerSec = (long) ((acc - startBytes) / secs);
+                            int pct = Math.min(99, (int) (acc * 100L / fTotal));
+                            if (pct > job.percent) job.percent = pct;
+                            if (now - lastPersist[0] > 700L) {
+                                synchronized (metaLock) {
+                                    if (now - lastPersist[0] > 700L) {
+                                        lastPersist[0] = now;
+                                        saveChunksMeta(chunksFile, fTotal, threads, fEtag, offsets);
+                                        write(job);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (cur <= end) throw new IOException("Incomplete chunk");
+                } catch (IOException e) {
+                    failure.compareAndSet(null, e);
+                } finally {
+                    if (c != null) c.disconnect();
+                }
+            }));
+        }
+        for (Future<?> f : futures) {
+            try { f.get(); } catch (Exception ignored) {}
+        }
+        pool.shutdownNow();
+        synchronized (metaLock) {
+            saveChunksMeta(chunksFile, fTotal, threads, fEtag, offsets);
+        }
+        check(job);
+        if (failure.get() != null) throw failure.get();
+        chunksFile.delete();
+        try (RandomAccessFile raf = new RandomAccessFile(target, "rw")) {
+            raf.getFD().sync();
+        }
+    }
+
+    private static void saveChunksMeta(File file, long total, int threads, String etag, long[] offsets) {
+        try {
+            JSONArray arr = new JSONArray();
+            for (long o : offsets) arr.put(o);
+            JSONObject obj = new JSONObject()
+                .put("total", total).put("threads", threads).put("etag", etag).put("offsets", arr);
+            AtomicFile af = new AtomicFile(file);
+            FileOutputStream fos = af.startWrite();
+            try {
+                fos.write(obj.toString().getBytes(StandardCharsets.UTF_8));
+                af.finishWrite(fos);
+            } catch (IOException e) {
+                af.failWrite(fos);
+            }
+        } catch (Exception ignored) {}
+    }
+
     void downloadFile(Job job,File target)throws IOException {
         check(job);
         File validator=new File(job.folder,"validator");
@@ -242,14 +492,20 @@ final class DownloadLibrary {
             }
             long length=c.getContentLengthLong();
             long end=length<0?-1:start+length,done=start;
+            job.totalBytes = end;
+            long startBytes = start;
+            long startNs = System.nanoTime();
             try(InputStream in=c.getInputStream();RandomAccessFile file=new RandomAccessFile(target,"rw")){
                 file.seek(start);
-                byte[] buf=new byte[65536];
+                byte[] buf=new byte[131072];
                 for(int n;(n=in.read(buf))!=-1;){
                     check(job);
                     if(done+n>2147483648L)throw new IOException("Video too large");
                     file.write(buf,0,n);
                     done+=n;
+                    job.downloadedBytes = done;
+                    double secs = Math.max(0.15, (System.nanoTime() - startNs) / 1e9);
+                    job.speedBytesPerSec = (long) ((done - startBytes) / secs);
                     progress(job,(int)done,(int)end);
                 }
                 file.getFD().sync();

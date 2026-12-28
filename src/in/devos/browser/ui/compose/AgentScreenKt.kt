@@ -1036,6 +1036,24 @@ fun AgentComposeScreen(
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.clickable { shareReport(item.body) }
                                     )
+                                    if (!guest) {
+                                        Text(
+                                            t("Save Skill", "स्किल सहेजें"),
+                                            color = c.accent,
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.clickable {
+                                                val lastGoal = feed.lastOrNull { it.kind == FeedKind.USER }?.body?.trim().orEmpty()
+                                                if (lastGoal.isEmpty()) {
+                                                    Toast.makeText(ctx, t("No goal found to save", "कोई लक्ष्य नहीं मिला"), Toast.LENGTH_SHORT).show()
+                                                } else {
+                                                    val shortName = if (lastGoal.length > 32) lastGoal.take(32) + "…" else lastGoal
+                                                    store.savePlaybook(shortName, lastGoal)
+                                                    Toast.makeText(ctx, t("Saved to Playbooks", "प्लेबुक में सहेजा गया"), Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1070,6 +1088,17 @@ fun AgentComposeScreen(
                                             val tok = activeToken ?: return@clickable
                                             paused = !paused
                                             tok.setPaused(paused)
+                                        }
+                                    )
+                                    Text(
+                                        text = t("Take Over", "पेज खोलें"),
+                                        color = c.orangeText,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.clickable {
+                                            activeToken?.setPaused(true)
+                                            paused = true
+                                            onBack()
                                         }
                                     )
                                 }

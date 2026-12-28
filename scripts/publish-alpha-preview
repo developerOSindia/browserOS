@@ -1,0 +1,70 @@
+#!/bin/sh
+set -eu
+
+if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then
+    echo "Usage: scripts/publish-alpha-preview <signed-alpha.apk>" >&2
+    exit 2
+fi
+
+apk=$1
+repo=developerOSindia/browserOS
+tag=alpha-preview
+name=browserOS-alpha-preview.apk
+signer=${APKSIGNER:-apksigner}
+
+if [ -z "${APKSIGNER:-}" ] && ! command -v "$signer" >/dev/null 2>&1; then
+    sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}
+    if [ -n "$sdk" ]; then signer="$sdk/build-tools/35.0.1/apksigner"; fi
+fi
+if ! command -v "$signer" >/dev/null 2>&1; then
+    echo "Set APKSIGNER to the Android SDK apksigner executable." >&2
+    exit 1
+fi
+
+expected_certificate=a54faf25d221dd52625856d6a906cbbc4bb7473a655d03a911eb16441449ad9c
+certificate_output=$("$signer" verify --print-certs "$apk")
+actual_certificate=$(printf '%s\n' "$certificate_output" |
+    awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $NF}')
+if [ "$actual_certificate" != "$expected_certificate" ]; then
+    echo "APK must be signed with the existing browserOS release certificate." >&2
+    exit 1
+fi
+
+case "$signer" in
+    */*) aapt="$(dirname "$signer")/aapt" ;;
+    *) aapt="$(dirname "$(command -v "$signer")")/aapt" ;;
+esac
+package_info=$("$aapt" dump badging "$apk" | awk '/^package:/ {print}')
+case "$package_info" in
+    *"name='in.devos.browser'"*"versionName='"*"-alpha"*) ;;
+    *) echo "Expected an alpha APK for in.devos.browser." >&2; exit 1 ;;
+esac
+
+published_hash() {
+    shasum -a 256 "$1" | awk '{print $1}'
+}
+
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+cp -- "$apk" "$work/$name"
+(cd "$work" && shasum -a 256 "$name" > SHA256SUMS)
+apk_hash=$(published_hash "$work/$name")
+sums_hash=$(published_hash "$work/SHA256SUMS")
+
+if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+    gh release upload "$tag" "$work/$name" "$work/SHA256SUMS" --repo "$repo" --clobber
+else
+    gh release create "$tag" "$work/$name" "$work/SHA256SUMS" --repo "$repo" \
+        --prerelease --title 'browserOS Alpha Preview' \
+        --notes 'The browserOS alpha preview for ARM64 devices running Android 10 or later. This fixed release is updated by the local publishing script.'
+fi
+
+assets=$(gh release view "$tag" --repo "$repo" --json assets \
+    --jq '.assets[] | [.name, .digest] | @tsv')
+printf '%s\n' "$assets" | awk -v apk="$name" -v ah="sha256:$apk_hash" -v sh="sha256:$sums_hash" '
+    $1 == apk && $2 == ah { apk_ok = 1 }
+    $1 == "SHA256SUMS" && $2 == sh { sums_ok = 1 }
+    END { exit !(apk_ok && sums_ok) }
+'
+printf 'Verified preview download: https://github.com/%s/releases/download/%s/%s\n' "$repo" "$tag" "$name"

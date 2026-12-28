@@ -13,7 +13,7 @@
 
 ## Download for Android
 
-[Download browserOS 1.0.0-alpha.1](https://github.com/developerOSindia/browserOS/releases/download/v1.0.0-alpha.1-build.251da1d/browserOS-1.0.0-alpha.1.apk) · [SHA-256 checksum](https://github.com/developerOSindia/browserOS/releases/download/v1.0.0-alpha.1-build.251da1d/SHA256SUMS)
+[Download the browserOS alpha preview](https://github.com/developerOSindia/browserOS/releases/download/alpha-preview/browserOS-alpha-preview.apk) · [SHA-256 checksum](https://github.com/developerOSindia/browserOS/releases/download/alpha-preview/SHA256SUMS)
 
 This ARM64 APK requires Android 10 or later.
 

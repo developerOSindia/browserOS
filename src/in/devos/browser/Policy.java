@@ -21,6 +21,28 @@ final class Policy {
     };
 
     private static volatile java.util.Set<String> domains;
+    private static final java.util.Set<String> userBlocked = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+
+    public static void addUserBlockDomain(String domain) {
+        if (domain == null) return;
+        String clean = domain.trim().toLowerCase(Locale.ROOT).replaceFirst("\\.$", "");
+        if (clean.matches("^[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}$")) userBlocked.add(clean);
+    }
+
+    public static void removeUserBlockDomain(String domain) {
+        if (domain != null) userBlocked.remove(domain.trim().toLowerCase(Locale.ROOT).replaceFirst("\\.$", ""));
+    }
+
+    public static void clearUserBlockDomains() {
+        userBlocked.clear();
+    }
+
+    public static java.util.Set<String> userBlockDomains() {
+        synchronized (userBlocked) {
+            return new java.util.HashSet<>(userBlocked);
+        }
+    }
+
     static synchronized void load(java.io.InputStream stream) throws java.io.IOException {
         try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(stream))) {
             if (domains != null) return;
@@ -36,6 +58,17 @@ final class Policy {
         String h = host.toLowerCase(Locale.ROOT).replaceFirst("\\.$", "");
         for (String domain : BLOCKED)
             if (h.equals(domain) || h.endsWith("." + domain)) return true;
+        synchronized (userBlocked) {
+            if (!userBlocked.isEmpty()) {
+                String check = h;
+                while (true) {
+                    if (userBlocked.contains(check)) return true;
+                    int dot = check.indexOf('.');
+                    if (dot == -1) break;
+                    check = check.substring(dot + 1);
+                }
+            }
+        }
         if (domains != null) {
             while (true) {
                 if (domains.contains(h)) return true;

@@ -85,7 +85,7 @@ public final class DevToolsScreen {
         row2.addView(actionBtn(t("Copy", "कॉपी"), () -> {
             ClipboardManager cm = activity.getSystemService(ClipboardManager.class);
             if (cm != null) {
-                cm.setPrimaryClip(ClipData.newPlainText("DevOS", output.getText()));
+                cm.setPrimaryClip(ClipData.newPlainText("browserOS", output.getText()));
                 Toast.makeText(activity, t("Copied", "कॉपी हुआ"), Toast.LENGTH_SHORT).show();
             }
         }), new LinearLayout.LayoutParams(0, dp(42), 1));

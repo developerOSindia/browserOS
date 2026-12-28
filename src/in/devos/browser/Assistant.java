@@ -45,7 +45,7 @@ final class Assistant {
         prompt=new EditText(b);
         prompt.setMaxLines(4);
         prompt.setSaveEnabled(false);
-        prompt.setHint(t("Ask DevOS…","डेवओएस से पूछें…"));
+        prompt.setHint(t("Ask browserOS…","browserOS से पूछें…"));
         root.addView(prompt,-1,-2);
         send=b.button(t("Send ↑","भेजें ↑"),this::submit);
         send.setTextColor(Color.WHITE);
@@ -81,7 +81,7 @@ final class Assistant {
         scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));
     }
     void settings(){
-        new AlertDialog.Builder(b).setTitle(t("Choose assistant","सहायक चुनें")).setItems(names,(d,i)->{
+        new AlertDialog.Builder(b).setTitle(t("Choose AI","AI चुनें")).setItems(names,(d,i)->{
             if(i==0){b.provider=0;reset();return;}
             LinearLayout fields=new LinearLayout(b);
             fields.setOrientation(LinearLayout.VERTICAL);

@@ -66,6 +66,9 @@ public class Browser extends Activity {
     HashSet<WebView> desktopTabs = new HashSet<>();
     HashSet<WebView> pinnedTabs = new HashSet<>();
     java.util.concurrent.ConcurrentHashMap<WebView, String> tabHosts = new java.util.concurrent.ConcurrentHashMap<>();
+    String lastRedirectHost = "";
+    long lastRedirectTimeMs = 0L;
+    int redirectBurstCount = 0;
     ArrayDeque<String> recentlyClosed = new ArrayDeque<>();
     ValueCallback<Uri[]> fileUploadCallback;
     static final int REQ_FILE_UPLOAD = 4102;
@@ -454,6 +457,22 @@ public class Browser extends Activity {
                         popupsBlocked.incrementAndGet();
                         say(t("Blocked ad redirect: ","विज्ञापन रीडायरेक्ट रोका गया: ") + targetHost);
                         return true;
+                    }
+                    if (popupBlock && req.isForMainFrame() && targetHost != null && !targetHost.equalsIgnoreCase(pageHost)) {
+                        long now = System.currentTimeMillis();
+                        if (now - lastRedirectTimeMs < 1500L) {
+                            redirectBurstCount++;
+                            if (redirectBurstCount >= 3) {
+                                popupsBlocked.incrementAndGet();
+                                say(t("Blocked redirect loop","रीडायरेक्ट लूप रोका गया"));
+                                redirectBurstCount = 0;
+                                return true;
+                            }
+                        } else {
+                            redirectBurstCount = 0;
+                        }
+                        lastRedirectTimeMs = now;
+                        lastRedirectHost = targetHost;
                     }
                     String cleaned = cleanUrl(safe);
                     if (cleaned.equals(raw)) return false;
@@ -883,7 +902,7 @@ public class Browser extends Activity {
         if (current == null) return;
         android.print.PrintManager pm = getSystemService(android.print.PrintManager.class);
         if (pm == null) return;
-        String jobName = "DevOS-" + System.currentTimeMillis();
+        String jobName = "browserOS-" + System.currentTimeMillis();
         pm.print(jobName, current.createPrintDocumentAdapter(jobName), null);
     }
 
@@ -1135,6 +1154,48 @@ public class Browser extends Activity {
         panel.addView(row, lp);
     }
 
+    void runFeature(String id) {
+        switch (id) {
+            case "page_player": video(); break;
+            case "page_find": findInPage(); break;
+            case "page_desktop": toggleDesktopMode(); break;
+            case "page_clip": saveArticleOffline(); break;
+            case "page_pdf": printPdf(); break;
+            case "page_bookmark":
+                if (current != null && current.getUrl() != null) {
+                    String u = current.getUrl();
+                    Set<String> set = saved();
+                    if (!set.add(u)) set.remove(u);
+                    prefs.edit().putStringSet("saved", set).apply();
+                    say(set.contains(u) ? t("Bookmark saved","बुकमार्क सहेजा गया") : t("Bookmark removed","बुकमार्क हटाया गया"));
+                }
+                break;
+            case "page_reload": if (current != null) current.reload(); break;
+            case "page_close": closeTab(); break;
+            case "extensions": openExtensions(); break;
+            case "hub": openHub(); break;
+            case "local_models": openLocalModels(); break;
+            case "ai_hub": openAiHub(); break;
+            case "agent": openAgent(); break;
+            case "classic_ai": ask(); break;
+            case "mcp": new McpScreen(this, theme, hindi, guest).show(); break;
+            case "knowledge": openKnowledge(); break;
+            case "devtools": new DevToolsScreen(this, theme, hindi).show(); break;
+            case "search": openUnifiedSearch(); break;
+            case "spaces": pickSpace(); break;
+            case "history": openHistory(); break;
+            case "bookmarks": bookmarks(); break;
+            case "downloads": downloads(); break;
+            case "files": files(); break;
+            case "play_link": mediaLink(); break;
+            case "privacy": protections(); break;
+            case "private": privateMode(); break;
+            case "settings": openSettings(); break;
+            case "language": language(); break;
+            case "help": openHelp(); break;
+        }
+    }
+
     void menu() {
         Dialog sheet = new Dialog(this);
         sheet.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -1152,88 +1213,9 @@ public class Browser extends Activity {
         sheetTitle.setPadding(dp(8), dp(4), dp(8), dp(2));
         panel.addView(sheetTitle);
 
-        if (current != null) {
-            menuSection(panel, t("This Page", "यह पेज"));
-            menuRow(panel, sheet, "play", Theme.BRAND_ORANGE, t("Video Player","वीडियो प्लेयर"),
-                t("Open detected video with gestures & save","जेस्चर व डाउनलोड के साथ चलाएँ"), this::video);
-            menuRow(panel, sheet, "search", Theme.BRAND_CYAN, t("Find in Page","पेज पर खोजें"),
-                t("Search text inside current webpage","इस पेज में शब्द खोजें"), this::findInPage);
-            menuRow(panel, sheet, "globe", theme.text, desktopTabs.contains(current)?t("Mobile Site","मोबाइल साइट"):t("Desktop Site","डेस्कटॉप साइट"),
-                t("Switch user-agent for this tab","इस टैब का लेआउट बदलें"), this::toggleDesktopMode);
-            String url = current.getUrl();
-            if (!guest && url != null && Policy.secure(url) != null) {
-                menuRow(panel, sheet, "book", GREEN, t("Save Article Offline","लेख ऑफ़लाइन सहेजें"),
-                    t("Store text in Knowledge Library (FTS4)","नॉलेज लाइब्रेरी में सहेजें"), this::saveArticleOffline);
-                menuRow(panel, sheet, "download", theme.text, t("Print / Save PDF","प्रिंट / PDF सहेजें"),
-                    t("Export this webpage as PDF","PDF के रूप में सहेजें"), this::printPdf);
-                Set<String> set = saved();
-                menuRow(panel, sheet, "bookmark", Theme.BRAND_RED,
-                    set.contains(url)?t("Remove Bookmark","बुकमार्क हटाएँ"):t("Save Bookmark","बुकमार्क जोड़ें"),
-                    url, () -> {
-                        if (!set.add(url)) set.remove(url);
-                        prefs.edit().putStringSet("saved",set).apply();
-                    });
-            }
-            menuRow(panel, sheet, "reload", theme.text, t("Reload","फिर लोड करें"),
-                t("Refresh current tab","पेज रीफ़्रेश करें"), current::reload);
-            menuRow(panel, sheet, "close", Theme.BRAND_RED, t("Close Tab","टैब बंद करें"),
-                t("Moves URL to recently closed","हाल ही में बंद सूची में रखें"), this::closeTab);
-        }
-
-        menuSection(panel, t("Extensions & Hub", "एक्सटेंशन व हब"));
-        menuRow(panel, sheet, "plus", Theme.BRAND_RED, t("Extensions","एक्सटेंशन"),
-            t("Dark Mode, Reader, Web Clipper, ZIP import & API matrix","डार्क मोड, रीडर, क्लिपर और ZIP इंस्टॉल"), this::openExtensions);
-        menuRow(panel, sheet, "globe", Theme.BRAND_CYAN, t("browserOS Hub","browserOS हब"),
-            t("Browse extensions, models, skills, agents & themes","एक्सटेंशन, मॉडल, कौशल और थीम खोजें"), this::openHub);
-
-        menuSection(panel, t("AI & Local Models", "AI और लोकल मॉडल"));
-        menuRow(panel, sheet, "assistant", Theme.BRAND_RED, t("Run AI on Phone (Qwen / Llama)","फ़ोन पर AI चलाएँ (Qwen / Llama)"),
-            t("Download GGUF models & connect Termux llama-server","मॉडल डाउनलोड करें और चलाएँ"), this::openLocalModels);
-        menuRow(panel, sheet, "assistant", Theme.BRAND_ORANGE, t("browserOS AI Workspace","browserOS AI कार्यक्षेत्र"),
-            t("Pulse, Studio (8 agents), Skills (11), Dev Tools & Lab","पल्स, स्टूडियो, कौशल और लैब"), this::openAiHub);
-        menuRow(panel, sheet, "globe", Theme.BRAND_CYAN, t("browserOS Agent","browserOS एजेंट"),
-            t("Autonomous research with permission approvals","अनुमति-आधारित स्वायत्त शोध"), this::openAgent);
-        menuRow(panel, sheet, "assistant", GREEN, t("Ask browserOS","browserOS से पूछें"),
-            t("Quick offline page search or BYOK chat","त्वरित खोज या अपनी कुंजी से चैट"), this::ask);
-        menuRow(panel, sheet, "book", Theme.BRAND_CYAN, t("Knowledge Library","नॉलेज लाइब्रेरी"),
-            t("Search saved articles, notes & reports","सहेजे लेख, नोट्स और रिपोर्ट"), this::openKnowledge);
-        menuRow(panel, sheet, "plus", theme.text, t("Developer Tools","डेवलपर टूल्स"),
-            t("Offline JSON, SHA-256, Base64 & Regex","ऑफ़लाइन डेवलपर उपयोगिताएँ"),
-            () -> new DevToolsScreen(this, theme, hindi).show());
-
-        menuSection(panel, t("Browse & Files", "ब्राउज़ और फ़ाइलें"));
-        menuRow(panel, sheet, "search", Theme.BRAND_ORANGE, t("browserOS Search","browserOS खोज"),
-            t("Search tabs, history, notes & web together","टैब, इतिहास, नोट्स और वेब खोजें"), this::openUnifiedSearch);
-        menuRow(panel, sheet, "globe", Theme.BRAND_CYAN, t("browserOS Spaces","browserOS स्पेसेज़"),
-            t("Personal, Work, Study or Research context","लॉजिकल कार्यक्षेत्र चुनें"), this::pickSpace);
-        menuRow(panel, sheet, "reload", theme.text, t("History","इतिहास"),
-            t("Search or clear visited pages","देखे गए पेज देखें या साफ़ करें"), this::openHistory);
-        menuRow(panel, sheet, "bookmark", Theme.BRAND_RED, t("Bookmarks","बुकमार्क"),
-            t("Open saved HTTPS links","सहेजे गए लिंक खोलें"), this::bookmarks);
-        menuRow(panel, sheet, "download", Theme.BRAND_ORANGE, t("Downloads","डाउनलोड"),
-            t("Concurrent queue with pause/resume","सक्रिय और पूरे डाउनलोड"), this::downloads);
-        menuRow(panel, sheet, "book", GREEN, t("Offline Files","ऑफ़लाइन फ़ाइलें"),
-            t("Folders, rename, search & share videos","फ़ोल्डर, नाम बदलें व शेयर करें"), this::files);
-        menuRow(panel, sheet, "play", Theme.BRAND_CYAN, t("Play Video Link","वीडियो लिंक चलाएँ"),
-            t("Open public MP4 or HLS .m3u8 URL","सीधा वीडियो लिंक चलाएँ"), this::mediaLink);
-
-        menuSection(panel, t("Privacy & Settings", "गोपनीयता और सेटिंग्स"));
-        menuRow(panel, sheet, "shield", GREEN, t("Ad & Popup Blocker","विज्ञापन व पॉपअप ब्लॉकर"),
-            t("HaGeZi 100k+ rules, popunders, redirects & allowlist","पॉपअप, रीडायरेक्ट व साइट अनुमति"), this::protections);
-        menuRow(panel, sheet, "private_mode", Theme.BRAND_CYAN,
-            guest?t("End Private Session","निजी सत्र बंद करें"):t("Private Browsing","निजी ब्राउज़िंग"),
-            t("Isolated :private process & screenshot lock","अलग प्रक्रिया व स्क्रीनशॉट लॉक"), this::privateMode);
-        menuRow(panel, sheet, "menu", Theme.BRAND_ORANGE, t("Settings & Themes","सेटिंग्स और थीम"),
-            t("AMOLED/Dark/Light, search engine, AI keys","थीम, सर्च इंजन और API कुंजियाँ"), this::openSettings);
-        menuRow(panel, sheet, "globe", theme.text, t("Language (English / हिन्दी)","भाषा (English / हिन्दी)"),
-            t("Switch app language anytime","ऐप की भाषा बदलें"), this::language);
-        menuRow(panel, sheet, "book", Theme.BRAND_CYAN, t("Help & Getting Started","सहायता व गाइड"),
-            t("Plain-language guides & welcome tour","कैसे उपयोग करें — चरणबद्ध गाइड"), this::openHelp);
-
-        // Live searchable filter right at top of menu
         EditText menuSearch = new EditText(this);
         menuSearch.setSingleLine();
-        menuSearch.setHint(t("Search features (e.g. qwen, popup, pdf)…","सुविधा खोजें (जैसे qwen, popup, pdf)…"));
+        menuSearch.setHint(t("Search features (e.g. qwen, popup, pip, mcp)…","सुविधा खोजें (जैसे qwen, popup, pdf)…"));
         menuSearch.setTextColor(theme.text);
         menuSearch.setHintTextColor(theme.textMuted);
         menuSearch.setTextSize(13);
@@ -1241,24 +1223,35 @@ public class Browser extends Activity {
         menuSearch.setBackground(round(theme.surfaceAlt, 12));
         LinearLayout.LayoutParams mslp = new LinearLayout.LayoutParams(-1, dp(42));
         mslp.setMargins(0, dp(8), 0, dp(4));
-        panel.addView(menuSearch, 1, mslp);
+        panel.addView(menuSearch, mslp);
+
+        LinearLayout listHost = new LinearLayout(this);
+        listHost.setOrientation(LinearLayout.VERTICAL);
+        panel.addView(listHost);
+
+        Runnable render = () -> {
+            listHost.removeAllViews();
+            String q = menuSearch.getText().toString().trim();
+            String lastCat = "";
+            for (FeatureRegistry.Feature f : FeatureRegistry.FEATURES) {
+                if (f.requiresPage && current == null) continue;
+                if (f.regularOnly && guest) continue;
+                if (!f.matches(q)) continue;
+                String cat = f.category(hindi);
+                if (q.isEmpty() && !cat.equals(lastCat)) {
+                    menuSection(listHost, cat);
+                    lastCat = cat;
+                }
+                String title = f.name(hindi);
+                if (f.id.equals("private") && guest) title = t("End Private Session","निजी सत्र बंद करें");
+                int iconColor = f.color == 0xff708090 ? theme.text : f.color;
+                menuRow(listHost, sheet, f.icon, iconColor, title, f.desc(hindi), () -> runFeature(f.id));
+            }
+        };
+        render.run();
         menuSearch.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                String q = s.toString().trim().toLowerCase(Locale.ROOT);
-                for (int i = 2; i < panel.getChildCount(); i++) {
-                    View child = panel.getChildAt(i);
-                    if (child instanceof LinearLayout) {
-                        LinearLayout r = (LinearLayout) child;
-                        StringBuilder text = new StringBuilder();
-                        collectText(r, text);
-                        child.setVisibility(q.isEmpty() || text.toString().toLowerCase(Locale.ROOT).contains(q)
-                            ? View.VISIBLE : View.GONE);
-                    } else if (child instanceof TextView) {
-                        child.setVisibility(q.isEmpty() ? View.VISIBLE : View.GONE);
-                    }
-                }
-            }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { render.run(); }
             @Override public void afterTextChanged(android.text.Editable s) {}
         });
 
@@ -1267,16 +1260,8 @@ public class Browser extends Activity {
         Window window = sheet.getWindow();
         window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         window.setGravity(Gravity.BOTTOM);
-        window.setLayout(-1, Math.round(getResources().getDisplayMetrics().heightPixels * 0.85f));
+        window.setLayout(-1, Math.round(getResources().getDisplayMetrics().heightPixels * 0.86f));
         sheet.show();
-    }
-
-    void collectText(ViewGroup vg, StringBuilder out) {
-        for (int i = 0; i < vg.getChildCount(); i++) {
-            View c = vg.getChildAt(i);
-            if (c instanceof TextView) out.append(' ').append(((TextView) c).getText());
-            else if (c instanceof ViewGroup) collectText((ViewGroup) c, out);
-        }
     }
 
     @Override public void onBackPressed() {
@@ -1286,11 +1271,18 @@ public class Browser extends Activity {
         else if (current.canGoBack()) current.goBack();
         else home();
     }
+    @Override public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, android.content.res.Configuration newConfig) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
+        if (player != null) player.onPipChanged(isInPictureInPictureMode);
+    }
+
     @Override protected void onPause() {
         saveSession();
-        if(player!=null) player.pause();
-        root.removeCallbacks(detect);
-        if (current!=null) current.onPause();
+        if (!isInPictureInPictureMode()) {
+            if (player != null) player.pause();
+            root.removeCallbacks(detect);
+            if (current != null) current.onPause();
+        }
         super.onPause();
     }
     @Override protected void onResume() {

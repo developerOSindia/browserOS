@@ -1,0 +1,150 @@
+package in.devos.browser.ui;
+
+import java.util.*;
+
+/**
+ * Centralized Feature Registry driving menus and search discovery.
+ * Only lists actually implemented features (never exposes dead placeholders as working).
+ */
+public final class FeatureRegistry {
+    public static final class Feature {
+        public final String id;
+        public final String categoryEn, categoryHi;
+        public final String nameEn, nameHi;
+        public final String descEn, descHi;
+        public final String icon;
+        public final int color;
+        public final String keywords;
+        public final boolean requiresPage;
+        public final boolean regularOnly;
+
+        public Feature(String id, String catEn, String catHi, String nameEn, String nameHi,
+                       String descEn, String descHi, String icon, int color, String keywords,
+                       boolean requiresPage, boolean regularOnly) {
+            this.id = id;
+            this.categoryEn = catEn;
+            this.categoryHi = catHi;
+            this.nameEn = nameEn;
+            this.nameHi = nameHi;
+            this.descEn = descEn;
+            this.descHi = descHi;
+            this.icon = icon;
+            this.color = color;
+            this.keywords = keywords.toLowerCase(Locale.ROOT);
+            this.requiresPage = requiresPage;
+            this.regularOnly = regularOnly;
+        }
+
+        public String category(boolean hindi) { return hindi ? categoryHi : categoryEn; }
+        public String name(boolean hindi) { return hindi ? nameHi : nameEn; }
+        public String desc(boolean hindi) { return hindi ? descHi : descEn; }
+
+        public boolean matches(String query) {
+            if (query == null || query.trim().isEmpty()) return true;
+            String q = query.trim().toLowerCase(Locale.ROOT);
+            return nameEn.toLowerCase(Locale.ROOT).contains(q)
+                || nameHi.toLowerCase(Locale.ROOT).contains(q)
+                || descEn.toLowerCase(Locale.ROOT).contains(q)
+                || keywords.contains(q);
+        }
+    }
+
+    public static final List<Feature> FEATURES = Collections.unmodifiableList(Arrays.asList(
+        // This Page
+        new Feature("page_player", "This Page", "यह पेज", "Video Player", "वीडियो प्लेयर",
+            "Play detected video with gestures, speed, CC & save", "जेस्चर, गति व डाउनलोड के साथ चलाएँ",
+            "play", Theme.BRAND_ORANGE, "video watch stream hls mp4 pip captions", true, false),
+        new Feature("page_find", "This Page", "यह पेज", "Find in Page", "पेज पर खोजें",
+            "Highlight matching text on the current webpage", "वर्तमान पेज पर शब्द खोजें",
+            "search", Theme.BRAND_CYAN, "find search text Ctrl+F", true, false),
+        new Feature("page_desktop", "This Page", "यह पेज", "Desktop / Mobile Site", "डेस्कटॉप / मोबाइल साइट",
+            "Switch desktop user-agent layout for this tab", "इस टैब का लेआउट बदलें",
+            "globe", 0xff708090, "desktop mobile ua user agent", true, false),
+        new Feature("page_clip", "This Page", "यह पेज", "Save Article Offline", "लेख ऑफ़लाइन सहेजें",
+            "Save page text into your searchable Knowledge Library", "नॉलेज लाइब्रेरी में सहेजें",
+            "book", 0xff006b51, "offline save clip read article", true, true),
+        new Feature("page_pdf", "This Page", "यह पेज", "Print / Save PDF", "प्रिंट / PDF सहेजें",
+            "Export this webpage using Android Print to PDF", "PDF के रूप में सहेजें",
+            "download", 0xff708090, "print pdf export save", true, true),
+        new Feature("page_bookmark", "This Page", "यह पेज", "Save / Remove Bookmark", "बुकमार्क जोड़ें / हटाएँ",
+            "Bookmark or unbookmark the current HTTPS URL", "बुकमार्क सहेजें या हटाएँ",
+            "bookmark", Theme.BRAND_RED, "bookmark star favorite save url", true, true),
+        new Feature("page_reload", "This Page", "यह पेज", "Reload Page", "पेज फिर लोड करें",
+            "Refresh the active browser tab", "टैब रीफ़्रेश करें",
+            "reload", 0xff708090, "reload refresh", true, false),
+        new Feature("page_close", "This Page", "यह पेज", "Close Tab", "टैब बंद करें",
+            "Close tab and save URL to recently closed list", "टैब बंद करें",
+            "close", Theme.BRAND_RED, "close tab exit", true, false),
+
+        // Extensions & Hub
+        new Feature("extensions", "Extensions & Hub", "एक्सटेंशन व हब", "Extensions", "एक्सटेंशन",
+            "Dark Mode, Reader Focus, Web Clipper, ZIP import & API matrix", "डार्क मोड, रीडर, क्लिपर और ZIP इंस्टॉल",
+            "plus", Theme.BRAND_RED, "extension addon dark mode reader clipper zip crx plugin", false, false),
+        new Feature("hub", "Extensions & Hub", "एक्सटेंशन व हब", "browserOS Hub", "browserOS हब",
+            "Browse extensions, offline models, skills, agents & themes", "एक्सटेंशन, मॉडल, कौशल और थीम खोजें",
+            "globe", Theme.BRAND_CYAN, "hub marketplace catalog store discover", false, false),
+
+        // AI & Models
+        new Feature("local_models", "AI & Local Models", "AI और लोकल मॉडल", "Run AI on Phone (Qwen / Llama)", "फ़ोन पर AI चलाएँ",
+            "Download offline GGUF models & connect Termux llama-server", "ऑफ़लाइन मॉडल डाउनलोड और सेटअप करें",
+            "assistant", Theme.BRAND_RED, "qwen llama smollm gguf offline local model ai termux download", false, false),
+        new Feature("ai_hub", "AI & Local Models", "AI और लोकल मॉडल", "browserOS AI Workspace", "browserOS AI कार्यक्षेत्र",
+            "Pulse, Studio (8 agents), Skills (11), Dev Tools & Lab", "पल्स, स्टूडियो, कौशल और लैब",
+            "assistant", Theme.BRAND_ORANGE, "ai workspace pulse studio skills lab", false, false),
+        new Feature("agent", "AI & Local Models", "AI और लोकल मॉडल", "browserOS Agent", "browserOS एजेंट",
+            "AI that completes tasks with approval checks", "अनुमति-आधारित स्वायत्त शोध एजेंट",
+            "globe", Theme.BRAND_CYAN, "agent autonomous research task bot", false, false),
+        new Feature("classic_ai", "AI & Local Models", "AI और लोकल मॉडल", "Ask browserOS (Chat)", "browserOS से पूछें",
+            "Quick offline page search or connect your own AI key", "त्वरित खोज या अपनी कुंजी से चैट",
+            "assistant", 0xff006b51, "chat ask grok gemini openai claude byok api key", false, false),
+        new Feature("mcp", "AI & Local Models", "AI और लोकल मॉडल", "External Tools (MCP)", "बाहरी टूल्स (MCP)",
+            "Configure opt-in HTTPS MCP servers & inspect tools", "ऑप्ट-इन HTTPS MCP सर्वर जोड़ें",
+            "plus", Theme.BRAND_CYAN, "mcp model context protocol external tools server", false, true),
+        new Feature("knowledge", "AI & Local Models", "AI और लोकल मॉडल", "Knowledge Library", "नॉलेज लाइब्रेरी",
+            "Search your saved articles, notes & research reports", "सहेजे लेख, नोट्स और रिपोर्ट खोजें",
+            "book", Theme.BRAND_CYAN, "knowledge notes articles fts search rag", false, true),
+        new Feature("devtools", "AI & Local Models", "AI और लोकल मॉडल", "Developer Tools", "डेवलपर टूल्स",
+            "Offline JSON formatter, SHA-256, Base64 & Regex tester", "ऑफ़लाइन डेवलपर उपयोगिताएँ",
+            "plus", 0xff708090, "dev tools json base64 sha256 hash regex", false, false),
+
+        // Browse & Files
+        new Feature("search", "Browse & Files", "ब्राउज़ और फ़ाइलें", "browserOS Search", "browserOS खोज",
+            "Unified search across tabs, history, notes & web", "टैब, इतिहास, नोट्स और वेब खोजें",
+            "search", Theme.BRAND_ORANGE, "search unified tabs history notes", false, false),
+        new Feature("spaces", "Browse & Files", "ब्राउज़ और फ़ाइलें", "browserOS Spaces", "browserOS स्पेसेज़",
+            "Switch Personal, Work, Study, or Research context", "लॉजिकल कार्यक्षेत्र चुनें",
+            "globe", Theme.BRAND_CYAN, "spaces workspace personal work study research", false, false),
+        new Feature("history", "Browse & Files", "ब्राउज़ और फ़ाइलें", "History", "इतिहास",
+            "Search or clear previously visited HTTPS pages", "देखे गए पेज देखें या साफ़ करें",
+            "reload", 0xff708090, "history recent visited", false, true),
+        new Feature("bookmarks", "Browse & Files", "ब्राउज़ और फ़ाइलें", "Bookmarks", "बुकमार्क",
+            "Open saved HTTPS links", "सहेजे गए लिंक खोलें",
+            "bookmark", Theme.BRAND_RED, "bookmarks saved favorites", false, true),
+        new Feature("downloads", "Browse & Files", "ब्राउज़ और फ़ाइलें", "Downloads", "डाउनलोड",
+            "Concurrent queue with pause/resume & HLS checkpointing", "सक्रिय और पूरे डाउनलोड",
+            "download", Theme.BRAND_ORANGE, "downloads queue hls resume offline", false, true),
+        new Feature("files", "Browse & Files", "ब्राउज़ और फ़ाइलें", "My Files", "मेरी फ़ाइलें",
+            "Folders, rename, search & share saved offline videos", "फ़ोल्डर, नाम बदलें व शेयर करें",
+            "book", 0xff006b51, "files library folder rename share offline", false, true),
+        new Feature("play_link", "Browse & Files", "ब्राउज़ और फ़ाइलें", "Play Video Link", "वीडियो लिंक चलाएँ",
+            "Open a public MP4 or HLS .m3u8 URL directly", "सीधा वीडियो लिंक चलाएँ",
+            "play", Theme.BRAND_CYAN, "video link mp4 m3u8 hls stream", false, false),
+
+        // Privacy & Settings
+        new Feature("privacy", "Privacy & App", "गोपनीयता व सेटिंग्स", "Privacy Shield", "प्राइवेसी शील्ड",
+            "Ad, tracker, popup & redirect blocker dashboard", "विज्ञापन, ट्रैकर व पॉपअप ब्लॉकर",
+            "shield", 0xff006b51, "privacy ad blocker popup redirect filter hagezi shield", false, false),
+        new Feature("private", "Privacy & App", "गोपनीयता व सेटिंग्स", "Private Browsing", "निजी ब्राउज़िंग",
+            "Isolated :private process & screenshot lock", "अलग प्रक्रिया व स्क्रीनशॉट लॉक",
+            "private_mode", Theme.BRAND_CYAN, "private incognito secret anonymous", false, false),
+        new Feature("settings", "Privacy & App", "गोपनीयता व सेटिंग्स", "Settings & Themes", "सेटिंग्स और थीम",
+            "AMOLED / Dark / Light themes, search engine & AI keys", "थीम, सर्च इंजन और API कुंजियाँ",
+            "menu", Theme.BRAND_ORANGE, "settings theme amoled dark light accent search engine keys", false, false),
+        new Feature("language", "Privacy & App", "गोपनीयता व सेटिंग्स", "Language (English / हिन्दी)", "भाषा (English / हिन्दी)",
+            "Switch browserOS display language anytime", "ऐप की भाषा बदलें",
+            "globe", 0xff708090, "language hindi english locale translate", false, false),
+        new Feature("help", "Privacy & App", "गोपनीयता व सेटिंग्स", "Help & Getting Started", "सहायता व गाइड",
+            "Plain-language guides & replay welcome tour", "कैसे उपयोग करें — गाइड",
+            "book", Theme.BRAND_CYAN, "help guide tutorial onboarding docs faq", false, false)
+    ));
+}

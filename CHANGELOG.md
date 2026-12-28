@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0-alpha.1
+- Resolved version consistency (`versionCode 10`, `versionName '1.0.0-alpha.1'`, `CURRENT_BROWSER_VERSION = "1.0.0"`).
+- Added centralized `FeatureRegistry` driving the searchable Main Menu (only working features listed).
+- Added `McpScreen` (remote HTTPS MCP server manager with Keystore-encrypted tokens and live `tools/list` discovery).
+- Added Picture-in-Picture (PiP) mode to Media3 `Player` + `Browser.onPictureInPictureModeChanged` + `onPause` guard.
+- Added redirect-loop burst protection in `Browser.java` and custom user block rules (`addUserBlockDomain`/`removeUserBlockDomain`) in `Policy.java`.
+- Rebranded remaining user-facing `DevOS` strings (`Ask browserOS`, `browserOS Agent Studio`, `browserOS-` PDF export).
+- Added `THIRD_PARTY_LICENSES.md`, `TESTING.md`, and `ROADMAP.md`.
+
 ## 1.0.0-alpha (Extensions & browserOS Hub)
 - Added complete declarative v1 Extensions subsystem (`api`, `sandbox`, `permissions`, `compatibility`, `storage`, `installer`, `updater`, `registry`, `runtime`) with pure-Java `SimpleJson` parser and comprehensive JVM security tests (`tests/ExtensionTest.java`).
 - Added 6 working built-in extensions (`Dark Mode`, `Reader Focus`, `Privacy Shield`, `URL Cleaner`, `Web Clipper`, `Developer Tools`) plus manifest files under `extensions/built-in/`.

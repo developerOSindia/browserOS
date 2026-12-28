@@ -10,7 +10,7 @@ import java.util.*;
  */
 public final class ExtensionManifest {
     public static final int CURRENT_MANIFEST_VERSION = 1;
-    public static final String CURRENT_BROWSER_VERSION = "0.9.0";
+    public static final String CURRENT_BROWSER_VERSION = "1.0.0";
 
     public static final class ContentStyle {
         public final List<String> matches;

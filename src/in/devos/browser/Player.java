@@ -190,6 +190,9 @@ final class Player {
         tracksBtn.setVisibility(View.GONE);
         top.addView(tracksBtn, b.dp(44), b.dp(44));
 
+        Button pipBtn = iconButton("pip", b.t("Picture in picture", "पिक्चर-इन-पिक्चर"), this::enterPip);
+        top.addView(pipBtn, b.dp(42), b.dp(42));
+
         lockBtn = iconButton("lock", b.t("Lock controls", "नियंत्रण लॉक करें"), this::toggleLock);
         top.addView(lockBtn, b.dp(44), b.dp(44));
 
@@ -905,6 +908,31 @@ final class Player {
                 engine.setTrackSelectionParameters(params.build());
                 controls(true);
             }).setNegativeButton(b.t("Cancel", "रद्द करें"), null).show();
+    }
+
+    void enterPip() {
+        try {
+            Format vf = engine.getVideoFormat();
+            int w = vf != null && vf.width > 0 ? vf.width : 16;
+            int h = vf != null && vf.height > 0 ? vf.height : 9;
+            float ratio = Math.max(0.45f, Math.min(2.35f, w / (float) h));
+            android.util.Rational rational = new android.util.Rational(Math.round(ratio * 100), 100);
+            controls(false);
+            b.enterPictureInPictureMode(new android.app.PictureInPictureParams.Builder()
+                .setAspectRatio(rational).build());
+        } catch (Exception e) {
+            b.say(b.t("Picture-in-picture unavailable", "पिक्चर-इन-पिक्चर उपलब्ध नहीं"));
+        }
+    }
+
+    void onPipChanged(boolean inPip) {
+        if (inPip) {
+            top.setVisibility(View.GONE);
+            footer.setVisibility(View.GONE);
+            unlockBtn.setVisibility(View.GONE);
+        } else {
+            controls(true);
+        }
     }
 
     void pause() {

@@ -57,18 +57,18 @@ public final class LocalModelsScreen {
         root.setBackground(SpatialEffects.ambientBackdrop(theme.bg, theme.isDark(), false));
         root.setPadding(dp(14), dp(8), dp(14), dp(10));
 
-        // Clean header with back, title/subtitle, and one-tap Download All button
+        // Compact honest header
         LinearLayout top = new LinearLayout(activity);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.addView(iconBtn("‹", dialog::dismiss), dp(44), dp(44));
         LinearLayout titleWrap = new LinearLayout(activity);
         titleWrap.setOrientation(LinearLayout.VERTICAL);
         titleWrap.addView(label(t("Local AI Models", "लोकल AI मॉडल"), 19, true, theme.text));
-        TextView sub = label(t("Offline · Background · 1-tap use", "ऑफ़लाइन · बैकग्राउंड · 1-टैप"), 11, false, Theme.BRAND_CYAN);
+        TextView sub = label(t("Offline on-device · Background downloads", "ऑफ़लाइन · बैकग्राउंड डाउनलोड"), 11, false, theme.textMuted);
         sub.setSingleLine();
         titleWrap.addView(sub);
         top.addView(titleWrap, new LinearLayout.LayoutParams(0, -2, 1));
-        downloadAllBtn = accentPill(t("Download All", "सभी डाउनलोड"), this::downloadAllMissing);
+        downloadAllBtn = ghostPill(t("Download All", "सभी डाउनलोड"), this::downloadAllMissing);
         top.addView(downloadAllBtn, new LinearLayout.LayoutParams(-2, dp(36)));
         root.addView(top, -1, dp(56));
 
@@ -236,15 +236,15 @@ public final class LocalModelsScreen {
 
     private void addModelCard(LocalModelManager.DownloadableModel m, boolean isActive) {
         boolean done = manager.isDownloaded(m);
-        boolean fits = device.safeModelRamBudgetMb >= m.minRamBudgetMb && manager.freeStorageMb() >= (m.sizeMb + 300);
+        boolean fits = device.availRamMb >= (m.sizeMb + 400L) && manager.freeStorageMb() >= (m.sizeMb + 250L);
         long partial = manager.partialBytes(m);
         ModelDownloadService.Status st = liveStates.get(m.id);
         boolean running = st != null && (st.state == ModelDownloadService.State.DOWNLOADING || st.state == ModelDownloadService.State.QUEUED);
 
-        int stroke = isActive ? 0xff10b981 : (running ? Theme.BRAND_ORANGE : theme.border);
-        LinearLayout c = card(theme.surface, stroke);
+        int stroke = isActive ? 0xaa10b981 : (running ? 0xaaFF914D : (theme.isDark() ? 0x1affffff : 0x14000000));
+        LinearLayout c = card(theme.isDark() ? 0xff141822 : theme.surface, stroke);
 
-        // Top badge row
+        // Clean single-line badge row (Obsidian Calm 80/15/5)
         LinearLayout badgeRow = new LinearLayout(activity);
         badgeRow.setGravity(Gravity.CENTER_VERTICAL);
         String badgeText;
@@ -264,30 +264,34 @@ public final class LocalModelsScreen {
         } else if (partial > 0) {
             badgeText = t("PAUSED", "रुका हुआ");
             badgeColor = Theme.BRAND_ORANGE;
-        } else if (fits) {
-            badgeText = t("RECOMMENDED", "सुझाया गया");
+        } else if (m.sizeMb <= 500) {
+            badgeText = t("LIGHT · FAST", "हल्का · तेज़");
+            badgeColor = 0xff10b981;
+        } else if (m.sizeMb <= 1200) {
+            badgeText = t("BALANCED", "संतुलित");
             badgeColor = Theme.BRAND_CYAN;
+        } else if (m.sizeMb <= 1800) {
+            badgeText = t("PRO", "प्रो");
+            badgeColor = Theme.BRAND_ORANGE;
         } else {
-            badgeText = t("HEAVY FOR RAM", "भारी मॉडल");
-            badgeColor = Theme.BRAND_RED;
+            badgeText = t("FLAGSHIP", "फ़्लैगशिप");
+            badgeColor = 0xffa78bfa;
         }
         badgeRow.addView(chipBadge(badgeText, badgeColor));
         View fill = new View(activity);
         badgeRow.addView(fill, new LinearLayout.LayoutParams(0, 1, 1));
-        badgeRow.addView(chipBadge(m.sizeMb + " MB", theme.isDark() ? 0xffcbd5e1 : 0xff334155));
-        badgeRow.addView(spacer(4));
-        badgeRow.addView(chipBadge(m.minRamBudgetMb + "M RAM", fits ? 0xff10b981 : Theme.BRAND_RED));
+        badgeRow.addView(label(m.sizeMb + " MB" + (fits ? "" : " · Low RAM"), 11, false, fits ? theme.textMuted : Theme.BRAND_ORANGE));
         c.addView(badgeRow);
 
-        TextView name = label(m.name, 16, true, theme.text);
+        TextView name = label(m.name, 15, true, theme.text);
         name.setPadding(0, dp(8), 0, 0);
         c.addView(name);
-        TextView meta = label(m.license + " · GGUF Q4_K_M · On-device ARM64", 11, false, Theme.BRAND_CYAN);
-        meta.setPadding(0, dp(1), 0, 0);
-        c.addView(meta);
         TextView desc = label(m.description(hindi), 12, false, theme.textMuted);
-        desc.setPadding(0, dp(4), 0, dp(10));
+        desc.setPadding(0, dp(3), 0, dp(4));
         c.addView(desc);
+        TextView meta = label(m.license + " · Needs ~" + m.minRamBudgetMb + " MB RAM", 11, false, theme.isDark() ? 0xff7c879e : 0xff64748b);
+        meta.setPadding(0, 0, 0, dp(10));
+        c.addView(meta);
 
         // Live horizontal progress bar when downloading, queued, or partially downloaded
         if (!done && (running || partial > 0)) {
@@ -340,7 +344,11 @@ public final class LocalModelsScreen {
             actions.addView(spacer(8));
             actions.addView(clearBtn, new LinearLayout.LayoutParams(0, dp(42), 1f));
         } else {
-            Button dlBtn = accentPill(t("⬇ Download in Background (" + m.sizeMb + " MB)", "⬇ डाउनलोड (" + m.sizeMb + " MB)"), () -> startSingle(m));
+            Button dlBtn = pill(
+                t("⬇ Download (" + m.sizeMb + " MB)", "⬇ डाउनलोड (" + m.sizeMb + " MB)"),
+                theme.isDark() ? 0xff232836 : 0xffeef2f6,
+                theme.text,
+                () -> startSingle(m));
             actions.addView(dlBtn, -1, dp(42));
         }
         c.addView(actions, -1, -2);

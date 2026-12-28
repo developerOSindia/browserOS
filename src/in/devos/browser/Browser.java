@@ -172,7 +172,14 @@ public class Browser extends Activity {
         bottom = new LinearLayout(this);
         root.addView(bottom,-1,dp(60));
         bottom.setElevation(dp(12));
-        bottom.setBackground(SpatialEffects.glassCard(theme.surface, theme.border, 0, dp(1)));
+        android.graphics.drawable.GradientDrawable bottomBg = new android.graphics.drawable.GradientDrawable();
+        bottomBg.setColor(theme.isDark() ? 0xf20b0e15 : 0xf8ffffff);
+        android.graphics.drawable.GradientDrawable topLine = new android.graphics.drawable.GradientDrawable();
+        topLine.setColor(theme.isDark() ? 0x22ffffff : 0x16000000);
+        android.graphics.drawable.LayerDrawable bottomLayers = new android.graphics.drawable.LayerDrawable(
+            new android.graphics.drawable.Drawable[]{topLine, bottomBg});
+        bottomLayers.setLayerInset(1, 0, dp(1), 0, 0);
+        bottom.setBackground(bottomLayers);
         nav(action("back",theme.text,this::onBackPressed));
         nav(action("forward",theme.text,()->{if(current!=null && current.canGoForward()) current.goForward();}));
         nav(action("menu",theme.accent,this::menu));
@@ -358,6 +365,45 @@ public class Browser extends Activity {
         box.setMargins(0, dp(8), 0, dp(12));
         panel.addView(search, box);
 
+        // Active Local AI status pill (shown cleanly when an offline GGUF is ready)
+        in.devos.browser.ai.LocalModelManager.DownloadableModel activeModel =
+            new in.devos.browser.ai.LocalModelManager(this).getActiveModel();
+        if (activeModel != null) {
+            LinearLayout aiPill = new LinearLayout(this);
+            aiPill.setGravity(Gravity.CENTER_VERTICAL);
+            aiPill.setPadding(dp(12), dp(7), dp(12), dp(7));
+            aiPill.setBackground(DesignTokens.interactiveCard(
+                this,
+                theme.isDark() ? 0xdd0e241d : 0xffe8f8f2,
+                0x4410b981,
+                0x2810b981,
+                DesignTokens.RADIUS_PILL));
+            TextView dot = new TextView(this);
+            dot.setText("●  " + activeModel.name + t(" · Ready offline", " · ऑफ़लाइन तैयार"));
+            dot.setTextSize(11.5f);
+            dot.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            dot.setTextColor(theme.isDark() ? 0xff6ee7b7 : GREEN);
+            dot.setSingleLine();
+            dot.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            aiPill.addView(dot, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView chatGo = new TextView(this);
+            chatGo.setText(t("Chat →", "चैट →"));
+            chatGo.setTextSize(11.5f);
+            chatGo.setTypeface(Typeface.DEFAULT_BOLD);
+            chatGo.setTextColor(theme.isDark() ? Color.WHITE : GREEN);
+            aiPill.addView(chatGo);
+            aiPill.setOnClickListener(v -> {
+                if (in.devos.browser.ai.EmbeddedLlamaRuntime.get().isModelLoaded()) {
+                    new Assistant(this).show();
+                } else {
+                    openLocalModels();
+                }
+            });
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
+            alp.bottomMargin = dp(10);
+            panel.addView(aiPill, alp);
+        }
+
         // 3D-Tilt Glass Action Grid (4×2 Top Shortcuts)
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
@@ -465,6 +511,8 @@ public class Browser extends Activity {
             groups.get(cat).add(f);
         }
         for (java.util.Map.Entry<String, java.util.List<FeatureRegistry.Feature>> entry : groups.entrySet()) {
+            java.util.List<FeatureRegistry.Feature> list = entry.getValue();
+            if (list == null || list.isEmpty()) continue;
             TextView sec = new TextView(this);
             sec.setText(entry.getKey());
             sec.setTextColor(theme.textMuted);
@@ -475,10 +523,10 @@ public class Browser extends Activity {
             sec.setPadding(dp(4), dp(18), dp(4), dp(8));
             panel.addView(sec);
 
-            java.util.List<FeatureRegistry.Feature> list = entry.getValue();
             for (int i = 0; i < list.size(); i += 2) {
                 LinearLayout pair = new LinearLayout(this);
                 pair.setOrientation(LinearLayout.HORIZONTAL);
+                pair.setBaselineAligned(false);
                 addHomeFeatureCard(pair, list.get(i));
                 View mid = new View(this);
                 pair.addView(mid, new LinearLayout.LayoutParams(dp(8), 1));
@@ -541,7 +589,7 @@ public class Browser extends Activity {
             this, theme.surface, theme.border,
             theme.isDark() ? 0x26ffffff : 0x14000000,
             DesignTokens.RADIUS_LG));
-        card.setMinimumHeight(dp(92));
+        card.setMinimumHeight(dp(110));
 
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
@@ -564,7 +612,8 @@ public class Browser extends Activity {
         title.setTextColor(theme.text);
         title.setTextSize(12.5f);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        title.setMaxLines(2);
+        title.setMaxLines(1);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setPadding(0, dp(8), 0, dp(2));
         card.addView(title);
 
@@ -579,7 +628,7 @@ public class Browser extends Activity {
         card.setContentDescription(f.name(hindi) + ". " + f.desc(hindi));
         SpatialEffects.attach3DTilt(card, 3.0f);
         card.setOnClickListener(v -> runFeature(f.id));
-        row.addView(card, new LinearLayout.LayoutParams(0, -1, 1));
+        row.addView(card, new LinearLayout.LayoutParams(0, dp(118), 1));
     }
 
     android.graphics.drawable.GradientDrawable round(int color,int radius) {

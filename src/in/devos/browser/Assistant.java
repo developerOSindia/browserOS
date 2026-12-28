@@ -29,44 +29,89 @@ final class Assistant {
             : android.R.style.Theme_Material_Light_NoActionBar);
         LinearLayout root=new LinearLayout(b);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(b.dp(16),b.dp(8),b.dp(16),b.dp(12));
+        root.setPadding(b.dp(14),b.dp(8),b.dp(14),b.dp(10));
         root.setBackground(in.devos.browser.ui.SpatialEffects.ambientBackdrop(b.theme.bg, b.theme.isDark(), b.guest));
+
+        // Sleek compact header with model selector pill
         LinearLayout top=new LinearLayout(b);
+        top.setGravity(Gravity.CENTER_VERTICAL);
         Button back=b.button("‹",dialog::dismiss);
+        back.setTextSize(26);
         back.setTextColor(b.theme.text);
         back.setBackgroundColor(Color.TRANSPARENT);
-        top.addView(back,b.dp(48),-1);
+        top.addView(back,b.dp(44),b.dp(44));
         mode=b.button("",this::settings);
+        mode.setTextSize(13);
+        mode.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD));
         mode.setTextColor(b.theme.text);
-        mode.setBackgroundColor(Color.TRANSPARENT);
-        top.addView(mode,new LinearLayout.LayoutParams(0,-1,1));
-        root.addView(top,-1,b.dp(54));
+        mode.setPadding(b.dp(14),0,b.dp(14),0);
+        mode.setBackground(in.devos.browser.ui.SpatialEffects.glassCard(
+            b.theme.surface, b.theme.border, b.dp(999), b.dp(1)));
+        LinearLayout.LayoutParams mp=new LinearLayout.LayoutParams(0,b.dp(38),1);
+        mp.setMargins(b.dp(6),0,b.dp(6),0);
+        top.addView(mode,mp);
+        View topSpacer=new View(b);
+        top.addView(topSpacer,b.dp(44),b.dp(1));
+        root.addView(top,-1,b.dp(52));
+
+        // Non-overlapping scrollable message list (strict weight=1)
         scroll=new ScrollView(b);
+        scroll.setClipToPadding(false);
+        scroll.setClipChildren(true);
+        scroll.setVerticalScrollBarEnabled(false);
         body=new LinearLayout(b);
         body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(0,b.dp(8),0,b.dp(14));
         scroll.addView(body);
-        root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout.LayoutParams slp=new LinearLayout.LayoutParams(-1,0,1);
+        slp.bottomMargin=b.dp(8);
+        root.addView(scroll,slp);
+
+        // Optional compact context checkbox
         include=new CheckBox(b);
+        include.setTextSize(12);
         include.setTextColor(b.theme.textMuted);
-        include.setText(t("Include page text with this message","इस संदेश में पेज का पाठ जोड़ें"));
-        root.addView(include);
+        include.setText(t("Include current page text","वर्तमान पेज का पाठ जोड़ें"));
+        LinearLayout.LayoutParams iclp=new LinearLayout.LayoutParams(-1,-2);
+        iclp.bottomMargin=b.dp(4);
+        root.addView(include,iclp);
+
+        // Single-row pill composer dock: [ Ask browserOS… | ↑ ]
+        LinearLayout composer=new LinearLayout(b);
+        composer.setGravity(Gravity.CENTER_VERTICAL);
+        composer.setPadding(b.dp(14),b.dp(5),b.dp(6),b.dp(5));
+        composer.setBackground(in.devos.browser.ui.SpatialEffects.glassCard(
+            b.theme.isDark() ? 0xff161a24 : 0xffffffff,
+            b.theme.isDark() ? 0x26ffffff : 0x22000000,
+            b.dp(26), b.dp(1)));
         prompt=new EditText(b);
         prompt.setMaxLines(4);
+        prompt.setTextSize(15);
         prompt.setSaveEnabled(false);
         prompt.setTextColor(b.theme.text);
         prompt.setHintTextColor(b.theme.textMuted);
-        prompt.setBackground(b.round(b.theme.surface,14));
-        prompt.setPadding(b.dp(14),b.dp(10),b.dp(14),b.dp(10));
+        prompt.setBackgroundColor(Color.TRANSPARENT);
+        prompt.setPadding(b.dp(2),b.dp(8),b.dp(8),b.dp(8));
         prompt.setHint(t("Ask browserOS…","browserOS से पूछें…"));
-        LinearLayout.LayoutParams plp=new LinearLayout.LayoutParams(-1,-2);
-        plp.bottomMargin=b.dp(8);
-        root.addView(prompt,plp);
-        send=b.button(t("Send ↑","भेजें ↑"),this::submit);
+        composer.addView(prompt,new LinearLayout.LayoutParams(0,-2,1));
+
+        send=b.button("↑",this::submit);
+        send.setTextSize(18);
+        send.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         send.setTextColor(Color.WHITE);
-        send.setBackground(b.theme.brandGradient(b.dp(14)));
-        root.addView(send,-1,b.dp(48));
+        send.setPadding(0,0,0,0);
+        send.setMinWidth(0);
+        send.setMinimumWidth(0);
+        send.setMinHeight(0);
+        send.setMinimumHeight(0);
+        send.setBackground(b.theme.brandGradient(b.dp(20)));
+        composer.addView(send,new LinearLayout.LayoutParams(b.dp(40),b.dp(40)));
+        root.addView(composer,new LinearLayout.LayoutParams(-1,-2));
+
         dialog.setContentView(root);
-        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
         dialog.setOnDismissListener(d->{
             HttpURLConnection c=active;
             if(c!=null)new Thread(c::disconnect).start();
@@ -92,7 +137,7 @@ final class Assistant {
         if (initialQuestion == null || initialQuestion.trim().isEmpty()) return;
         prompt.setText("");
         send.setEnabled(false);
-        send.setText(t("Working…","कृपया रुकें…"));
+        send.setText("…");
         mode.setEnabled(false);
         bubble(initialQuestion, true);
         run(initialQuestion, contextText == null ? "" : contextText);
@@ -101,28 +146,79 @@ final class Assistant {
         history=new JSONArray();
         body.removeAllViews();
         boolean embeddedReady = b.provider == 1 && in.devos.browser.ai.EmbeddedLlamaRuntime.get().isModelLoaded();
-        mode.setText((embeddedReady ? "● On-Device · " : "") + names[b.provider] + " ▾");
+        String shortModel = b.provider == 1 ? cleanModelName(b.models[1]) : names[b.provider];
+        mode.setText((embeddedReady ? "● " : "") + shortModel + " ▾");
         include.setChecked(false);
         include.setVisibility(b.provider>0 && b.current!=null?View.VISIBLE:View.GONE);
-        bubble(b.provider==0?t("Find passages on the open page, or type “summary”. For plug-and-play AI chat, tap Local AI on Home.",
-            "खुले पेज पर शब्द खोजें या ‘सारांश’ लिखें। लोकल AI के लिए होम पर 'लोकल AI' चुनें।"):
-            (embeddedReady ? t("● Running offline on-device via embedded llama.cpp (no server, no internet needed)\n",
-                "● सीधे फ़ोन पर ऑफ़लाइन चल रहा है (बिना सर्वर या इंटरनेट के)\n") : "") +
-            t("Chat with ","चैट करें • ")+names[b.provider]+"\n"+b.models[b.provider]+
-            t("\nRecent messages are included in follow-ups. Close to clear.","\nपिछले संदेश भी भेजे जाएँगे। चैट बंद करने पर मिट जाएगी।"),false);
+
+        // Minimalist Obsidian Calm welcome card + 3 tappable starter chips
+        LinearLayout welcome = in.devos.browser.ui.DesignTokens.glassSection(
+            b, b.theme, in.devos.browser.ui.DesignTokens.RADIUS_LG);
+        TextView wBadge = in.devos.browser.ui.DesignTokens.pillBadge(
+            b,
+            embeddedReady ? t("OFFLINE · ON-DEVICE", "ऑफ़लाइन · ऑन-डिवाइस") : names[b.provider],
+            embeddedReady ? 0x2410b981 : 0x2400cbe5,
+            embeddedReady ? 0xff10b981 : in.devos.browser.ui.Theme.BRAND_CYAN);
+        welcome.addView(wBadge, new LinearLayout.LayoutParams(-2, -2));
+
+        TextView wTitle = new TextView(b);
+        wTitle.setText(t("How can I help?", "मैं कैसे मदद करूँ?"));
+        wTitle.setTextColor(b.theme.text);
+        wTitle.setTextSize(20);
+        wTitle.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD));
+        wTitle.setPadding(0, b.dp(10), 0, b.dp(4));
+        welcome.addView(wTitle);
+
+        TextView wSub = new TextView(b);
+        wSub.setText(b.provider == 0
+            ? t("Searching the open page offline. Tap Home → Local AI to chat with an on-device model.",
+                "खुले पेज पर ऑफ़लाइन खोज। AI चैट के लिए होम → लोकल AI चुनें।")
+            : (embeddedReady
+                ? t("Running privately on your phone with zero internet or servers. Messages clear when closed.",
+                    "बिना इंटरनेट के सीधे आपके फ़ोन पर निजी रूप से चल रहा है।")
+                : t("Connected to " + shortModel + ". Follow-ups keep context until you close chat.",
+                    shortModel + " से जुड़ा है।")));
+        wSub.setTextColor(b.theme.textMuted);
+        wSub.setTextSize(13);
+        wSub.setLineSpacing(b.dp(2), 1.3f);
+        welcome.addView(wSub);
+
+        LinearLayout chips = new LinearLayout(b);
+        chips.setOrientation(LinearLayout.HORIZONTAL);
+        chips.setPadding(0, b.dp(12), 0, 0);
+        String[] starters = {
+            t("Say hello", "नमस्ते कहें"),
+            t("Explain AI simply", "AI समझाएँ"),
+            t("Write short email", "ईमेल लिखें")
+        };
+        for (int i = 0; i < starters.length; i++) {
+            final String s = starters[i];
+            TextView ch = new TextView(b);
+            ch.setText(s);
+            ch.setTextSize(11.0f);
+            ch.setTextColor(b.theme.text);
+            ch.setGravity(Gravity.CENTER);
+            ch.setSingleLine(true);
+            ch.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            ch.setPadding(b.dp(8), 0, b.dp(8), 0);
+            ch.setBackground(in.devos.browser.ui.SpatialEffects.glassCard(
+                b.theme.surfaceAlt, b.theme.border, b.dp(999), b.dp(1)));
+            ch.setOnClickListener(v -> { prompt.setText(s); submit(); });
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, b.dp(36), 1);
+            if (i < starters.length - 1) clp.rightMargin = b.dp(6);
+            chips.addView(ch, clp);
+        }
+        welcome.addView(chips);
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(-1, -2);
+        wlp.setMargins(0, b.dp(4), 0, b.dp(12));
+        body.addView(welcome, wlp);
+    }
+    String cleanModelName(String raw) {
+        if (raw == null || raw.isEmpty()) return "Local AI";
+        return raw.replace(".gguf", "").replace("-instruct-q4_k_m", "").replace("-Q4_K_M", "").replace("-", " ");
     }
     void bubble(String text,boolean user){
-        TextView view=new TextView(b);
-        view.setText(text);
-        view.setTextIsSelectable(true);
-        view.setTextSize(16);
-        view.setTextColor(user ? Color.WHITE : b.theme.text);
-        view.setPadding(28,22,28,22);
-        view.setBackground(user ? b.theme.brandGradient(b.dp(14)) : b.round(b.theme.surface,15));
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);
-        p.setMargins(user?b.dp(34):0,b.dp(12),user?0:b.dp(24),0);
-        body.addView(view,p);
-        scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));
+        createBubble(text, user);
     }
     void settings(){
         new AlertDialog.Builder(b).setTitle(t("Choose AI","AI चुनें")).setItems(names,(d,i)->{
@@ -169,7 +265,7 @@ final class Assistant {
         if(b.provider==0&&b.current==null){bubble(t("Open a page first or choose a model above.","पहले पेज खोलें या ऊपर मॉडल चुनें।"),false);return;}
         prompt.setText("");
         send.setEnabled(false);
-        send.setText(t("Working…","कृपया रुकें…"));
+        send.setText("…");
         mode.setEnabled(false);
         bubble(q,true);
         if(b.provider==0||include.isChecked()){
@@ -188,7 +284,8 @@ final class Assistant {
             final TextView live = createBubble(t("Thinking…", "सोच रहे हैं…"), false);
             final StringBuilder acc = new StringBuilder();
             send.setEnabled(true);
-            send.setText(t("■ Stop", "■ रोकें"));
+            send.setText("■");
+            send.setBackground(in.devos.browser.ui.SpatialEffects.glassCard(0xff2a1616, 0x99ff3030, b.dp(20), b.dp(1)));
             send.setOnClickListener(v -> in.devos.browser.ai.EmbeddedLlamaRuntime.get().cancel());
             new Thread(() -> {
                 List<Map<String, Object>> msgs = new ArrayList<>();
@@ -259,12 +356,17 @@ final class Assistant {
         view.setText(text);
         view.setTextIsSelectable(true);
         view.setTextSize(15);
+        view.setLineSpacing(b.dp(2), 1.38f);
         view.setTextColor(user ? Color.WHITE : b.theme.text);
         view.setPadding(b.dp(14), b.dp(11), b.dp(14), b.dp(11));
-        view.setBackground(user ? b.theme.brandGradient(b.dp(14))
-                : in.devos.browser.ui.SpatialEffects.glassCard(b.theme.surface, b.theme.border, b.dp(15), b.dp(1)));
+        view.setBackground(user
+                ? b.theme.brandGradient(b.dp(18))
+                : in.devos.browser.ui.SpatialEffects.glassCard(
+                    b.theme.isDark() ? 0xff161a24 : 0xffffffff,
+                    b.theme.isDark() ? 0x1cffffff : 0x18000000,
+                    b.dp(18), b.dp(1)));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-        p.setMargins(user ? b.dp(34) : 0, b.dp(10), user ? 0 : b.dp(24), 0);
+        p.setMargins(user ? b.dp(42) : 0, b.dp(8), user ? 0 : b.dp(28), 0);
         body.addView(view, p);
         scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
         return view;
@@ -272,13 +374,14 @@ final class Assistant {
     void restoreSendButton() {
         mode.setEnabled(true);
         send.setEnabled(true);
-        send.setText(t("Send ↑","भेजें ↑"));
+        send.setText("↑");
+        send.setBackground(b.theme.brandGradient(b.dp(20)));
         send.setOnClickListener(v -> submit());
     }
     void finish(String answer){
         if(!dialog.isShowing())return;
         bubble(answer,false);
-        mode.setEnabled(true);send.setEnabled(true);send.setText(t("Send ↑","भेजें ↑"));
+        restoreSendButton();
     }
     JSONObject message(String role,String text)throws JSONException{
         return new JSONObject().put("role",role).put("content",text);

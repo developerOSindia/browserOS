@@ -358,7 +358,7 @@ public class Browser extends Activity {
         box.setMargins(0, dp(8), 0, dp(12));
         panel.addView(search, box);
 
-        // 3D-Tilt Glass Action Grid (4×2)
+        // 3D-Tilt Glass Action Grid (4×2 Top Shortcuts)
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
         grid.setBackground(SpatialEffects.glassCard(theme.surface, theme.border, dp(22), dp(1)));
@@ -403,51 +403,183 @@ public class Browser extends Activity {
         strip.topMargin = dp(12);
         panel.addView(shieldBar, strip);
 
-        // Quick Action Glass Card: 1-tap Plug & Play Local AI + All Features (with BETA note)
+        // Quick 1-Tap Toggles Strip (no extra clicks required)
+        android.widget.HorizontalScrollView toggleScroll = new android.widget.HorizontalScrollView(this);
+        toggleScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout toggleRow = new LinearLayout(this);
+        toggleRow.setGravity(Gravity.CENTER_VERTICAL);
+        addHomeChip(toggleRow, t("AI Chat", "AI चैट"), Theme.BRAND_CYAN, this::ask);
+        addHomeChip(toggleRow, t("Dark Web", "डार्क वेब"), Theme.BRAND_ORANGE, this::toggleDarkWeb);
+        addHomeChip(toggleRow, t("Extensions", "एक्सटेंशन"), Theme.BRAND_RED, this::openExtensions);
+        addHomeChip(toggleRow, t("Bookmarks", "बुकमार्क"), 0xff10b981, this::bookmarks);
+        addHomeChip(toggleRow, t("History", "इतिहास"), Theme.BRAND_CYAN, this::openHistory);
+        addHomeChip(toggleRow, t("Spaces", "स्पेसेज़"), Theme.BRAND_ORANGE, this::pickSpace);
+        addHomeChip(toggleRow, hindi ? "English" : "हिन्दी", 0xff10b981, this::language);
+        toggleScroll.addView(toggleRow);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
+        tlp.topMargin = dp(10);
+        panel.addView(toggleScroll, tlp);
+
+        // Compact Plug & Play Local AI Hero Card
         LinearLayout guide = new LinearLayout(this);
         guide.setOrientation(LinearLayout.VERTICAL);
         guide.setBackground(SpatialEffects.glassCard(theme.surface, theme.border, dp(18), dp(1)));
         guide.setPadding(dp(14), dp(12), dp(14), dp(12));
         guide.setElevation(dp(4));
-        SpatialEffects.attach3DTilt(guide, 2.5f);
+        SpatialEffects.attach3DTilt(guide, 2.0f);
         TextView gHdr = new TextView(this);
-        gHdr.setText(t("Plug & Play AI · No Setup Commands","प्लग एंड प्ले AI · बिना सेटअप कमांड"));
+        gHdr.setText(t("Plug & Play AI · Runs Offline On Phone","प्लग एंड प्ले AI · फ़ोन पर ऑफ़लाइन"));
         gHdr.setTextColor(theme.text);
-        gHdr.setTextSize(13);
+        gHdr.setTextSize(13.5f);
         gHdr.setTypeface(Typeface.DEFAULT_BOLD);
         guide.addView(gHdr);
         TextView gTxt = new TextView(this);
         gTxt.setText(t(
-            "Download Qwen2.5 0.5B or SmolLM2 in background, then tap '▶ Use Model' to chat offline right inside browserOS. Experimental tools are labeled BETA / ALPHA.",
-            "बैकग्राउंड में Qwen2.5 0.5B डाउनलोड करें और '▶ मॉडल उपयोग करें' से सीधे ऑफ़लाइन चैट करें। प्रयोगात्मक सुविधाएँ BETA / ALPHA से चिह्नित हैं।"));
+            "Download Qwen2.5 0.5B in background, then tap '▶ Use Model'. Every tool below opens directly in one tap.",
+            "Qwen2.5 0.5B डाउनलोड करें और '▶ मॉडल उपयोग करें' दबाएँ। नीचे हर टूल एक टैप में खुलता है।"));
         gTxt.setTextColor(theme.textMuted);
-        gTxt.setTextSize(11);
-        gTxt.setPadding(0, dp(4), 0, dp(9));
+        gTxt.setTextSize(11.5f);
+        gTxt.setPadding(0, dp(3), 0, dp(10));
         guide.addView(gTxt);
         LinearLayout ctaRow = new LinearLayout(this);
-        Button openAi = button(t("Local AI  [BETA]","लोकल AI"), this::openLocalModels);
-        openAi.setTextColor(Color.WHITE);
-        openAi.setTextSize(12);
-        openAi.setTypeface(Typeface.DEFAULT_BOLD);
-        openAi.setBackground(SpatialEffects.glassCard(0xff1e293b, 0x5500cbe5, dp(12), dp(1)));
-        ctaRow.addView(openAi, new LinearLayout.LayoutParams(0, dp(40), 1));
+        TextView openAi = DesignTokens.primaryButton(this, theme, t("▶ Local AI Models", "▶ लोकल AI मॉडल"));
+        openAi.setOnClickListener(v -> openLocalModels());
+        ctaRow.addView(openAi, new LinearLayout.LayoutParams(0, dp(44), 1));
         View gap = new View(this);
         ctaRow.addView(gap, new LinearLayout.LayoutParams(dp(8), 1));
-        Button explore = button(t("All Features →","सभी सुविधाएँ →"), this::menu);
-        explore.setTextColor(Color.WHITE);
-        explore.setTextSize(12);
-        explore.setTypeface(Typeface.DEFAULT_BOLD);
-        explore.setBackground(theme.brandGradient(dp(12)));
-        ctaRow.addView(explore, new LinearLayout.LayoutParams(0, dp(40), 1));
+        TextView openShield = DesignTokens.secondaryButton(this, theme, t("Privacy Shield", "प्राइवेसी शील्ड"));
+        openShield.setOnClickListener(v -> protections());
+        ctaRow.addView(openShield, new LinearLayout.LayoutParams(0, dp(44), 1));
         guide.addView(ctaRow, -1, -2);
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1,-2);
-        glp.topMargin = dp(12);
+        glp.topMargin = dp(10);
         panel.addView(guide,glp);
+
+        // Full Categorized Feature Directory RIGHT ON THE MAIN SCREEN
+        java.util.LinkedHashMap<String, java.util.List<FeatureRegistry.Feature>> groups = new java.util.LinkedHashMap<>();
+        for (FeatureRegistry.Feature f : FeatureRegistry.FEATURES) {
+            if (f.requiresPage) continue;
+            if (guest && f.regularOnly) continue;
+            String cat = f.category(hindi);
+            if (!groups.containsKey(cat)) groups.put(cat, new java.util.ArrayList<>());
+            groups.get(cat).add(f);
+        }
+        for (java.util.Map.Entry<String, java.util.List<FeatureRegistry.Feature>> entry : groups.entrySet()) {
+            TextView sec = new TextView(this);
+            sec.setText(entry.getKey());
+            sec.setTextColor(theme.textMuted);
+            sec.setTextSize(11.5f);
+            sec.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            sec.setLetterSpacing(0.06f);
+            sec.setAllCaps(true);
+            sec.setPadding(dp(4), dp(18), dp(4), dp(8));
+            panel.addView(sec);
+
+            java.util.List<FeatureRegistry.Feature> list = entry.getValue();
+            for (int i = 0; i < list.size(); i += 2) {
+                LinearLayout pair = new LinearLayout(this);
+                pair.setOrientation(LinearLayout.HORIZONTAL);
+                addHomeFeatureCard(pair, list.get(i));
+                View mid = new View(this);
+                pair.addView(mid, new LinearLayout.LayoutParams(dp(8), 1));
+                if (i + 1 < list.size()) {
+                    addHomeFeatureCard(pair, list.get(i + 1));
+                } else {
+                    View spacer = new View(this);
+                    pair.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1));
+                }
+                LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, -2);
+                plp.bottomMargin = dp(8);
+                panel.addView(pair, plp);
+            }
+        }
+
+        // Subtle footer hint for page-specific tools
+        TextView foot = new TextView(this);
+        foot.setText(t(
+            "Page tools (Summarize, Find in Page, Desktop Mode, Save PDF, Zoom, Share Clean Link) appear automatically when browsing a webpage.",
+            "पेज टूल्स (सारांश, पेज पर खोजें, डेस्कटॉप मोड, PDF, ज़ूम, साफ़ लिंक) वेबसाइट खोलने पर मेन्यू में उपलब्ध होते हैं।"));
+        foot.setTextColor(theme.textMuted);
+        foot.setTextSize(11);
+        foot.setGravity(Gravity.CENTER);
+        foot.setPadding(dp(12), dp(12), dp(12), dp(24));
+        panel.addView(foot);
+
         bar.setVisibility(View.GONE);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.addView(panel);
         stage.addView(scroll);
+    }
+
+    void addHomeChip(LinearLayout parent, String label, int accentColor, Runnable action) {
+        TextView chip = new TextView(this);
+        chip.setText(label);
+        chip.setTextColor(theme.text);
+        chip.setTextSize(12);
+        chip.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        chip.setGravity(Gravity.CENTER);
+        chip.setPadding(dp(14), dp(8), dp(14), dp(8));
+        chip.setBackground(DesignTokens.interactiveCard(
+            this,
+            theme.surface,
+            (accentColor & 0x00ffffff) | 0x55000000,
+            (accentColor & 0x00ffffff) | 0x33000000,
+            DesignTokens.RADIUS_PILL));
+        chip.setMinHeight(dp(36));
+        chip.setOnClickListener(v -> action.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.rightMargin = dp(8);
+        parent.addView(chip, lp);
+    }
+
+    void addHomeFeatureCard(LinearLayout row, FeatureRegistry.Feature f) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(11), dp(12), dp(11));
+        card.setBackground(DesignTokens.interactiveCard(
+            this, theme.surface, theme.border,
+            theme.isDark() ? 0x26ffffff : 0x14000000,
+            DesignTokens.RADIUS_LG));
+        card.setMinimumHeight(dp(92));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView ic = new ImageView(this);
+        ic.setImageDrawable(icon(f.icon, f.color));
+        ic.setScaleType(ImageView.ScaleType.CENTER);
+        ic.setBackground(round((f.color & 0x00ffffff) | 0x24000000, 10));
+        top.addView(ic, dp(32), dp(32));
+        View flex = new View(this);
+        top.addView(flex, new LinearLayout.LayoutParams(0, 1, 1));
+        TextView badge = DesignTokens.pillBadge(
+            this, f.stage.label,
+            (f.stage.color & 0x00ffffff) | 0x26000000,
+            f.stage.color);
+        top.addView(badge);
+        card.addView(top, -1, -2);
+
+        TextView title = new TextView(this);
+        title.setText(f.name(hindi));
+        title.setTextColor(theme.text);
+        title.setTextSize(12.5f);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setMaxLines(2);
+        title.setPadding(0, dp(8), 0, dp(2));
+        card.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText(f.desc(hindi));
+        sub.setTextColor(theme.textMuted);
+        sub.setTextSize(10.5f);
+        sub.setMaxLines(2);
+        sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        card.addView(sub);
+
+        card.setContentDescription(f.name(hindi) + ". " + f.desc(hindi));
+        SpatialEffects.attach3DTilt(card, 3.0f);
+        card.setOnClickListener(v -> runFeature(f.id));
+        row.addView(card, new LinearLayout.LayoutParams(0, -1, 1));
     }
 
     android.graphics.drawable.GradientDrawable round(int color,int radius) {

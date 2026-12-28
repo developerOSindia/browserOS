@@ -31,6 +31,14 @@ public final class PrivateBrowser extends Browser {
     }
 
     @Override protected void onDestroy() {
+        try {
+            android.webkit.CookieManager.getInstance().removeAllCookies(null);
+            android.webkit.CookieManager.getInstance().flush();
+            android.webkit.WebStorage.getInstance().deleteAllData();
+        } catch (Throwable ignored) {}
+        if (profile != null && profile.exists()) {
+            erase(profile);
+        }
         super.onDestroy();
         if (isFinishing()) android.os.Process.killProcess(android.os.Process.myPid());
     }

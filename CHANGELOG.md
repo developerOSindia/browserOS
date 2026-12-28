@@ -1,6 +1,10 @@
 # Changelog
 
 ## 1.0.0-alpha.1
+- Added `McpClient` DNS-rebinding TOCTOU pinning (`PinnedHostSocketFactory`), `PrivateBrowser` cookie/storage/profile wipe + startup sweep, private-mode `IME_FLAG_NO_PERSONALIZED_LEARNING` & `DownloadManager` block, defensive `Policy.secure()` in `Browser.open()`, and substring secret filtering in `ExtensionMessageBus`.
+- Added persisted Custom Blocked Domains manager inside `PrivacyShieldScreen` (synced with `Policy`).
+- Wired `WorkflowStudioScreen` `Run Now` to post live traced results into `AgentInboxScreen`.
+- Tuned redirect-loop guard to exclude common auth/payment paths (`/oauth`, `/login`, `/signin`, `/sso`, `/auth`, `/checkout`, `/pay`).
 - Resolved version consistency (`versionCode 10`, `versionName '1.0.0-alpha.1'`, `CURRENT_BROWSER_VERSION = "1.0.0"`).
 - Added `.agents/` multi-agent orchestrator state (`MASTER_PLAN.md`, `TASK_BOARD.md`, `DEPENDENCY_GRAPH.md`, `DECISIONS.md`, `BLOCKERS.md`, `HANDOFFS.md`, `EXECUTION_STATE.json`) and `docs/audits/` (`FEATURE_MATRIX.md`, `DEPENDENCY_INVENTORY.md`).
 - Added v1.0–v2.0 pure-Java engines tested by `tests/PlatformSuiteTest.java`:

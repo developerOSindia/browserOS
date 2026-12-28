@@ -105,6 +105,18 @@ public class Browser extends Activity {
         guest = this instanceof PrivateBrowser;
         theme = Theme.load(this);
         new Thread(filters).start();
+        if (!guest) {
+            for (String dom : getSharedPreferences("devos_custom_blocklist", MODE_PRIVATE)
+                    .getStringSet("domains", Collections.emptySet())) {
+                Policy.addUserBlockDomain(dom);
+            }
+            new Thread(() -> {
+                java.io.File[] entries = getDataDir().listFiles();
+                if (entries != null) for (java.io.File f : entries) {
+                    if (f.getName().startsWith("app_webview_guest_")) deleteRecursive(f);
+                }
+            }).start();
+        }
         prefs = getPreferences(0);
         languageFile = new android.util.AtomicFile(new java.io.File(getFilesDir(),"language"));
         hindi = readHindi();
@@ -132,7 +144,8 @@ public class Browser extends Activity {
         address.setHintTextColor(theme.textMuted);
         address.setSelectAllOnFocus(true);
         address.setInputType(17);
-        address.setImeOptions(2);
+        address.setImeOptions(guest ? (2 | android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) : 2);
+        if (guest) address.setSaveEnabled(false);
         address.setBackground(round(theme.surfaceAlt,24));
         address.setPadding(dp(16),0,dp(12),0);
         address.setOnEditorActionListener(this::submit);
@@ -258,7 +271,8 @@ public class Browser extends Activity {
         search.setHint(address.getHint());
         search.setHintTextColor(theme.textMuted);
         search.setInputType(17);
-        search.setImeOptions(3);
+        search.setImeOptions(guest ? (3 | android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) : 3);
+        if (guest) search.setSaveEnabled(false);
         search.setOnEditorActionListener(this::submit);
         search.setCompoundDrawables(icon("search",Theme.BRAND_RED),null,null,null);
         search.setCompoundDrawablePadding(dp(12));
@@ -427,6 +441,12 @@ public class Browser extends Activity {
     }
 
     void open(String url) {
+        String checkedUrl = Policy.secure(url);
+        if (checkedUrl == null) {
+            say(t("Only HTTPS links are allowed","केवल HTTPS लिंक अनुमत हैं"));
+            return;
+        }
+        url = checkedUrl;
         if (current == null) {
             WebView w = new WebView(this);
             tabs.add(w);
@@ -459,20 +479,26 @@ public class Browser extends Activity {
                         return true;
                     }
                     if (popupBlock && req.isForMainFrame() && targetHost != null && !targetHost.equalsIgnoreCase(pageHost)) {
-                        long now = System.currentTimeMillis();
-                        if (now - lastRedirectTimeMs < 1500L) {
-                            redirectBurstCount++;
-                            if (redirectBurstCount >= 3) {
-                                popupsBlocked.incrementAndGet();
-                                say(t("Blocked redirect loop","रीडायरेक्ट लूप रोका गया"));
+                        String lowPath = req.getUrl().getPath() == null ? "" : req.getUrl().getPath().toLowerCase(Locale.ROOT);
+                        boolean likelyAuthOrPay = lowPath.contains("/oauth") || lowPath.contains("/login")
+                            || lowPath.contains("/signin") || lowPath.contains("/sso")
+                            || lowPath.contains("/auth") || lowPath.contains("/checkout") || lowPath.contains("/pay");
+                        if (!likelyAuthOrPay) {
+                            long now = System.currentTimeMillis();
+                            if (now - lastRedirectTimeMs < 1500L) {
+                                redirectBurstCount++;
+                                if (redirectBurstCount >= 4) {
+                                    popupsBlocked.incrementAndGet();
+                                    say(t("Blocked redirect loop","रीडायरेक्ट लूप रोका गया"));
+                                    redirectBurstCount = 0;
+                                    return true;
+                                }
+                            } else {
                                 redirectBurstCount = 0;
-                                return true;
                             }
-                        } else {
-                            redirectBurstCount = 0;
+                            lastRedirectTimeMs = now;
+                            lastRedirectHost = targetHost;
                         }
-                        lastRedirectTimeMs = now;
-                        lastRedirectHost = targetHost;
                     }
                     String cleaned = cleanUrl(safe);
                     if (cleaned.equals(raw)) return false;
@@ -703,8 +729,8 @@ public class Browser extends Activity {
 
     void confirm(String url,String mime){confirm(url,mime,null);}
     void confirm(String url,String mime,java.net.URI audio) {
-        if(guest && ("video/*".equals(mime) || (url!=null && stream(url)))){
-            say(t("Open the video in a regular tab to save it to the library","वीडियो सहेजने के लिए सामान्य टैब में खोलें"));
+        if (guest) {
+            say(t("Downloads are disabled in Private Mode to keep URLs isolated","गोपनीयता के लिए निजी मोड में डाउनलोड बंद हैं"));
             return;
         }
         if (url == null || !url.equals(Policy.secure(url))) {
@@ -1062,6 +1088,12 @@ public class Browser extends Activity {
         List<String> list = new ArrayList<>(saved());
         if (list.isEmpty()) say(t("No bookmarks yet","कोई बुकमार्क नहीं"));
         else choose(list,(d,i)->open(list.get(i)));
+    }
+
+    static void deleteRecursive(java.io.File f) {
+        java.io.File[] children = f.listFiles();
+        if (children != null) for (java.io.File c : children) deleteRecursive(c);
+        f.delete();
     }
 
     void closeTab() {

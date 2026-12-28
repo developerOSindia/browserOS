@@ -14,8 +14,18 @@ public final class ExtensionMessageBus {
 
     private final Map<String, Handler> handlers = new HashMap<>();
     private final Set<String> blockedKeys = new HashSet<>(Arrays.asList(
-        "apikey", "api_key", "token", "password", "cookie", "authorization", "secret", "otp"
+        "apikey", "api_key", "x-api-key", "access_token", "bearer", "token",
+        "password", "cookie", "authorization", "secret", "otp"
     ));
+
+    private boolean isSensitiveKey(String key) {
+        if (key == null) return false;
+        String k = key.toLowerCase(Locale.ROOT);
+        for (String b : blockedKeys) {
+            if (k.equals(b) || k.contains(b)) return true;
+        }
+        return false;
+    }
 
     public synchronized void register(String extensionId, Handler handler) {
         handlers.put(extensionId, handler);
@@ -36,8 +46,8 @@ public final class ExtensionMessageBus {
         Map<String, String> safe = new LinkedHashMap<>();
         if (payload != null) {
             for (Map.Entry<String, String> e : payload.entrySet()) {
-                String k = e.getKey() == null ? "" : e.getKey().toLowerCase(Locale.ROOT);
-                if (blockedKeys.contains(k)) {
+                String k = e.getKey() == null ? "" : e.getKey();
+                if (isSensitiveKey(k)) {
                     throw new SecurityException("Blocked sensitive field in extension message: " + e.getKey());
                 }
                 safe.put(e.getKey(), e.getValue());

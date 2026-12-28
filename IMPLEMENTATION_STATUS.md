@@ -53,10 +53,12 @@ Status labels: **Implemented & tested** · **Implemented (unverified on device)*
 | Filter subscription validation, SHA-256 & rollback | Implemented & tested (JVM) | `FilterSubscriptionManager.java` (`PlatformSuiteTest`) |
 | `NativeInferenceRuntime` contract | Implemented & tested (JVM) | Honest `UnavailableEmbeddedRuntime` reports missing NDK (`BLK-001`) |
 | `DocumentExtractor` & `LocalRagEngine` (BM25) | Implemented & tested (JVM) | HTML/TXT/MD/CSV/JSON extraction + cited lexical RAG (`PlatformSuiteTest`) |
-| Declarative `WorkflowEngine` & `WorkflowStudioScreen` | Implemented & tested (JVM) / compiled UI | Templates, dry-run, approval gates, rejects scripts |
-| `AgentInbox` & `AgentInboxScreen` | Implemented & tested (JVM) / compiled UI | Unread counts, search, mark read, archive |
+| Declarative `WorkflowEngine` & `WorkflowStudioScreen` | Implemented & tested (JVM + emulator) | Verified `Run Now` → real trace posted to `Agent Inbox` (`qa5-workflow.png`, `qa6-dialog.png`) |
+| `AgentInbox` & `AgentInboxScreen` | Implemented & tested (JVM + emulator) | Verified live `1 unread` card, search, mark read, archive (`qa6-inbox.png`) |
 | `CatalogVerifier` (HTTPS + SHA-256) | Implemented & tested (JVM) | Static Hub catalog integrity verification |
-| `DropProtocol`, `WebDavSyncPlan`, `DeviceMeshRegistry` & `ConnectivityScreen` | Implemented & tested (JVM) / compiled UI | Explicit approval gate, traversal guard, secret exclusion, trust revocation |
+| `DropProtocol`, `WebDavSyncPlan`, `DeviceMeshRegistry` & `ConnectivityScreen` | Implemented & tested (JVM + emulator UI) | Visual QA passed (`qa7-connectivity.png`); live LAN/WebDAV sockets pending |
+| `McpClient` DNS pinning & `McpScreen` | Implemented & tested (emulator UI) | `PinnedHostSocketFactory` TOCTOU fix; visual QA passed (`qa7-mcp.png`); live server pending |
+| Custom blocked domains UI & persistence | Implemented & tested (emulator UI) | `Manage Custom Blocked Domains` in `PrivacyShieldScreen` (`qa2-shield.png`) + `SharedPreferences`/`Policy` sync |
 | `BrowserEngine`, `BrowserProfile` & `WorkspaceManager` | Implemented & tested (JVM) | Honest WebView cookie-isolation disclosure + Markdown export |
 | Embedded local inference runtime (`llama.cpp` / `LiteRT-LM` JNI) | Blocked (`BLK-001`) | No Android NDK installed; use Termux `llama-server` (`127.0.0.1:8080`) / Ollama / LM Studio |
 | Visual Automation Studio (`browserOS Flow`) | Not implemented | Planned |

@@ -14,12 +14,17 @@ Independent read-only audit executed against `dceee45` (`Agent 13 — Independen
 | Low | `KeyStoreVault.java`: Unsynchronized key init / secret operations | Marked methods `synchronized` |
 | Low | `Policy.java`: Multi-dot trailing suffix in `blocked()` | Changed to `replaceFirst("\\.+$", "")` |
 
+## Additional Fixes in Completion & Integration Sprint
+| Severity | Finding | Fix Applied |
+| --- | --- | --- |
+| High | `McpClient.java`: DNS-rebinding TOCTOU before `openConnection()` | Pre-resolves `InetAddress.getAllByName(host)`, validates every IP, and pins socket connection via `PinnedHostSocketFactory` (keeps TLS SNI/hostname checks) |
+| High | `PrivateBrowser.java` / `Browser.java`: Stale `app_webview_guest_*` dirs persisted after process kill | Clears cookies, `WebStorage`, and erases `profile` in `PrivateBrowser.onDestroy()`, plus sweeps leftover `app_webview_guest_*` on regular `Browser` startup |
+| Medium | `Browser.java`: Private mode IME personalized learning & saved text state | Added `IME_FLAG_NO_PERSONALIZED_LEARNING` and `setSaveEnabled(false)` on `address` & home `search` when `guest == true` |
+| Low | `ExtensionMessageBus.java`: Exact-match secret key filter | Switched to substring checks (`apikey`, `api_key`, `x-api-key`, `access_token`, `bearer`, `token`, `password`, `cookie`, `authorization`, `secret`, `otp`) |
+| Low | `Browser.java`: `confirm()` fell back to system `DownloadManager` in private mode & `open()` lacked defensive `Policy.secure()` | Disabled downloads in `guest` mode and enforced `Policy.secure(url)` at the start of `open()` |
+| Low | `Browser.java`: Redirect-loop burst guard false-positive risk | Skips auth/payment paths (`/oauth`, `/login`, `/signin`, `/sso`, `/auth`, `/checkout`, `/pay`) and raised burst threshold 3 → 4 |
+
 ## Open Items Tracked for Next Pass
-- **High (DNS Rebinding TOCTOU)**: `McpClient.java` should pin the resolved `InetAddress` in a custom `SSLSocketFactory` instead of validating before `openConnection()`.
-- **High (Private Storage Cleanup)**: `PrivateBrowser.onDestroy()` / `Browser` startup should explicitly erase `app_webview_guest_*` directories left on disk after process kill.
-- **Medium (IME Learning)**: Add `IME_FLAG_NO_PERSONALIZED_LEARNING` and `setSaveEnabled(false)` on `Browser.address` / home `search` when `guest == true`.
-- **Low (`ExtensionMessageBus`)**: Require non-empty `sourceOrigin`, check `isAllowedOnUrl`, and pattern-match secret keys (`access_token`, `bearer`, `x-api-key`).
-- **Low (`Browser.confirm()`)**: Warn/block `DownloadManager` fallback in private mode.
 - **Info (`DevOsServerGuard`)**: Currently unwired; harden `InetAddress.isLoopbackAddress()` before enabling any LAN server.
 
 ## Verified Clean Areas

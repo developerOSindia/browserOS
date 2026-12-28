@@ -96,6 +96,16 @@ public final class PrivacyShieldScreen {
                 this.allowSiteAds, v -> this.allowSiteAds = v);
         }
 
+        // Custom user blocklist button (persisted in SharedPreferences + synced to Policy)
+        Button customBtn = btn(t("Manage Custom Blocked Domains (", "कस्टम ब्लॉक डोमेन (")
+                + in.devos.browser.Policy.userBlockDomains().size() + ")", this::showCustomBlockDialog);
+        customBtn.setBackground(theme.round(theme.surface, dp(10)));
+        customBtn.setTextColor(Theme.BRAND_CYAN);
+        customBtn.setTextSize(13);
+        LinearLayout.LayoutParams cblp = new LinearLayout.LayoutParams(-1, dp(42));
+        cblp.bottomMargin = dp(8);
+        body.addView(customBtn, cblp);
+
         // Presets row
         LinearLayout presets = new LinearLayout(activity);
         presets.setPadding(0, dp(6), 0, dp(10));
@@ -135,6 +145,45 @@ public final class PrivacyShieldScreen {
     }
 
     public void show() { dialog.show(); }
+
+    private void showCustomBlockDialog() {
+        final String PREFS = "devos_custom_blocklist";
+        android.content.SharedPreferences sp = activity.getSharedPreferences(PREFS, android.content.Context.MODE_PRIVATE);
+        java.util.Set<String> saved = new java.util.LinkedHashSet<>(sp.getStringSet("domains", java.util.Collections.emptySet()));
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(8), dp(18), dp(4));
+        EditText input = new EditText(activity);
+        input.setSingleLine();
+        input.setHint(t("Domain to block (e.g. ads.example.com)", "डोमेन लिखें"));
+        box.addView(input);
+        TextView existing = label(saved.isEmpty()
+                ? t("No custom domains blocked yet.", "कोई कस्टम डोमेन नहीं जोड़ा गया है।")
+                : t("Blocked:\n• ", "ब्लॉक सूची:\n• ") + android.text.TextUtils.join("\n• ", saved), 12, false);
+        existing.setTextColor(theme.textMuted);
+        existing.setPadding(0, dp(8), 0, 0);
+        box.addView(existing);
+        new AlertDialog.Builder(activity)
+            .setTitle(t("Custom Blocked Domains", "कस्टम ब्लॉक डोमेन"))
+            .setView(box)
+            .setNeutralButton(t("Clear All", "सभी हटाएँ"), (d, i) -> {
+                sp.edit().remove("domains").apply();
+                in.devos.browser.Policy.clearUserBlockDomains();
+                Toast.makeText(activity, t("Custom blocklist cleared", "कस्टम सूची साफ़ हुई"), Toast.LENGTH_SHORT).show();
+            })
+            .setNegativeButton(t("Close", "बंद करें"), null)
+            .setPositiveButton(t("Add Domain", "जोड़ें"), (d, i) -> {
+                String dom = input.getText().toString().trim().toLowerCase(java.util.Locale.ROOT);
+                if (!in.devos.browser.privacy.FilterSubscriptionManager.isValidDomain(dom)) {
+                    Toast.makeText(activity, t("Enter a valid domain name", "सही डोमेन नाम लिखें"), Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                saved.add(dom);
+                sp.edit().putStringSet("domains", saved).apply();
+                in.devos.browser.Policy.addUserBlockDomain(dom);
+                Toast.makeText(activity, t("Blocked ", "ब्लॉक किया: ") + dom, Toast.LENGTH_SHORT).show();
+            }).show();
+    }
 
     private LinearLayout statBox(String num, String caption, int accentColor) {
         LinearLayout b = card();

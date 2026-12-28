@@ -54,7 +54,27 @@ public final class McpClient {
     }
 
     private static JSONObject postJsonRpc(ServerConfig server, JSONObject payload) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(server.endpointUrl).openConnection(Proxy.NO_PROXY);
+        URI uri = URI.create(server.endpointUrl);
+        URL url = uri.toURL();
+        if (uri.getHost() == null || !uri.getHost().equalsIgnoreCase(url.getHost())) {
+            throw new IOException("MCP host validation mismatch");
+        }
+        final String host = url.getHost();
+        final InetAddress[] resolved = InetAddress.getAllByName(host);
+        if (resolved == null || resolved.length == 0) {
+            throw new IOException("Unable to resolve MCP host");
+        }
+        for (InetAddress addr : resolved) {
+            if (addr.isAnyLocalAddress() || addr.isLoopbackAddress() || addr.isLinkLocalAddress()
+                    || addr.isSiteLocalAddress() || addr.isMulticastAddress()
+                    || PrivacyEngine.isPrivateOrLocalHost(addr.getHostAddress())) {
+                throw new IOException("MCP host resolves to non-public address");
+            }
+        }
+        final InetAddress pinned = resolved[0];
+        javax.net.ssl.HttpsURLConnection c = (javax.net.ssl.HttpsURLConnection) url.openConnection(Proxy.NO_PROXY);
+        final javax.net.ssl.SSLSocketFactory baseFactory = javax.net.ssl.HttpsURLConnection.getDefaultSSLSocketFactory();
+        c.setSSLSocketFactory(new PinnedHostSocketFactory(baseFactory, host, pinned));
         c.setConnectTimeout(10_000);
         c.setReadTimeout(20_000);
         c.setInstanceFollowRedirects(false);
@@ -85,6 +105,54 @@ public final class McpClient {
             return new JSONObject(sb.toString());
         } finally {
             c.disconnect();
+        }
+    }
+
+    /** Pins a pre-validated InetAddress to eliminate DNS-rebinding TOCTOU while keeping TLS SNI/hostname checks. */
+    private static final class PinnedHostSocketFactory extends javax.net.ssl.SSLSocketFactory {
+        private final javax.net.ssl.SSLSocketFactory delegate;
+        private final String expectedHost;
+        private final InetAddress pinnedAddress;
+
+        PinnedHostSocketFactory(javax.net.ssl.SSLSocketFactory delegate, String expectedHost, InetAddress pinnedAddress) {
+            this.delegate = delegate;
+            this.expectedHost = expectedHost;
+            this.pinnedAddress = pinnedAddress;
+        }
+
+        @Override public String[] getDefaultCipherSuites() { return delegate.getDefaultCipherSuites(); }
+        @Override public String[] getSupportedCipherSuites() { return delegate.getSupportedCipherSuites(); }
+
+        @Override
+        public Socket createSocket(Socket s, String host, int port, boolean autoClose) throws IOException {
+            return delegate.createSocket(s, host, port, autoClose);
+        }
+
+        @Override
+        public Socket createSocket(String host, int port) throws IOException {
+            if (!expectedHost.equalsIgnoreCase(host)) throw new IOException("Unexpected redirect host: " + host);
+            Socket raw = new Socket();
+            raw.connect(new InetSocketAddress(pinnedAddress, port), 10_000);
+            return delegate.createSocket(raw, host, port, true);
+        }
+
+        @Override
+        public Socket createSocket(String host, int port, InetAddress localHost, int localPort) throws IOException {
+            if (!expectedHost.equalsIgnoreCase(host)) throw new IOException("Unexpected redirect host: " + host);
+            Socket raw = new Socket();
+            raw.bind(new InetSocketAddress(localHost, localPort));
+            raw.connect(new InetSocketAddress(pinnedAddress, port), 10_000);
+            return delegate.createSocket(raw, host, port, true);
+        }
+
+        @Override
+        public Socket createSocket(InetAddress address, int port) throws IOException {
+            return delegate.createSocket(pinnedAddress, port);
+        }
+
+        @Override
+        public Socket createSocket(InetAddress address, int port, InetAddress localAddress, int localPort) throws IOException {
+            return delegate.createSocket(pinnedAddress, port, localAddress, localPort);
         }
     }
 }

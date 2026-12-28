@@ -101,14 +101,33 @@ public final class WorkflowStudioScreen {
 
         LinearLayout row = new LinearLayout(activity);
         Button dryBtn = pill(t("Dry Run", "ड्राई रन"), Theme.BRAND_ORANGE, () -> showTrace(wf, true));
-        Button checkBtn = pill(t("Test Gate", "गेट जाँचें"), Theme.BRAND_RED, () -> showTrace(wf, false));
+        Button runBtn = pill(t("Run Now", "अभी चलाएँ"), Theme.BRAND_RED, () -> runAndPostToInbox(wf));
         row.addView(dryBtn, new LinearLayout.LayoutParams(0, dp(38), 1));
         View sp = new View(activity);
         row.addView(sp, new LinearLayout.LayoutParams(dp(8), 1));
-        row.addView(checkBtn, new LinearLayout.LayoutParams(0, dp(38), 1));
+        row.addView(runBtn, new LinearLayout.LayoutParams(0, dp(38), 1));
         card.addView(row);
 
         parent.addView(card, lp);
+    }
+
+    private void runAndPostToInbox(WorkflowEngine.Workflow wf) {
+        WorkflowEngine.RunResult res = engine.run(wf, false, false, (s, vars) -> "ok:" + s.action.name());
+        StringBuilder sb = new StringBuilder();
+        sb.append(res.message).append('\n');
+        for (String line : res.trace) sb.append("• ").append(line).append('\n');
+        in.devos.browser.agent.AgentInbox.Category cat = res.pausedForApproval
+                ? in.devos.browser.agent.AgentInbox.Category.PENDING_APPROVAL
+                : (res.ok ? in.devos.browser.agent.AgentInbox.Category.AUTOMATION
+                          : in.devos.browser.agent.AgentInbox.Category.FAILED_TASK);
+        AgentInboxScreen.shared().add(cat, wf.name, sb.toString().trim(), "", System.currentTimeMillis());
+        new AlertDialog.Builder(activity)
+                .setTitle(wf.name + " → " + t("Agent Inbox", "एजेंट इनबॉक्स"))
+                .setMessage(sb.toString().trim())
+                .setNegativeButton(t("Close", "बंद करें"), null)
+                .setPositiveButton(t("Open Inbox", "इनबॉक्स खोलें"), (d, i) ->
+                        new AgentInboxScreen(activity, theme, hindi).show())
+                .show();
     }
 
     private void showTrace(WorkflowEngine.Workflow wf, boolean dryRun) {

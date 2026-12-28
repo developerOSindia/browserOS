@@ -3,7 +3,7 @@ package in.devos.browser;
 import java.net.URI;
 import java.util.Locale;
 
-final class Policy {
+public final class Policy {
     static final String[] BLOCKED = {
         "doubleclick.net", "googlesyndication.com", "google-analytics.com",
         "googletagmanager.com", "googleadservices.com", "adservice.google.com",

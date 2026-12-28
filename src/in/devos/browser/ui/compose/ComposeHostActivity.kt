@@ -64,6 +64,8 @@ class ComposeHostActivity : ComponentActivity() {
         const val ROUTE_EXTENSIONS = "extensions"
         const val ROUTE_AGENT = "agent"
         const val EXTRA_CURRENT_URL = "current_url"
+        const val EXTRA_INITIAL_GOAL = "initial_goal"
+        const val EXTRA_AUTO_START = "auto_start"
 
         const val RESULT_THEME_CHANGED = "theme_changed"
         const val RESULT_CLEAR_DATA = "clear_data"
@@ -195,11 +197,19 @@ class ComposeHostActivity : ComponentActivity() {
                 .putExtra(EXTRA_CURRENT_URL, currentUrl)
 
         @JvmStatic
-        fun agentIntent(context: Context, hindi: Boolean, guest: Boolean): Intent =
-            Intent(context, ComposeHostActivity::class.java)
-                .putExtra(EXTRA_ROUTE, ROUTE_AGENT)
-                .putExtra(EXTRA_HINDI, hindi)
-                .putExtra(EXTRA_GUEST, guest)
+        @JvmOverloads
+        fun agentIntent(
+            context: Context,
+            hindi: Boolean,
+            guest: Boolean,
+            initialGoal: String = "",
+            autoStart: Boolean = false
+        ): Intent = Intent(context, ComposeHostActivity::class.java)
+            .putExtra(EXTRA_ROUTE, ROUTE_AGENT)
+            .putExtra(EXTRA_HINDI, hindi)
+            .putExtra(EXTRA_GUEST, guest)
+            .putExtra(EXTRA_INITIAL_GOAL, initialGoal.take(2000))
+            .putExtra(EXTRA_AUTO_START, autoStart)
 
         @JvmStatic
         fun privacyIntent(
@@ -400,7 +410,10 @@ class ComposeHostActivity : ComponentActivity() {
                         ROUTE_AGENT -> AgentComposeScreen(
                             hindi = hindi,
                             guest = guest,
-                            onBack = { if (initialRoute == ROUTE_AI_HUB) activeRoute = ROUTE_AI_HUB else finish() }
+                            initialGoal = if (initialRoute == ROUTE_AGENT) (intent.getStringExtra(EXTRA_INITIAL_GOAL) ?: "") else "",
+                            autoStart = if (initialRoute == ROUTE_AGENT) intent.getBooleanExtra(EXTRA_AUTO_START, false) else false,
+                            onBack = { if (initialRoute == ROUTE_AI_HUB) activeRoute = ROUTE_AI_HUB else finish() },
+                            onOpenModels = { activeRoute = ROUTE_MODELS }
                         )
 
                         ROUTE_MCP -> McpComposeScreen(

@@ -32,6 +32,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -406,7 +408,11 @@ fun AiChatComposeScreen(
                             if (!embeddedLoaded) {
                                 Spacer(Modifier.height(12.dp))
                                 TextButton(onClick = onOpenModels) {
-                                    Text(t("Open Local AI Models (11 GGUF) →", "लोकल AI मॉडल खोलें →"), color = c.orangeText, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        t("Open Local AI Models (${LocalModelManager.CATALOG.size} GGUF) →", "लोकल AI मॉडल खोलें (${LocalModelManager.CATALOG.size} GGUF) →"),
+                                        color = c.orangeText,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                             }
                         }
@@ -495,7 +501,8 @@ fun AiChatComposeScreen(
                                     runtime.cancel()
                                     providerApi.cancelActive()
                                     generating = false
-                                },
+                                }
+                                .semantics { contentDescription = t("Stop generation", "रोकें") },
                             contentAlignment = Alignment.Center
                         ) {
                             Text("■", color = BrandPalette.Red, fontSize = 16.sp, fontWeight = FontWeight.Bold)
@@ -510,7 +517,8 @@ fun AiChatComposeScreen(
                                     if (canSend) Modifier.background(BrandPalette.BrandGradient)
                                     else Modifier.background(c.surfaceElevated)
                                 )
-                                .clickable(enabled = canSend) { sendPrompt(inputText) },
+                                .clickable(enabled = canSend) { sendPrompt(inputText) }
+                                .semantics { contentDescription = t("Send message", "भेजें") },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -552,7 +560,7 @@ fun AiChatComposeScreen(
                                 TintedIconBadge(R.drawable.assistant, BrandPalette.Emerald, size = 34.dp)
                                 Spacer(Modifier.width(10.dp))
                                 Column {
-                                    Text(t("On-Device Models (11 GGUF)", "ऑन-डिवाइस मॉडल (11 GGUF)"), color = c.text, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                                    Text(t("On-Device Models (${LocalModelManager.CATALOG.size} GGUF)", "ऑन-डिवाइस मॉडल (${LocalModelManager.CATALOG.size} GGUF)"), color = c.text, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
                                     Text(t("Download & run offline in-app", "ऑफ़लाइन चलाएँ"), color = c.textMuted, fontSize = 11.5.sp)
                                 }
                             }
@@ -664,12 +672,19 @@ private fun ChatBubbleItem(msg: ChatMessage, onCopy: () -> Unit) {
             ) {
                 if (!msg.isUser && (msg.text == "Thinking…" || msg.text == "सोच रहे हैं…" || msg.text.isEmpty())) {
                     AppleTypingDots(color = BrandPalette.Cyan, modifier = Modifier.padding(vertical = 4.dp, horizontal = 2.dp))
-                } else {
+                } else if (msg.isUser) {
                     Text(
                         text = msg.text,
-                        color = if (msg.isUser) Color.White else c.text,
+                        color = Color.White,
                         fontSize = 15.sp,
                         lineHeight = 21.sp
+                    )
+                } else {
+                    MiniMarkdownText(
+                        markdown = msg.text,
+                        baseColor = c.text,
+                        fontSize = 14.5.sp,
+                        onOpenUrl = { url -> AgentHostBridge.get()?.openUrl(url) }
                     )
                 }
             }

@@ -476,9 +476,9 @@ public class Browser extends Activity {
         tagline.setTextColor(guest?theme.adaptiveColor(Theme.BRAND_CYAN):theme.textMuted);
         brandText.addView(tagline);
         brand.addView(brandText, new LinearLayout.LayoutParams(0,-2,1));
-        panel.addView(brand,-1,dp(62));
+        panel.addView(brand,-1,dp(60));
 
-        // Comet-style 3-mode Omnibar pill switcher with Apple sliding spring thumb
+        // Minimal Comet/Grok-style 3-mode Omnibar pill switcher with Apple sliding spring thumb
         FrameLayout modeContainer = new FrameLayout(this);
         modeContainer.setPadding(dp(4), dp(4), dp(4), dp(4));
         modeContainer.setBackground(SpatialEffects.glassCard(theme.surface, theme.border, dp(16), dp(1)));
@@ -492,8 +492,8 @@ public class Browser extends Activity {
         EditText search = new EditText(this);
         String[] modeNames = {
             t("Search", "खोज"),
-            t("✦ Ask AI", "✦ AI"),
-            t("Agent • BETA", "एजेंट")
+            t("✦ Ask", "✦ AI"),
+            t("Agent", "एजेंट")
         };
         Button[] modeBtns = new Button[3];
         Runnable syncMode = () -> {
@@ -560,7 +560,7 @@ public class Browser extends Activity {
             }
             if (omnibarMode == 2) {
                 v.setText("");
-                openAgent();
+                openAgent(q, true);
                 return true;
             }
             return submit(v, actId, ev);
@@ -697,40 +697,34 @@ public class Browser extends Activity {
             }
         }
 
-        // Compact Plug & Play Local AI Hero Card
-        LinearLayout guide = new LinearLayout(this);
-        guide.setOrientation(LinearLayout.VERTICAL);
-        guide.setBackground(SpatialEffects.glassCard(theme.surface, theme.border, dp(18), dp(1)));
-        guide.setPadding(dp(14), dp(12), dp(14), dp(12));
-        guide.setElevation(dp(4));
-        SpatialEffects.attach3DTilt(guide, 2.0f);
-        TextView gHdr = new TextView(this);
-        gHdr.setText(t("Plug & Play AI · Runs Offline On Phone","प्लग एंड प्ले AI · फ़ोन पर ऑफ़लाइन"));
-        gHdr.setTextColor(theme.text);
-        gHdr.setTextSize(13.5f);
-        gHdr.setTypeface(Typeface.DEFAULT_BOLD);
-        guide.addView(gHdr);
-        TextView gTxt = new TextView(this);
-        gTxt.setText(t(
-            "Download Qwen2.5 0.5B in background, then tap '▶ Use Model'. Every tool below opens directly in one tap.",
-            "Qwen2.5 0.5B डाउनलोड करें और '▶ मॉडल उपयोग करें' दबाएँ। नीचे हर टूल एक टैप में खुलता है।"));
-        gTxt.setTextColor(theme.textMuted);
-        gTxt.setTextSize(11.5f);
-        gTxt.setPadding(0, dp(3), 0, dp(10));
-        guide.addView(gTxt);
-        LinearLayout ctaRow = new LinearLayout(this);
-        TextView openAi = DesignTokens.primaryButton(this, theme, t("▶ Local AI Models", "▶ लोकल AI मॉडल"));
-        openAi.setOnClickListener(v -> openLocalModels());
-        ctaRow.addView(openAi, new LinearLayout.LayoutParams(0, dp(44), 1));
-        View gap = new View(this);
-        ctaRow.addView(gap, new LinearLayout.LayoutParams(dp(8), 1));
-        TextView openShield = DesignTokens.secondaryButton(this, theme, t("Privacy Shield", "प्राइवेसी शील्ड"));
-        openShield.setOnClickListener(v -> protections());
-        ctaRow.addView(openShield, new LinearLayout.LayoutParams(0, dp(44), 1));
-        guide.addView(ctaRow, -1, -2);
-        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1,-2);
-        glp.topMargin = dp(10);
-        panel.addView(guide,glp);
+        // Show compact Local AI setup card ONLY when no on-device model is active (minimal, zero redundancy)
+        if (activeModel == null) {
+            LinearLayout guide = new LinearLayout(this);
+            guide.setGravity(Gravity.CENTER_VERTICAL);
+            guide.setBackground(SpatialEffects.glassCard(theme.surface, theme.border, dp(18), dp(1)));
+            guide.setPadding(dp(14), dp(11), dp(10), dp(11));
+            LinearLayout gCol = new LinearLayout(this);
+            gCol.setOrientation(LinearLayout.VERTICAL);
+            TextView gHdr = new TextView(this);
+            gHdr.setText(t("Run Open-Source AI Offline", "ऑफ़लाइन ओपन-सोर्स AI चलाएँ"));
+            gHdr.setTextColor(theme.text);
+            gHdr.setTextSize(13f);
+            gHdr.setTypeface(Theme.font(this, true));
+            gCol.addView(gHdr);
+            TextView gTxt = new TextView(this);
+            gTxt.setText(t("Qwen3 · Qwen2.5 · Llama 3.2 · No keys needed", "Qwen3 · Qwen2.5 · Llama 3.2 · बिना API कुंजी"));
+            gTxt.setTextColor(theme.textMuted);
+            gTxt.setTextSize(11f);
+            gCol.addView(gTxt);
+            guide.addView(gCol, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView openAi = DesignTokens.primaryButton(this, theme, t("Models →", "मॉडल →"));
+            openAi.setPadding(dp(14), 0, dp(14), 0);
+            openAi.setOnClickListener(v -> openLocalModels());
+            guide.addView(openAi, new LinearLayout.LayoutParams(-2, dp(38)));
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1, -2);
+            glp.topMargin = dp(10);
+            panel.addView(guide, glp);
+        }
 
         // Full Categorized Feature Directory RIGHT ON THE MAIN SCREEN
         java.util.LinkedHashMap<String, java.util.List<FeatureRegistry.Feature>> groups = new java.util.LinkedHashMap<>();
@@ -1241,16 +1235,26 @@ public class Browser extends Activity {
 
         LinearLayout footer = new LinearLayout(this);
         footer.setGravity(Gravity.CENTER_VERTICAL);
-        TextView fullChat = DesignTokens.primaryButton(this, theme, t("Open in Full AI Chat →", "पूर्ण AI चैट में खोलें →"));
+        TextView fullChat = DesignTokens.primaryButton(this, theme, t("Full Chat →", "चैट →"));
         fullChat.setOnClickListener(v -> {
             sheet.dismiss();
             startActivity(in.devos.browser.ui.compose.ComposeHostActivity.chatIntent(
                 this, hindi, guest, lastPrompt[0], pageText));
         });
         footer.addView(fullChat, new LinearLayout.LayoutParams(0, dp(46), 1));
+        if (!guest) {
+            View agap = new View(this);
+            footer.addView(agap, new LinearLayout.LayoutParams(dp(8), 1));
+            TextView runAgentBtn = DesignTokens.secondaryButton(this, theme, t("✦ Agent", "✦ एजेंट"));
+            runAgentBtn.setOnClickListener(v -> {
+                sheet.dismiss();
+                openAgent("Analyze " + (host.isEmpty() ? "this page" : host) + ": " + lastPrompt[0], true);
+            });
+            footer.addView(runAgentBtn, new LinearLayout.LayoutParams(-2, dp(46)));
+        }
         View fgap = new View(this);
         footer.addView(fgap, new LinearLayout.LayoutParams(dp(8), 1));
-        TextView closeBtn = DesignTokens.secondaryButton(this, theme, t("Close", "बंद करें"));
+        TextView closeBtn = DesignTokens.secondaryButton(this, theme, t("Close", "बंद"));
         closeBtn.setOnClickListener(v -> sheet.dismiss());
         footer.addView(closeBtn, new LinearLayout.LayoutParams(-2, dp(46)));
         panel.addView(footer, -1, -2);
@@ -2318,11 +2322,15 @@ public class Browser extends Activity {
     }
 
     void openAgent() {
+        openAgent("", false);
+    }
+
+    void openAgent(String initialGoal, boolean autoStart) {
         if (guest) {
             say(t("Autonomous cross-tab Agent is paused in isolated Private Mode", "निजी मोड में स्वायत्त क्रॉस-टैब एजेंट बंद है"));
             in.devos.browser.ui.compose.AgentHostBridge.register(null);
             activeAgentBridge = null;
-            startActivity(in.devos.browser.ui.compose.ComposeHostActivity.agentIntent(this, hindi, true));
+            startActivity(in.devos.browser.ui.compose.ComposeHostActivity.agentIntent(this, hindi, true, initialGoal, false));
             return;
         }
         activeAgentBridge = new AgentScreen.Bridge() {
@@ -2350,12 +2358,102 @@ public class Browser extends Activity {
                 try { latch.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
                 return result[0];
             }
+            @Override public String extractLinksBlocking() {
+                if (current == null) return "";
+                final String[] result = {""};
+                final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+                String js = "(function(){var out=[],seen={};var a=document.querySelectorAll('a[href]');"
+                    + "for(var i=0;i<a.length&&out.length<30;i++){var h=a[i].href||'';"
+                    + "if(h.indexOf('https://')!==0||seen[h])continue;seen[h]=1;"
+                    + "var t=(a[i].innerText||a[i].title||'').replace(/\\s+/g,' ').trim().slice(0,60);"
+                    + "out.push({t:t||h,u:h.slice(0,300)});}return JSON.stringify(out);})()";
+                runOnUiThread(() -> {
+                    if (current == null) { latch.countDown(); return; }
+                    current.evaluateJavascript(js, raw -> {
+                        try {
+                            Object v = new org.json.JSONTokener(raw).nextValue();
+                            if (v instanceof String) {
+                                org.json.JSONArray arr = new org.json.JSONArray((String) v);
+                                StringBuilder sb = new StringBuilder();
+                                for (int i = 0; i < arr.length() && i < 20; i++) {
+                                    org.json.JSONObject o = arr.optJSONObject(i);
+                                    if (o == null) continue;
+                                    String u = o.optString("u", "");
+                                    if (!PrivacyEngine.isPublicHttpsUrl(u)) continue;
+                                    String lbl = o.optString("t", u).replace("[", "(").replace("]", ")");
+                                    sb.append("- [").append(lbl).append("](").append(u).append(")\n");
+                                }
+                                result[0] = sb.toString().trim();
+                            }
+                        } catch (Exception ignored) {}
+                        latch.countDown();
+                    });
+                });
+                try { latch.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+                return result[0];
+            }
+            @Override public String extractTableBlocking() {
+                if (current == null) return "";
+                final String[] result = {""};
+                final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+                String js = "(function(){var ts=document.querySelectorAll('table');var out=[];"
+                    + "for(var t=0;t<ts.length&&t<3;t++){var rows=ts[t].querySelectorAll('tr');var rOut=[];"
+                    + "for(var r=0;r<rows.length&&r<12;r++){var cells=rows[r].querySelectorAll('th,td');var cOut=[];"
+                    + "for(var c=0;c<cells.length&&c<8;c++){cOut.push((cells[c].innerText||'').replace(/\\s+/g,' ').trim().slice(0,40));}"
+                    + "if(cOut.length)rOut.push(cOut.join(' | '));}if(rOut.length)out.push(rOut.join('\\n'));}"
+                    + "return out.join('\\n---\\n').slice(0,3500);})()";
+                runOnUiThread(() -> {
+                    if (current == null) { latch.countDown(); return; }
+                    current.evaluateJavascript(js, raw -> {
+                        try {
+                            Object v = new org.json.JSONTokener(raw).nextValue();
+                            if (v instanceof String) result[0] = (String) v;
+                        } catch (Exception ignored) {}
+                        latch.countDown();
+                    });
+                });
+                try { latch.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+                return result[0];
+            }
+            @Override public String fillVisibleFieldBlocking(String field, String value) {
+                if (current == null) return "No open webpage.";
+                if (in.devos.browser.agent.AgentActionParser.isSensitiveFormField(field)) {
+                    return "Blocked: never fills password, OTP, payment, or sensitive ID fields.";
+                }
+                final String[] result = {"No matching visible field found."};
+                final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+                String fJson = org.json.JSONObject.quote(field == null ? "" : field.trim().toLowerCase(Locale.ROOT));
+                String vJson = org.json.JSONObject.quote(value == null ? "" : value);
+                String js = "(function(q,val){if(!q)return 'Empty field query';"
+                    + "var bad=/password|passwd|otp|totp|cvv|cvc|card|credit|ssn|aadhaar|pan|secret|pin|token/i;"
+                    + "var els=document.querySelectorAll('input,textarea');"
+                    + "for(var i=0;i<els.length;i++){var e=els[i];var tp=(e.type||'').toLowerCase();"
+                    + "if(tp==='password'||tp==='hidden'||tp==='file'||tp==='submit'||tp==='button')continue;"
+                    + "var meta=((e.name||'')+' '+(e.id||'')+' '+(e.placeholder||'')+' '+(e.getAttribute('aria-label')||'')).toLowerCase();"
+                    + "if(bad.test(meta))continue;"
+                    + "if(meta.indexOf(q)>=0){e.focus();e.value=val;"
+                    + "e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));"
+                    + "return 'Filled field: '+(e.placeholder||e.name||e.id||'input');}}"
+                    + "return 'No matching safe field found.';})(" + fJson + "," + vJson + ")";
+                runOnUiThread(() -> {
+                    if (current == null) { latch.countDown(); return; }
+                    current.evaluateJavascript(js, raw -> {
+                        try {
+                            Object v = new org.json.JSONTokener(raw).nextValue();
+                            if (v instanceof String) result[0] = (String) v;
+                        } catch (Exception ignored) {}
+                        latch.countDown();
+                    });
+                });
+                try { latch.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+                return result[0];
+            }
             @Override public void openUrl(String url) { open(cleanUrl(url)); }
             @Override public void searchWeb(String query) { open(searchUrl(query)); }
             @Override public void requestDownload(String url) { confirm(url, "video/*"); }
         };
         in.devos.browser.ui.compose.AgentHostBridge.register(activeAgentBridge);
-        startActivity(in.devos.browser.ui.compose.ComposeHostActivity.agentIntent(this, hindi, false));
+        startActivity(in.devos.browser.ui.compose.ComposeHostActivity.agentIntent(this, hindi, false, initialGoal, autoStart));
     }
 
     void findInPage() {
@@ -2664,6 +2762,19 @@ public class Browser extends Activity {
         hdrTitle.setTextSize(18);
         hdrTitle.setTypeface(Theme.font(this, true));
         header.addView(hdrTitle, new LinearLayout.LayoutParams(0, -2, 1));
+
+        if (!tabs.isEmpty()) {
+            Button askTabsBtn = button(t("✦ Ask", "✦ AI"), () -> {
+                sheet.dismiss();
+                chatWithTabs();
+            });
+            askTabsBtn.setTextSize(12);
+            askTabsBtn.setTypeface(Theme.font(this, true));
+            askTabsBtn.setTextColor(theme.adaptiveColor(Theme.BRAND_CYAN));
+            askTabsBtn.setBackgroundColor(Color.TRANSPARENT);
+            SpatialEffects.attachSpringTap(askTabsBtn, true);
+            header.addView(askTabsBtn, new LinearLayout.LayoutParams(-2, dp(36)));
+        }
 
         boolean hasUnpinned = false;
         for (WebView w : tabs) if (!pinnedTabs.contains(w)) { hasUnpinned = true; break; }

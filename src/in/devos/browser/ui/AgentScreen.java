@@ -11,6 +11,11 @@ public final class AgentScreen {
         String currentTitle();
         List<String> listTabs();
         String readPageTextBlocking();
+        default String extractLinksBlocking() { return ""; }
+        default String extractTableBlocking() { return ""; }
+        default String fillVisibleFieldBlocking(String field, String value) {
+            return "Form filling unavailable on this page.";
+        }
         void openUrl(String url);
         void searchWeb(String query);
         void requestDownload(String url);

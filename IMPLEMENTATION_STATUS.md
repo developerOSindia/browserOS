@@ -1,6 +1,6 @@
 # browserOS — Implementation Status
 
-Version: `1.0.0-alpha.1` (versionCode `10`)  
+Version: `1.0.0-alpha.1` (versionCode `11`)
 Updated: `2026-12-28`
 
 Status labels: **Implemented & tested** · **Implemented (unverified on device)** · **In progress / foundation** · **Not implemented**

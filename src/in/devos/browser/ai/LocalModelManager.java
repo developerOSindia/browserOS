@@ -48,6 +48,15 @@ public final class LocalModelManager {
 
     public static final List<DownloadableModel> CATALOG = Collections.unmodifiableList(Arrays.asList(
         new DownloadableModel(
+            "qwen3-0.6b",
+            "Qwen3 0.6B Instruct (Q4_K_M)",
+            "Qwen3-0.6B-Q4_K_M.gguf",
+            "https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/main/Qwen3-0.6B-Q4_K_M.gguf",
+            378, 650, "Apache-2.0",
+            "Newest ultra-compact Qwen3 for fast agent & chat (EN/HI).",
+            "नया हल्का Qwen3 — तेज़ एजेंट और चैट (EN/HI)।"
+        ),
+        new DownloadableModel(
             "qwen2.5-0.5b",
             "Qwen2.5 0.5B Instruct (Q4_K_M)",
             "qwen2.5-0.5b-instruct-q4_k_m.gguf",
@@ -64,6 +73,15 @@ public final class LocalModelManager {
             270, 500, "Apache-2.0",
             "Ultra-lightweight model for older or low-RAM phones.",
             "कम RAM वाले फ़ोन के लिए सबसे छोटा मॉडल।"
+        ),
+        new DownloadableModel(
+            "qwen3-1.7b",
+            "Qwen3 1.7B Instruct (Q4_K_M)",
+            "Qwen3-1.7B-Q4_K_M.gguf",
+            "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf",
+            1056, 1600, "Apache-2.0",
+            "Top compact open-source agentic & tool-calling model (6GB+ RAM).",
+            "6GB+ RAM फ़ोन के लिए सर्वश्रेष्ठ एजेंटिक Qwen3 मॉडल।"
         ),
         new DownloadableModel(
             "qwen2.5-1.5b",
@@ -136,6 +154,15 @@ public final class LocalModelManager {
             2007, 2800, "Apache-2.0",
             "High-quality multilingual (EN/HI) chat & synthesis.",
             "उच्च-गुणवत्ता बहुभाषी (EN/HI) चैट और शोध।"
+        ),
+        new DownloadableModel(
+            "qwen3-4b",
+            "Qwen3 4B Instruct (Q4_K_M)",
+            "Qwen3-4B-Q4_K_M.gguf",
+            "https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q4_K_M.gguf",
+            2382, 3400, "Apache-2.0",
+            "Flagship open-source mobile reasoning & agentic tool calling (8GB+ RAM).",
+            "8GB+ RAM फ़ोन के लिए शक्तिशाली Qwen3 4B एजेंट मॉडल।"
         ),
         new DownloadableModel(
             "phi-3.5-mini",

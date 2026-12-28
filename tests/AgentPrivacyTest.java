@@ -19,6 +19,7 @@ public final class AgentPrivacyTest {
         testSkillRegistry();
         testResourceManagerAndStudio();
         testServerGuard();
+        testAgentActionParserAndGuards();
         System.out.println("Privacy, Router, Skills, Studio, Resource, ServerGuard, and Agent checks passed");
     }
 
@@ -123,6 +124,50 @@ public final class AgentPrivacyTest {
         assertTrue(res.report.contains("https://en.wikipedia.org/wiki/Android"));
         assertEquals(Arrays.asList("open_url", "read_page"), executed);
         assertTrue(audit.entries().size() == 3);
+    }
+
+    static void testAgentActionParserAndGuards() {
+        AgentAction fenced = AgentActionParser.parse(
+            "<think>Need to read page first.</think>\n```json\n{\"action\":\"extract_links\",\"args\":{},\"thought\":\"find refs\"}\n```");
+        assertTrue(!fenced.complete);
+        assertEquals("extract_links", fenced.tool);
+        assertEquals("find refs", fenced.thought);
+
+        AgentAction alt = AgentActionParser.parse("{\"tool\":\"open_url\",\"arguments\":{\"url\":\"https://example.com\"}}");
+        assertEquals("open_url", alt.tool);
+        assertEquals("https://example.com", alt.args.get("url"));
+
+        AgentAction done = AgentActionParser.parse("<think>All set</think>{\"complete\":true,\"final_answer\":\"**Summary** ready.\"}");
+        assertTrue(done.complete);
+        assertEquals("**Summary** ready.", done.finalAnswer);
+
+        AgentAction prose = AgentActionParser.parse("Here are the 3 key points from the article.");
+        assertTrue(prose.complete);
+        assertEquals("Here are the 3 key points from the article.", prose.finalAnswer);
+
+        assertEquals("Hello world", AgentActionParser.stripThinkTags("<think>internal</think>Hello world"));
+        assertEquals("", AgentActionParser.stripThinkTags("<think>still thinking..."));
+
+        assertTrue(AgentActionParser.isSensitiveFormField("user_password"));
+        assertTrue(AgentActionParser.isSensitiveFormField("otp_code"));
+        assertTrue(AgentActionParser.isSensitiveFormField("creditCardNumber"));
+        assertTrue(AgentActionParser.isSensitiveFormField("cvv"));
+        assertTrue(AgentActionParser.isSensitiveFormField("login pin"));
+        assertTrue(AgentActionParser.isSensitiveFormField("aadhaar_no"));
+        assertTrue(!AgentActionParser.isSensitiveFormField("full_name"));
+        assertTrue(!AgentActionParser.isSensitiveFormField("shipping_address"));
+        assertTrue(!AgentActionParser.isSensitiveFormField("opinion"));
+
+        AgentAction linkAct = AgentActionParser.chooseOfflineAction("extract all links", "https://example.com", 1, 0, new AgentMemory());
+        assertEquals("extract_links", linkAct.tool);
+        AgentAction tabAct = AgentActionParser.chooseOfflineAction("compare open tabs", "https://example.com", 3, 0, new AgentMemory());
+        assertEquals("list_tabs", tabAct.tool);
+        AgentAction tableAct = AgentActionParser.chooseOfflineAction("extract price table", "https://example.com", 1, 0, new AgentMemory());
+        assertEquals("extract_table", tableAct.tool);
+        AgentAction dlAct = AgentActionParser.chooseOfflineAction("check my downloads", "", 0, 0, new AgentMemory());
+        assertEquals("get_download_status", dlAct.tool);
+        AgentAction webAct = AgentActionParser.chooseOfflineAction("best privacy phone 2026", "", 0, 0, new AgentMemory());
+        assertEquals("search_web", webAct.tool);
     }
 
     static void testApprovalDeniedAndCancel() {

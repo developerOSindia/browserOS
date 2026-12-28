@@ -56,6 +56,11 @@ class ComposeHostActivity : ComponentActivity() {
         const val ROUTE_ONBOARDING = "onboarding"
         const val ROUTE_CONNECTIVITY = "connectivity"
         const val ROUTE_HUB = "hub"
+        const val ROUTE_AI_HUB = "ai_hub"
+        const val ROUTE_MCP = "mcp"
+        const val ROUTE_WORKFLOWS = "workflows"
+        const val ROUTE_EXTENSIONS = "extensions"
+        const val EXTRA_CURRENT_URL = "current_url"
 
         const val RESULT_THEME_CHANGED = "theme_changed"
         const val RESULT_CLEAR_DATA = "clear_data"
@@ -66,6 +71,7 @@ class ComposeHostActivity : ComponentActivity() {
         const val RESULT_OPEN_URL = "open_url"
         const val RESULT_SEARCH_WEB = "search_web"
         const val RESULT_HUB_ACTION = "hub_action"
+        const val RESULT_EXT_CHANGED = "ext_changed"
 
         @JvmStatic
         fun settingsIntent(context: Context, hindi: Boolean, guest: Boolean): Intent =
@@ -156,6 +162,34 @@ class ComposeHostActivity : ComponentActivity() {
             Intent(context, ComposeHostActivity::class.java)
                 .putExtra(EXTRA_ROUTE, ROUTE_HUB)
                 .putExtra(EXTRA_HINDI, hindi)
+
+        @JvmStatic
+        fun aiHubIntent(context: Context, hindi: Boolean, guest: Boolean): Intent =
+            Intent(context, ComposeHostActivity::class.java)
+                .putExtra(EXTRA_ROUTE, ROUTE_AI_HUB)
+                .putExtra(EXTRA_HINDI, hindi)
+                .putExtra(EXTRA_GUEST, guest)
+
+        @JvmStatic
+        fun mcpIntent(context: Context, hindi: Boolean, guest: Boolean): Intent =
+            Intent(context, ComposeHostActivity::class.java)
+                .putExtra(EXTRA_ROUTE, ROUTE_MCP)
+                .putExtra(EXTRA_HINDI, hindi)
+                .putExtra(EXTRA_GUEST, guest)
+
+        @JvmStatic
+        fun workflowsIntent(context: Context, hindi: Boolean): Intent =
+            Intent(context, ComposeHostActivity::class.java)
+                .putExtra(EXTRA_ROUTE, ROUTE_WORKFLOWS)
+                .putExtra(EXTRA_HINDI, hindi)
+
+        @JvmStatic
+        fun extensionsIntent(context: Context, hindi: Boolean, guest: Boolean, currentUrl: String): Intent =
+            Intent(context, ComposeHostActivity::class.java)
+                .putExtra(EXTRA_ROUTE, ROUTE_EXTENSIONS)
+                .putExtra(EXTRA_HINDI, hindi)
+                .putExtra(EXTRA_GUEST, guest)
+                .putExtra(EXTRA_CURRENT_URL, currentUrl)
 
         @JvmStatic
         fun privacyIntent(
@@ -314,8 +348,52 @@ class ComposeHostActivity : ComponentActivity() {
                             onOpenSettings = { activeRoute = ROUTE_SETTINGS },
                             onOpenDevTools = { activeRoute = ROUTE_DEVTOOLS },
                             onRequestAction = { action ->
+                                if (action == "extensions") activeRoute = ROUTE_EXTENSIONS
+                                else {
+                                    setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_HUB_ACTION, action))
+                                    finish()
+                                }
+                            }
+                        )
+
+                        ROUTE_AI_HUB -> AiHubComposeScreen(
+                            hindi = hindi,
+                            guest = guest,
+                            onBack = { finish() },
+                            onOpenRoute = { next -> activeRoute = next },
+                            onRequestAction = { action ->
                                 setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_HUB_ACTION, action))
                                 finish()
+                            }
+                        )
+
+                        ROUTE_MCP -> McpComposeScreen(
+                            hindi = hindi,
+                            guest = guest,
+                            onBack = { if (initialRoute == ROUTE_AI_HUB) activeRoute = ROUTE_AI_HUB else finish() }
+                        )
+
+                        ROUTE_WORKFLOWS -> WorkflowStudioComposeScreen(
+                            hindi = hindi,
+                            onBack = { if (initialRoute == ROUTE_AI_HUB) activeRoute = ROUTE_AI_HUB else finish() },
+                            onOpenInbox = { activeRoute = ROUTE_INBOX }
+                        )
+
+                        ROUTE_EXTENSIONS -> ExtensionsComposeScreen(
+                            hindi = hindi,
+                            guest = guest,
+                            currentUrl = intent.getStringExtra(EXTRA_CURRENT_URL) ?: "",
+                            onBack = { if (initialRoute == ROUTE_HUB) activeRoute = ROUTE_HUB else finish() },
+                            onImportZip = {
+                                setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_HUB_ACTION, "import_ext_zip"))
+                                finish()
+                            },
+                            onRunExtensionAction = { extId ->
+                                setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_HUB_ACTION, "ext:$extId"))
+                                finish()
+                            },
+                            onChanged = {
+                                setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_EXT_CHANGED, true))
                             }
                         )
 

@@ -1518,7 +1518,7 @@ public class Browser extends Activity {
     }
 
     void choose(List<String> labels, DialogInterface.OnClickListener action) {
-        new AlertDialog.Builder(this).setItems(labels.toArray(new String[0]),action).show();
+        new AlertDialog.Builder(this, theme.dialogTheme()).setItems(labels.toArray(new String[0]),action).show();
     }
 
     void openLocalModels() {
@@ -1550,12 +1550,7 @@ public class Browser extends Activity {
     }
 
     void openAiHub() {
-        new AiHubScreen(this, theme, hindi, guest, new AiHubScreen.Listener() {
-            @Override public void onOpenAgent() { openAgent(); }
-            @Override public void onOpenKnowledge() { openKnowledge(); }
-            @Override public void onOpenClassicChat() { ask(); }
-            @Override public void onOpenSettings() { openSettings(); }
-        }).show();
+        startActivityForResult(in.devos.browser.ui.compose.ComposeHostActivity.aiHubIntent(this, hindi, guest), REQ_COMPOSE_HOST);
     }
 
     void openKnowledge() {
@@ -1705,19 +1700,12 @@ public class Browser extends Activity {
     }
 
     void openExtensions() {
-        activeExtScreen = new ExtensionsScreen(this, theme, hindi, guest,
-            current == null ? "" : current.getUrl(), new ExtensionsScreen.Listener() {
-                @Override public void onImportZip() { pickExtensionZip(); }
-                @Override public void onOpenExtensionAction(String extensionId) {
-                    if ("browseros.privacy-shield".equals(extensionId)) protections();
-                    else if ("browseros.web-clipper".equals(extensionId)) saveArticleOffline();
-                    else if ("browseros.developer-tools".equals(extensionId)) startActivity(in.devos.browser.ui.compose.ComposeHostActivity.devToolsIntent(Browser.this, hindi));
-                }
-                @Override public void onExtensionsChanged() {
-                    if (current != null) current.reload();
-                }
-            });
-        activeExtScreen.show();
+        startActivityForResult(
+            in.devos.browser.ui.compose.ComposeHostActivity.extensionsIntent(
+                this, hindi, guest, current == null ? "" : (current.getUrl() == null ? "" : current.getUrl())
+            ),
+            REQ_COMPOSE_HOST
+        );
     }
 
     void openHub() {
@@ -1854,6 +1842,13 @@ public class Browser extends Activity {
                 String hubAction = data.getStringExtra(in.devos.browser.ui.compose.ComposeHostActivity.RESULT_HUB_ACTION);
                 if ("extensions".equals(hubAction)) openExtensions();
                 else if ("agent".equals(hubAction)) openAgent();
+                else if ("import_ext_zip".equals(hubAction)) pickExtensionZip();
+                else if ("ext:browseros.privacy-shield".equals(hubAction)) protections();
+                else if ("ext:browseros.web-clipper".equals(hubAction)) saveArticleOffline();
+                else if ("ext:browseros.developer-tools".equals(hubAction)) startActivity(in.devos.browser.ui.compose.ComposeHostActivity.devToolsIntent(this, hindi));
+                if (data.getBooleanExtra(in.devos.browser.ui.compose.ComposeHostActivity.RESULT_EXT_CHANGED, false) && current != null) {
+                    current.reload();
+                }
                 if (data.getBooleanExtra(in.devos.browser.ui.compose.ComposeHostActivity.RESULT_THEME_CHANGED, false)) {
                     recreate();
                     return;
@@ -2219,8 +2214,8 @@ public class Browser extends Activity {
             case "ai_hub": openAiHub(); break;
             case "agent": openAgent(); break;
             case "classic_ai": ask(); break;
-            case "mcp": new McpScreen(this, theme, hindi, guest).show(); break;
-            case "workflow_studio": new WorkflowStudioScreen(this, theme, hindi).show(); break;
+            case "mcp": startActivity(in.devos.browser.ui.compose.ComposeHostActivity.mcpIntent(this, hindi, guest)); break;
+            case "workflow_studio": startActivityForResult(in.devos.browser.ui.compose.ComposeHostActivity.workflowsIntent(this, hindi), REQ_COMPOSE_HOST); break;
             case "agent_inbox": startActivityForResult(in.devos.browser.ui.compose.ComposeHostActivity.inboxIntent(this, hindi), REQ_COMPOSE_HOST); break;
             case "connectivity": startActivity(in.devos.browser.ui.compose.ComposeHostActivity.connectivityIntent(this, hindi)); break;
             case "knowledge": openKnowledge(); break;
@@ -2248,6 +2243,14 @@ public class Browser extends Activity {
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackground(SpatialEffects.glassCard(theme.isDark() ? 0xf20b0f18 : 0xf6f6f7fb, theme.border, dp(26), dp(1)));
         panel.setPadding(dp(14), dp(12), dp(14), dp(18));
+
+        // Subtle Apple bottom-sheet drag handle
+        View grabber = new View(this);
+        grabber.setBackground(round(theme.isDark() ? 0x44FFFFFF : 0x33000000, 3));
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(40), dp(4));
+        glp.gravity = Gravity.CENTER_HORIZONTAL;
+        glp.bottomMargin = dp(10);
+        panel.addView(grabber, glp);
 
         TextView sheetTitle = new TextView(this);
         sheetTitle.setText(t("browserOS — All Features","browserOS — सभी सुविधाएँ"));
@@ -2304,6 +2307,8 @@ public class Browser extends Activity {
         Window window = sheet.getWindow();
         window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         window.setGravity(Gravity.BOTTOM);
+        window.setWindowAnimations(R.style.AppleSheetAnimation);
+        window.setDimAmount(0.50f);
         window.setLayout(-1, Math.round(getResources().getDisplayMetrics().heightPixels * 0.86f));
         sheet.show();
     }

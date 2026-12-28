@@ -62,7 +62,7 @@ public final class AiHubScreen {
 
         addCard(list, t("Run AI on Phone (Qwen / Llama)", "फ़ोन पर AI चलाएँ (Qwen / Llama)"),
             t("Download quantized GGUF models, manage storage, and connect localhost server", "मॉडल डाउनलोड करें और ऑफ़लाइन सेटअप करें"),
-            () -> new LocalModelsScreen(activity, theme, hindi).show());
+            () -> new LocalModelsScreen(activity, theme, hindi, () -> { dialog.dismiss(); listener.onOpenClassicChat(); }).show());
         addCard(list, t("Autonomous Agent", "स्वायत्त एजेंट"),
             t("Research, summarize, and run permission-checked browser tasks", "अनुमति-आधारित शोध और ब्राउज़र कार्य"),
             () -> { dialog.dismiss(); listener.onOpenAgent(); });
@@ -127,7 +127,7 @@ public final class AiHubScreen {
     }
 
     private void showModels() {
-        new LocalModelsScreen(activity, theme, hindi).show();
+        new LocalModelsScreen(activity, theme, hindi, () -> { dialog.dismiss(); listener.onOpenClassicChat(); }).show();
     }
 
     private void showSkills() {

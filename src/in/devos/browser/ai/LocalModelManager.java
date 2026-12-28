@@ -92,10 +92,35 @@ public final class LocalModelManager {
     }
 
     private final File modelsDir;
+    private final Context appContext;
 
     public LocalModelManager(Context context) {
-        this.modelsDir = new File(context.getFilesDir(), "local-models");
+        this.appContext = context.getApplicationContext();
+        this.modelsDir = new File(this.appContext.getFilesDir(), "local-models");
         this.modelsDir.mkdirs();
+    }
+
+    public static DownloadableModel findById(String id) {
+        if (id == null) return null;
+        for (DownloadableModel m : CATALOG) {
+            if (m.id.equals(id)) return m;
+        }
+        return null;
+    }
+
+    public String getActiveModelId() {
+        return appContext.getSharedPreferences("devos_local_models", Context.MODE_PRIVATE)
+                .getString("active_model_id", "");
+    }
+
+    public void setActiveModelId(String id) {
+        appContext.getSharedPreferences("devos_local_models", Context.MODE_PRIVATE)
+                .edit().putString("active_model_id", id == null ? "" : id).apply();
+    }
+
+    public DownloadableModel getActiveModel() {
+        DownloadableModel m = findById(getActiveModelId());
+        return (m != null && isDownloaded(m)) ? m : null;
     }
 
     public File getModelsDir() {

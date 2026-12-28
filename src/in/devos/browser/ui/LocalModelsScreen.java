@@ -1,320 +1,488 @@
 package in.devos.browser.ui;
 
 import android.app.*;
-import android.content.ClipData;
-import android.content.ClipboardManager;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.text.format.Formatter;
 import android.view.*;
 import android.widget.*;
 import in.devos.browser.ai.*;
-import java.io.File;
 import java.util.*;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Guided, self-explanatory Local Models & On-Phone Setup Manager.
- * Helps users pick a compatible model (e.g. Qwen2.5 0.5B / 1.5B), download with pause/resume,
- * inspect/delete stored weights, copy the exact Termux/llama-server command, and test connection.
+ * Redesigned Local AI Models manager:
+ * - True background downloads via ModelDownloadService (keep going when minimized/closed)
+ * - Live per-card horizontal progress bar, speed, Pause/Resume, and "Download All"
+ * - Single-click "Use Model" (activates model, sets LOCAL provider, copies command, opens chat if online)
+ * - Light, Dark, and AMOLED developerOS design tokens
  */
 public final class LocalModelsScreen {
     private final Activity activity;
     private final Theme theme;
     private final boolean hindi;
+    private final Runnable onOpenChat;
     private final LocalModelManager manager;
     private final DeviceCapabilityManager.Profile device;
     private final Dialog dialog;
     private final LinearLayout body;
-    private final TextView storageInfo;
-    private final Map<String, AtomicBoolean> activeCancels = new HashMap<>();
-    private final Map<String, String> liveStatus = new HashMap<>();
+    private final TextView ramChip, diskChip, activeChip, bgBanner;
+    private final Button downloadAllBtn;
+    private Map<String, ModelDownloadService.Status> liveStates = new LinkedHashMap<>();
+
+    private final ModelDownloadService.Listener serviceListener;
 
     public LocalModelsScreen(Activity activity, Theme theme, boolean hindi) {
+        this(activity, theme, hindi, null);
+    }
+
+    public LocalModelsScreen(Activity activity, Theme theme, boolean hindi, Runnable onOpenChat) {
         this.activity = activity;
         this.theme = theme;
         this.hindi = hindi;
+        this.onOpenChat = onOpenChat;
         this.manager = new LocalModelManager(activity);
         this.device = DeviceCapabilityManager.inspect(activity);
         this.dialog = new Dialog(activity, theme.isDark()
-            ? android.R.style.Theme_Material_NoActionBar
-            : android.R.style.Theme_Material_Light_NoActionBar);
+                ? android.R.style.Theme_Material_NoActionBar
+                : android.R.style.Theme_Material_Light_NoActionBar);
 
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(theme.bg);
-        root.setPadding(dp(14), dp(8), dp(14), dp(12));
+        root.setPadding(dp(14), dp(8), dp(14), dp(10));
 
+        // Clean header with back, title/subtitle, and one-tap Download All button
         LinearLayout top = new LinearLayout(activity);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(btn("‹", () -> {
-            for (AtomicBoolean flag : activeCancels.values()) flag.set(true);
-            dialog.dismiss();
-        }), dp(48), dp(48));
-        top.addView(label(t("Run AI on Phone", "फ़ोन पर AI चलाएँ"), 19, true),
-            new LinearLayout.LayoutParams(0, -2, 1));
-        root.addView(top, -1, dp(52));
+        top.addView(iconBtn("‹", dialog::dismiss), dp(44), dp(44));
+        LinearLayout titleWrap = new LinearLayout(activity);
+        titleWrap.setOrientation(LinearLayout.VERTICAL);
+        titleWrap.addView(label(t("Local AI Models", "लोकल AI मॉडल"), 19, true, theme.text));
+        TextView sub = label(t("Offline · Background · 1-tap use", "ऑफ़लाइन · बैकग्राउंड · 1-टैप"), 11, false, Theme.BRAND_CYAN);
+        sub.setSingleLine();
+        titleWrap.addView(sub);
+        top.addView(titleWrap, new LinearLayout.LayoutParams(0, -2, 1));
+        downloadAllBtn = accentPill(t("Download All", "सभी डाउनलोड"), this::downloadAllMissing);
+        top.addView(downloadAllBtn, new LinearLayout.LayoutParams(-2, dp(36)));
+        root.addView(top, -1, dp(56));
 
-        storageInfo = label("", 12, false);
-        storageInfo.setTextColor(theme.textMuted);
-        storageInfo.setBackground(theme.round(theme.surface, dp(12)));
-        storageInfo.setPadding(dp(14), dp(10), dp(14), dp(10));
-        LinearLayout.LayoutParams silp = new LinearLayout.LayoutParams(-1, -2);
-        silp.bottomMargin = dp(10);
-        root.addView(storageInfo, silp);
+        // Compact 3-chip device stats row
+        LinearLayout stats = new LinearLayout(activity);
+        stats.setPadding(0, dp(6), 0, dp(8));
+        ramChip = statChip(t("RAM", "RAM"), "—", Theme.BRAND_CYAN);
+        diskChip = statChip(t("FREE", "खाली"), "—", Theme.BRAND_ORANGE);
+        activeChip = statChip(t("ACTIVE", "सक्रिय"), "—", 0xff10b981);
+        stats.addView(wrapChip(ramChip, t("Free RAM", "खाली RAM")), new LinearLayout.LayoutParams(0, -2, 1));
+        stats.addView(spacer(8));
+        stats.addView(wrapChip(diskChip, t("Storage", "स्टोरेज")), new LinearLayout.LayoutParams(0, -2, 1));
+        stats.addView(spacer(8));
+        stats.addView(wrapChip(activeChip, t("Active", "सक्रिय")), new LinearLayout.LayoutParams(0, -2, 1));
+        root.addView(stats, -1, -2);
+
+        // Live background download status banner (shown only when active)
+        bgBanner = label("", 12, true, Color.WHITE);
+        bgBanner.setGravity(Gravity.CENTER_VERTICAL);
+        bgBanner.setPadding(dp(12), dp(8), dp(12), dp(8));
+        bgBanner.setBackground(theme.round(0xff0f3d2e, dp(10)));
+        bgBanner.setVisibility(View.GONE);
+        LinearLayout.LayoutParams bblp = new LinearLayout.LayoutParams(-1, -2);
+        bblp.bottomMargin = dp(8);
+        root.addView(bgBanner, bblp);
 
         ScrollView scroll = new ScrollView(activity);
         body = new LinearLayout(activity);
         body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(0, dp(2), 0, dp(12));
         scroll.addView(body);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
         dialog.setContentView(root);
+        this.serviceListener = snap -> {
+            this.liveStates = snap;
+            if (dialog.isShowing()) refresh();
+        };
+        dialog.setOnDismissListener(d -> ModelDownloadService.removeListener(serviceListener));
     }
 
     public void show() {
         dialog.show();
+        ModelDownloadService.addListener(serviceListener);
         refresh();
     }
 
     private void refresh() {
-        String used = Formatter.formatShortFileSize(activity, manager.totalUsedBytes());
-        storageInfo.setText(
-            t("Your phone: ", "आपका फ़ोन: ") + device.availRamMb + " / " + device.totalRamMb + " MB RAM  ·  " +
-            device.cpuAbi + "  ·  " + manager.freeStorageMb() + t(" MB free", " MB खाली") + "\n" +
-            t("Model storage used: ", "मॉडल स्टोरेज: ") + used + "  ·  " +
-            t("Recommended: ", "सुझाव: ") + device.recommendedTier());
+        ramChip.setText(device.availRamMb + " MB");
+        diskChip.setText(manager.freeStorageMb() + " MB");
+        LocalModelManager.DownloadableModel activeModel = manager.getActiveModel();
+        activeChip.setText(activeModel == null ? t("None", "कोई नहीं") : shortName(activeModel.name));
+
+        int activeDownloads = ModelDownloadService.activeCount();
+        if (activeDownloads > 0) {
+            bgBanner.setVisibility(View.VISIBLE);
+            bgBanner.setText(t("⬇ " + activeDownloads + " download(s) running in background — safe to minimize browserOS",
+                    "⬇ " + activeDownloads + " डाउनलोड बैकग्राउंड में चल रहे हैं — ऐप बंद होने पर भी जारी रहेंगे"));
+            downloadAllBtn.setText(t("Pause All", "सभी रोकें"));
+            downloadAllBtn.setOnClickListener(v -> ModelDownloadService.pauseAll(activity));
+        } else {
+            bgBanner.setVisibility(View.GONE);
+            downloadAllBtn.setText(t("Download All", "सभी डाउनलोड"));
+            downloadAllBtn.setOnClickListener(v -> downloadAllMissing());
+        }
 
         body.removeAllViews();
 
-        // Step-by-step Quick Setup Guide Card
-        LinearLayout guide = card();
-        TextView gTitle = label(t("3-Step Local AI Setup (Qwen / Llama / SmolLM)", "फ़ोन पर मॉडल चलाने के 3 चरण"), 15, true);
-        gTitle.setTextColor(Theme.BRAND_CYAN);
-        guide.addView(gTitle);
-        TextView gBody = label(t(
-            "1. Download a compatible GGUF model below (Qwen2.5 0.5B recommended first).\n" +
-            "2. Run it locally using Termux llama-server (or Ollama / LM Studio on PC/LAN).\n" +
-            "3. Tap 'Connect & Test Server' below — browserOS AI will use your phone offline!",
-            "1. नीचे से छोटा GGUF मॉडल डाउनलोड करें (पहले Qwen2.5 0.5B चुनें)।\n" +
-            "2. Termux में llama-server चलाएँ (या Ollama से जोड़ें)।\n" +
-            "3. नीचे 'सर्वर जाँचें व जोड़ें' दबाएँ — browserOS ऑफ़लाइन चलेगा!"), 13, false);
-        gBody.setTextColor(theme.textMuted);
-        gBody.setPadding(0, dp(4), 0, dp(10));
-        guide.addView(gBody);
+        // Active model quick-launch card
+        if (activeModel != null) {
+            LinearLayout activeCard = card(0xff0b2920, 0xff10b981);
+            activeCard.addView(label(t("READY TO USE · ACTIVE MODEL", "उपयोग के लिए तैयार"), 10, true, 0xff6ee7b7));
+            LinearLayout aRow = new LinearLayout(activity);
+            aRow.setGravity(Gravity.CENTER_VERTICAL);
+            aRow.setPadding(0, dp(4), 0, 0);
+            TextView aName = label(activeModel.name, 15, true, Color.WHITE);
+            aRow.addView(aName, new LinearLayout.LayoutParams(0, -2, 1));
+            Button useNow = pill(t("▶ Use Now", "▶ खोलें"), 0xff10b981, Color.BLACK, () -> useModelOneClick(activeModel));
+            aRow.addView(useNow, new LinearLayout.LayoutParams(-2, dp(36)));
+            activeCard.addView(aRow);
+            addCard(activeCard);
+        }
 
-        LinearLayout guideBtns = new LinearLayout(activity);
-        Button copyCmd = accentBtn(t("Copy Command", "कमांड कॉपी"), () -> copyTermuxCmd("qwen2.5-0.5b-instruct-q4_k_m.gguf"));
-        Button testSrv = outlineBtn(t("Connect & Test", "जाँचें व जोड़ें"), this::testAndConnect);
-        guideBtns.addView(copyCmd, new LinearLayout.LayoutParams(0, dp(42), 1));
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, dp(42), 1);
-        tlp.leftMargin = dp(8);
-        guideBtns.addView(testSrv, tlp);
-        guide.addView(guideBtns, -1, -2);
-        addCardView(guide);
-
-        // Catalog header
-        TextView hdr = label(t("Downloadable Open-Weight Models", "डाउनलोड करने योग्य मॉडल"), 14, true);
-        hdr.setPadding(dp(4), dp(8), dp(4), dp(6));
-        body.addView(hdr);
-
+        // Model cards
         for (LocalModelManager.DownloadableModel m : LocalModelManager.CATALOG) {
-            boolean done = manager.isDownloaded(m);
-            boolean fits = device.safeModelRamBudgetMb >= m.minRamBudgetMb && manager.freeStorageMb() >= (m.sizeMb + 300);
-            long partial = manager.partialBytes(m);
-            boolean active = activeCancels.containsKey(m.id);
+            addModelCard(m, activeModel != null && activeModel.id.equals(m.id));
+        }
 
-            LinearLayout c = card();
-            TextView badge = label(
-                (done ? t("INSTALLED  ·  ", "इंस्टॉल्ड  ·  ") : (fits ? t("FITS YOUR PHONE  ·  ", "आपके फ़ोन के लिए सही  ·  ") : t("MAY BE HEAVY  ·  ", "भारी हो सकता है  ·  "))) +
-                m.sizeMb + " MB  ·  " + m.license, 11, true);
-            badge.setTextColor(done ? 0xff10b981 : (fits ? Theme.BRAND_CYAN : Theme.BRAND_ORANGE));
-            c.addView(badge);
+        // Honest footer explaining local server requirement
+        TextView foot = label(t(
+                "Tip: Tap 'Use Model' after any download to select it, configure localhost (127.0.0.1:8080), copy the start command, and open AI Chat if running. Built-in in-process llama.cpp requires Android NDK (not bundled yet).",
+                "सुझाव: डाउनलोड के बाद 'मॉडल उपयोग करें' दबाएँ — मॉडल सेट होगा, कमांड कॉपी होगी और सर्वर चालू होने पर चैट खुल जाएगी।"),
+                11, false, theme.textMuted);
+        foot.setPadding(dp(4), dp(6), dp(4), dp(4));
+        body.addView(foot);
+    }
 
-            c.addView(label(m.name, 16, true));
-            TextView desc = label(m.description(hindi), 13, false);
-            desc.setTextColor(theme.textMuted);
-            desc.setPadding(0, dp(2), 0, dp(6));
-            c.addView(desc);
+    private void addModelCard(LocalModelManager.DownloadableModel m, boolean isActive) {
+        boolean done = manager.isDownloaded(m);
+        boolean fits = device.safeModelRamBudgetMb >= m.minRamBudgetMb && manager.freeStorageMb() >= (m.sizeMb + 300);
+        long partial = manager.partialBytes(m);
+        ModelDownloadService.Status st = liveStates.get(m.id);
+        boolean running = st != null && (st.state == ModelDownloadService.State.DOWNLOADING || st.state == ModelDownloadService.State.QUEUED);
 
-            String status = liveStatus.get(m.id);
-            if (status != null) {
-                TextView st = label(status, 12, true);
-                st.setTextColor(Theme.BRAND_ORANGE);
-                st.setPadding(0, 0, 0, dp(6));
-                c.addView(st);
-            } else if (!done && partial > 0) {
-                TextView st = label(t("Paused at ", "रुका हुआ: ") + Formatter.formatShortFileSize(activity, partial), 12, false);
-                st.setTextColor(Theme.BRAND_ORANGE);
-                st.setPadding(0, 0, 0, dp(6));
-                c.addView(st);
-            }
+        int stroke = isActive ? 0xff10b981 : (running ? Theme.BRAND_ORANGE : theme.border);
+        LinearLayout c = card(theme.surface, stroke);
 
-            LinearLayout actions = new LinearLayout(activity);
-            if (done) {
-                Button runCmd = accentBtn(t("Copy Run Command", "चलाने की कमांड"), () -> copyTermuxCmd(m.filename));
-                Button verify = outlineBtn(t("Delete", "हटाएँ"), () -> confirmDelete(m));
-                actions.addView(runCmd, new LinearLayout.LayoutParams(0, dp(40), 2));
-                LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(0, dp(40), 1);
-                vlp.leftMargin = dp(8);
-                actions.addView(verify, vlp);
-            } else if (active) {
-                Button pause = outlineBtn(t("Pause Download", "रोकें"), () -> {
-                    AtomicBoolean flag = activeCancels.get(m.id);
-                    if (flag != null) flag.set(true);
-                });
-                actions.addView(pause, -1, dp(40));
+        // Top badge row
+        LinearLayout badgeRow = new LinearLayout(activity);
+        badgeRow.setGravity(Gravity.CENTER_VERTICAL);
+        String badgeText;
+        int badgeColor;
+        if (isActive) {
+            badgeText = t("ACTIVE", "सक्रिय");
+            badgeColor = 0xff10b981;
+        } else if (done) {
+            badgeText = t("READY", "तैयार");
+            badgeColor = 0xff10b981;
+        } else if (st != null && st.state == ModelDownloadService.State.DOWNLOADING) {
+            badgeText = t("DOWNLOADING · ", "डाउनलोड · ") + st.percent + "%";
+            badgeColor = Theme.BRAND_ORANGE;
+        } else if (st != null && st.state == ModelDownloadService.State.QUEUED) {
+            badgeText = t("QUEUED", "कतार में");
+            badgeColor = Theme.BRAND_CYAN;
+        } else if (partial > 0) {
+            badgeText = t("PAUSED", "रुका हुआ");
+            badgeColor = Theme.BRAND_ORANGE;
+        } else if (fits) {
+            badgeText = t("RECOMMENDED", "सुझाया गया");
+            badgeColor = Theme.BRAND_CYAN;
+        } else {
+            badgeText = t("HEAVY FOR RAM", "भारी मॉडल");
+            badgeColor = Theme.BRAND_RED;
+        }
+        badgeRow.addView(chipBadge(badgeText, badgeColor));
+        View fill = new View(activity);
+        badgeRow.addView(fill, new LinearLayout.LayoutParams(0, 1, 1));
+        badgeRow.addView(label(m.sizeMb + " MB · " + m.license, 11, false, theme.textMuted));
+        c.addView(badgeRow);
+
+        TextView name = label(m.name, 16, true, theme.text);
+        name.setPadding(0, dp(6), 0, 0);
+        c.addView(name);
+        TextView desc = label(m.description(hindi), 12, false, theme.textMuted);
+        desc.setPadding(0, dp(2), 0, dp(8));
+        c.addView(desc);
+
+        // Live horizontal progress bar when downloading, queued, or partially downloaded
+        if (!done && (running || partial > 0)) {
+            int pct = running ? st.percent : (int) Math.min(99, (partial * 100L) / Math.max(1L, m.sizeMb * 1024L * 1024L));
+            ProgressBar bar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
+            bar.setMax(100);
+            bar.setProgress(pct);
+            bar.setProgressTintList(ColorStateList.valueOf(running ? Theme.BRAND_ORANGE : Theme.BRAND_CYAN));
+            bar.setProgressBackgroundTintList(ColorStateList.valueOf(theme.surfaceAlt));
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, dp(6));
+            blp.bottomMargin = dp(4);
+            c.addView(bar, blp);
+
+            String detail;
+            if (st != null && st.state == ModelDownloadService.State.DOWNLOADING) {
+                detail = Formatter.formatShortFileSize(activity, st.downloadedBytes) + " / "
+                        + Formatter.formatShortFileSize(activity, st.totalBytes)
+                        + (st.bytesPerSec > 0 ? " · " + Formatter.formatShortFileSize(activity, st.bytesPerSec) + "/s" : "");
+            } else if (st != null && st.state == ModelDownloadService.State.QUEUED) {
+                detail = t("Waiting in background queue…", "बैकग्राउंड कतार में…");
             } else {
-                String dlLabel = partial > 0
-                    ? t("Resume Download", "जारी रखें")
-                    : t("Download (", "डाउनलोड (") + m.sizeMb + " MB)";
-                Button dl = accentBtn(dlLabel, () -> startDownload(m));
-                actions.addView(dl, -1, dp(40));
+                detail = t("Saved ", "सहेजा गया: ") + Formatter.formatShortFileSize(activity, partial) + " / ~" + m.sizeMb + " MB";
             }
-            c.addView(actions, -1, -2);
-            addCardView(c);
+            TextView dt = label(detail, 11, false, theme.textMuted);
+            dt.setPadding(0, 0, 0, dp(8));
+            c.addView(dt);
+        } else if (st != null && st.state == ModelDownloadService.State.ERROR && !st.message.isEmpty()) {
+            TextView err = label("⚠ " + st.message, 11, false, Theme.BRAND_RED);
+            err.setPadding(0, 0, 0, dp(8));
+            c.addView(err);
+        }
+
+        // Action row
+        LinearLayout actions = new LinearLayout(activity);
+        if (done) {
+            Button useBtn = isActive
+                    ? pill(t("✓ Active · Open Chat", "✓ सक्रिय · चैट खोलें"), 0xff10b981, Color.BLACK, () -> useModelOneClick(m))
+                    : accentPill(t("▶ Use Model", "▶ मॉडल उपयोग करें"), () -> useModelOneClick(m));
+            Button delBtn = ghostPill(t("Delete", "हटाएँ"), () -> confirmDelete(m));
+            actions.addView(useBtn, new LinearLayout.LayoutParams(0, dp(42), 2.3f));
+            actions.addView(spacer(8));
+            actions.addView(delBtn, new LinearLayout.LayoutParams(0, dp(42), 1f));
+        } else if (running) {
+            Button pauseBtn = ghostPill(t("Pause", "रोकें"), () -> ModelDownloadService.pause(activity, m.id));
+            actions.addView(pauseBtn, -1, dp(40));
+        } else if (partial > 0) {
+            Button resumeBtn = accentPill(t("▶ Resume in Background", "▶ बैकग्राउंड में जारी रखें"), () -> startSingle(m));
+            Button clearBtn = ghostPill(t("Clear", "हटाएँ"), () -> confirmDelete(m));
+            actions.addView(resumeBtn, new LinearLayout.LayoutParams(0, dp(42), 2.3f));
+            actions.addView(spacer(8));
+            actions.addView(clearBtn, new LinearLayout.LayoutParams(0, dp(42), 1f));
+        } else {
+            Button dlBtn = accentPill(t("⬇ Download in Background (" + m.sizeMb + " MB)", "⬇ डाउनलोड (" + m.sizeMb + " MB)"), () -> startSingle(m));
+            actions.addView(dlBtn, -1, dp(42));
+        }
+        c.addView(actions, -1, -2);
+        addCard(c);
+    }
+
+    private void requestNotifPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= 33
+                && activity.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            activity.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, 4202);
         }
     }
 
-    private void startDownload(LocalModelManager.DownloadableModel model) {
-        new AlertDialog.Builder(activity)
-            .setTitle(t("Download model?", "मॉडल डाउनलोड करें?"))
-            .setMessage(model.name + "\nSize: ~" + model.sizeMb + " MB\nLicense: " + model.license +
-                "\n\n" + t("Tip: Use Wi-Fi for large model files. You can pause and resume anytime.",
-                           "सुझाव: बड़े मॉडल के लिए Wi-Fi का उपयोग करें। आप कभी भी रोक कर जारी रख सकते हैं।"))
-            .setNegativeButton(t("Cancel", "रद्द करें"), null)
-            .setPositiveButton(t("Download", "डाउनलोड"), (d, i) -> {
-                AtomicBoolean cancel = new AtomicBoolean(false);
-                activeCancels.put(model.id, cancel);
-                liveStatus.put(model.id, t("Starting download…", "डाउनलोड शुरू हो रहा है…"));
-                refresh();
-                manager.download(model, cancel, new LocalModelManager.ProgressListener() {
-                    @Override public void onProgress(long downloadedBytes, long totalBytes, int percent) {
-                        activity.runOnUiThread(() -> {
-                            liveStatus.put(model.id, percent + "%  (" +
-                                Formatter.formatShortFileSize(activity, downloadedBytes) + " / " +
-                                Formatter.formatShortFileSize(activity, totalBytes) + ")");
-                            refresh();
-                        });
-                    }
-                    @Override public void onComplete(File file) {
-                        activity.runOnUiThread(() -> {
-                            activeCancels.remove(model.id);
-                            liveStatus.put(model.id, t("Ready! Saved to app storage.", "तैयार! मॉडल सहेजा गया।"));
-                            Toast.makeText(activity, model.name + " ready!", Toast.LENGTH_LONG).show();
-                            refresh();
-                        });
-                    }
-                    @Override public void onError(String message) {
-                        activity.runOnUiThread(() -> {
-                            activeCancels.remove(model.id);
-                            liveStatus.put(model.id, message);
-                            refresh();
-                        });
-                    }
-                });
-            }).show();
+    private void startSingle(LocalModelManager.DownloadableModel m) {
+        requestNotifPermissionIfNeeded();
+        ModelDownloadService.enqueue(activity, m.id);
+        Toast.makeText(activity, t("Downloading in background: ", "बैकग्राउंड डाउनलोड शुरू: ") + m.name, Toast.LENGTH_SHORT).show();
+    }
+
+    private void downloadAllMissing() {
+        requestNotifPermissionIfNeeded();
+        ArrayList<String> ids = new ArrayList<>();
+        for (LocalModelManager.DownloadableModel m : LocalModelManager.CATALOG) {
+            if (!manager.isDownloaded(m)) ids.add(m.id);
+        }
+        if (ids.isEmpty()) {
+            Toast.makeText(activity, t("All models are already downloaded!", "सभी मॉडल पहले से डाउनलोड हैं!"), Toast.LENGTH_SHORT).show();
+            return;
+        }
+        ModelDownloadService.enqueueAll(activity, ids);
+        Toast.makeText(activity, t("Queued " + ids.size() + " model(s) in background", ids.size() + " मॉडल कतार में जोड़े गए"), Toast.LENGTH_SHORT).show();
+    }
+
+    /** Single-click activation: sets active model, configures LOCAL provider, copies start cmd, checks health & opens chat if online. */
+    private void useModelOneClick(LocalModelManager.DownloadableModel model) {
+        manager.setActiveModelId(model.id);
+        AiProvider p = new AiProvider(activity, false);
+        p.setSelectedKind(AiProvider.Kind.LOCAL);
+        p.setEndpoint(AiProvider.Kind.LOCAL, "http://127.0.0.1:8080/v1/chat/completions");
+        p.setModel(AiProvider.Kind.LOCAL, model.filename);
+        String cmd = copyTermuxCmdSilent(model.filename);
+        refresh();
+
+        Toast.makeText(activity, t("Activating ", "सक्रिय हो रहा है: ") + shortName(model.name) + "…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            String status = LocalModelManager.testLocalServer("http://127.0.0.1:8080");
+            boolean online = status.startsWith("ONLINE");
+            activity.runOnUiThread(() -> {
+                if (online) {
+                    Toast.makeText(activity, t("Connected! Opening AI Chat…", "जुड़ गया! चैट खुल रही है…"), Toast.LENGTH_SHORT).show();
+                    dialog.dismiss();
+                    if (onOpenChat != null) onOpenChat.run();
+                } else {
+                    showReadyDialog(model, cmd);
+                }
+            });
+        }).start();
+    }
+
+    private void showReadyDialog(LocalModelManager.DownloadableModel model, String cmd) {
+        Intent termux = activity.getPackageManager().getLaunchIntentForPackage("com.termux");
+        AlertDialog.Builder b = new AlertDialog.Builder(activity)
+                .setTitle(t("Model Selected · Start Local Engine", "मॉडल चुना गया · सर्वर चालू करें"))
+                .setMessage(t(
+                        model.name + " is now active in browserOS.\n\n"
+                                + "Start command (already copied!):\n" + cmd
+                                + "\n\nPaste in Termux to run completely offline, then tap 'Check & Open Chat'. "
+                                + "(Built-in in-process llama.cpp requires Android NDK, not bundled in this APK.)",
+                        model.name + " अब सक्रिय है।\n\nकमांड कॉपी हो गई है:\n" + cmd
+                                + "\n\nTermux में चलाएँ और फिर 'जाँचें व चैट खोलें' दबाएँ।"))
+                .setNegativeButton(t("Close", "बंद करें"), null)
+                .setPositiveButton(t("Check & Open Chat", "जाँचें व चैट खोलें"), (d, i) -> useModelOneClick(model));
+        if (termux != null) {
+            b.setNeutralButton(t("Open Termux", "Termux खोलें"), (d, i) -> activity.startActivity(termux));
+        } else {
+            b.setNeutralButton(t("Copy Again", "फिर कॉपी"), (d, i) -> {
+                copyTermuxCmdSilent(model.filename);
+                Toast.makeText(activity, t("Command copied", "कमांड कॉपी हुई"), Toast.LENGTH_SHORT).show();
+            });
+        }
+        b.show();
+    }
+
+    private String copyTermuxCmdSilent(String filename) {
+        String cmd = "pkg install -y llama-cpp && llama-server -m ~/" + filename
+                + " --host 127.0.0.1 --port 8080 -c 2048 -t 4";
+        ClipboardManager cm = activity.getSystemService(ClipboardManager.class);
+        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("llama-server", cmd));
+        return cmd;
     }
 
     private void confirmDelete(LocalModelManager.DownloadableModel m) {
         new AlertDialog.Builder(activity)
-            .setTitle(t("Delete model?", "मॉडल हटाएँ?"))
-            .setMessage(m.name + " (" + m.sizeMb + " MB)")
-            .setNegativeButton(t("Cancel", "रद्द करें"), null)
-            .setPositiveButton(t("Delete", "हटाएँ"), (d, i) -> {
-                manager.deleteModel(m.filename);
-                liveStatus.remove(m.id);
-                refresh();
-            }).show();
+                .setTitle(t("Delete model?", "मॉडल हटाएँ?"))
+                .setMessage(m.name + " (" + m.sizeMb + " MB)")
+                .setNegativeButton(t("Cancel", "रद्द करें"), null)
+                .setPositiveButton(t("Delete", "हटाएँ"), (d, i) -> {
+                    ModelDownloadService.pause(activity, m.id);
+                    if (m.id.equals(manager.getActiveModelId())) manager.setActiveModelId("");
+                    manager.deleteModel(m.filename);
+                    refresh();
+                }).show();
     }
 
-    private void copyTermuxCmd(String filename) {
-        String cmd = "pkg install -y llama-cpp && llama-server -m ~/" + filename +
-            " --host 127.0.0.1 --port 8080 -c 2048 -t 4";
-        ClipboardManager cm = activity.getSystemService(ClipboardManager.class);
-        if (cm != null) {
-            cm.setPrimaryClip(ClipData.newPlainText("llama-server", cmd));
-        }
-        new AlertDialog.Builder(activity)
-            .setTitle(t("Setup Command Copied", "कमांड कॉपी हो गई"))
-            .setMessage(t("Paste this in Termux to run your model on localhost (no internet needed after install):\n\n",
-                          "मॉडल चलाने के लिए यह कमांड Termux में पेस्ट करें:\n\n") + cmd)
-            .setPositiveButton(t("OK", "ठीक है"), null)
-            .show();
+    private static String shortName(String full) {
+        int p = full.indexOf(" Instruct");
+        return p > 0 ? full.substring(0, p) : full;
     }
 
-    private void testAndConnect() {
-        Toast.makeText(activity, t("Checking 127.0.0.1:8080…", "127.0.0.1:8080 जाँच रहे हैं…"), Toast.LENGTH_SHORT).show();
-        new Thread(() -> {
-            String result = LocalModelManager.testLocalServer("http://127.0.0.1:8080");
-            boolean ok = result.startsWith("ONLINE");
-            if (ok) {
-                AiProvider p = new AiProvider(activity, false);
-                p.setSelectedKind(AiProvider.Kind.LOCAL);
-                p.setEndpoint(AiProvider.Kind.LOCAL, "http://127.0.0.1:8080/v1/chat/completions");
-            }
-            activity.runOnUiThread(() -> new AlertDialog.Builder(activity)
-                .setTitle(ok ? t("Connected to Local AI!", "लोकल AI जुड़ गया!") : t("Local Server Not Running", "लोकल सर्वर चालू नहीं है"))
-                .setMessage(ok
-                    ? t("http://127.0.0.1:8080 is online and selected as your default AI provider in browserOS.",
-                        "http://127.0.0.1:8080 चालू है और browserOS में सेट हो गया है।")
-                    : t("Status: " + result + "\n\nStart llama-server in Termux (tap 'Copy Setup Command') or run Ollama on port 11434, then tap Connect & Test again.",
-                        "स्थिति: " + result + "\n\nTermux में llama-server चालू करें और फिर जाँचें।"))
-                .setPositiveButton(t("OK", "ठीक है"), null)
-                .show());
-        }).start();
+    private LinearLayout wrapChip(TextView value, String caption) {
+        LinearLayout box = new LinearLayout(activity);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER);
+        box.setBackground(theme.round(theme.surface, dp(12)));
+        box.setPadding(dp(8), dp(8), dp(8), dp(8));
+        box.addView(value);
+        box.addView(label(caption, 10, false, theme.textMuted));
+        return box;
     }
 
-    private LinearLayout card() {
+    private TextView statChip(String unused, String val, int color) {
+        TextView tv = label(val, 13, true, color);
+        tv.setSingleLine();
+        tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        return tv;
+    }
+
+    private TextView chipBadge(String text, int color) {
+        TextView b = label(text, 10, true, color);
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor((color & 0x00ffffff) | 0x22000000);
+        gd.setCornerRadius(dp(8));
+        b.setBackground(gd);
+        b.setPadding(dp(8), dp(3), dp(8), dp(3));
+        return b;
+    }
+
+    private LinearLayout card(int bgColor, int strokeColor) {
         LinearLayout c = new LinearLayout(activity);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setBackground(theme.round(theme.surface, dp(14)));
-        c.setPadding(dp(15), dp(13), dp(15), dp(13));
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(bgColor);
+        gd.setCornerRadius(dp(14));
+        gd.setStroke(dp(1), strokeColor);
+        c.setBackground(gd);
+        c.setPadding(dp(14), dp(12), dp(14), dp(12));
         return c;
     }
 
-    private void addCardView(LinearLayout c) {
+    private void addCard(LinearLayout c) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.bottomMargin = dp(10);
         body.addView(c, lp);
     }
 
-    private Button accentBtn(String s, Runnable r) {
-        Button b = btn(s, r);
+    private Button accentPill(String text, Runnable r) {
+        Button b = rawBtn(text, r);
         b.setTextColor(Color.WHITE);
-        b.setTextSize(13);
+        b.setTextSize(12);
         b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setBackground(theme.brandGradient(dp(12)));
+        b.setPadding(dp(12), 0, dp(12), 0);
         return b;
     }
 
-    private Button outlineBtn(String s, Runnable r) {
-        Button b = btn(s, r);
+    private Button pill(String text, int bg, int fg, Runnable r) {
+        Button b = rawBtn(text, r);
+        b.setTextColor(fg);
+        b.setTextSize(12);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setBackground(theme.round(bg, dp(12)));
+        b.setPadding(dp(12), 0, dp(12), 0);
+        return b;
+    }
+
+    private Button ghostPill(String text, Runnable r) {
+        Button b = rawBtn(text, r);
         b.setTextColor(theme.text);
-        b.setTextSize(13);
+        b.setTextSize(12);
         b.setBackground(theme.round(theme.surfaceAlt, dp(12)));
+        b.setPadding(dp(10), 0, dp(10), 0);
         return b;
     }
 
-    private TextView label(String s, int sp, boolean bold) {
-        TextView v = new TextView(activity);
-        v.setText(s);
-        v.setTextSize(sp);
-        v.setTextColor(theme.text);
-        if (bold) v.setTypeface(Typeface.DEFAULT_BOLD);
-        return v;
-    }
-
-    private Button btn(String s, Runnable r) {
-        Button b = new Button(activity);
-        b.setText(s);
-        b.setAllCaps(false);
+    private Button iconBtn(String text, Runnable r) {
+        Button b = rawBtn(text, r);
+        b.setTextSize(22);
         b.setTextColor(theme.text);
         b.setBackgroundColor(Color.TRANSPARENT);
+        return b;
+    }
+
+    private Button rawBtn(String text, Runnable r) {
+        Button b = new Button(activity);
+        b.setText(text);
+        b.setAllCaps(false);
         b.setMinWidth(0);
         b.setMinimumWidth(0);
         b.setOnClickListener(v -> r.run());
         return b;
+    }
+
+    private View spacer(int widthDp) {
+        View v = new View(activity);
+        v.setLayoutParams(new LinearLayout.LayoutParams(dp(widthDp), 1));
+        return v;
+    }
+
+    private TextView label(String s, int sp, boolean bold, int color) {
+        TextView v = new TextView(activity);
+        v.setText(s);
+        v.setTextSize(sp);
+        v.setTextColor(color);
+        if (bold) v.setTypeface(Typeface.DEFAULT_BOLD);
+        return v;
     }
 
     private String t(String en, String hi) { return hindi ? hi : en; }

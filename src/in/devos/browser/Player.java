@@ -37,7 +37,7 @@ final class Player {
     final PlayerView video;
     final ExoPlayer engine;
     final LinkedHashMap<String, String> sources;
-    final Button toggle, quality, speed, save, lockBtn, tracksBtn, unlockBtn, backSkip, fwdSkip;
+    final Button toggle, quality, speed, save, lockBtn, tracksBtn, unlockBtn, backSkip, fwdSkip, rotateBtn;
     final ImageButton aspectBtn;
     final SeekBar seek;
     final TextView clock, hint, titleView, liveBadge, errorText;
@@ -54,6 +54,8 @@ final class Player {
     long position;
     long durationMs = C.TIME_UNSET;
     float rate = 1f;
+    private static final int ORIENT_AUTO = 0, ORIENT_LAND = 1, ORIENT_PORT = 2;
+    int orientMode = ORIENT_AUTO;
     boolean landscape;
     boolean qualityAvailable = true;
     boolean ready;
@@ -272,10 +274,13 @@ final class Player {
         aspectBtn.setOnClickListener(v -> toggleZoom());
         row.addView(aspectBtn, b.dp(38), -1);
 
-        Button rotate = control("⛶", this::rotate);
-        rotate.setTextSize(20);
-        rotate.setContentDescription(b.t("Rotate video", "वीडियो घुमाएँ"));
-        row.addView(rotate, b.dp(38), -1);
+        rotateBtn = control("↻", this::rotate);
+        rotateBtn.setTextSize(13);
+        rotateBtn.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        rotateBtn.setText("AUTO");
+        rotateBtn.setTextColor(0xffff914d);
+        rotateBtn.setContentDescription(b.t("Orientation: Auto-rotate", "ओरिएंटेशन: ऑटो-रोटेट"));
+        row.addView(rotateBtn, b.dp(48), -1);
         footer.addView(row, -1, b.dp(48));
 
         stage.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -317,8 +322,9 @@ final class Player {
         dialog.setOnKeyListener((d, k, event) -> {
             if (k != KeyEvent.KEYCODE_BACK) return false;
             if (event.getAction() != KeyEvent.ACTION_UP) return true;
-            if (landscape) {
-                rotate();
+            if (orientMode == ORIENT_LAND) {
+                orientMode = ORIENT_AUTO;
+                applyOrientationMode(true);
                 return true;
             }
             dialog.dismiss();
@@ -332,7 +338,7 @@ final class Player {
             video.removeCallbacks(hideUnlock);
             video.removeCallbacks(clearPendingSeek);
             setKeepScreenOn(false);
-            if (landscape) b.setRequestedOrientation(originalOrientation);
+            b.setRequestedOrientation(originalOrientation);
             video.setPlayer(null);
             engine.release();
             if (b.player == this) b.player = null;
@@ -601,10 +607,18 @@ final class Player {
             long saved = loadSavedPosition();
             if (saved > 0) position = saved;
         }
+        orientMode = ORIENT_AUTO;
+        landscape = b.getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        b.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
         dialog.show();
         load();
         video.post(tick);
         fetchVariantsIfHls();
+    }
+
+    void onOrientationChanged(android.content.res.Configuration newConfig) {
+        landscape = newConfig.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        video.post(() -> updateSubtitlePadding(top.isShown()));
     }
 
     void fetchVariantsIfHls() {
@@ -1019,8 +1033,32 @@ final class Player {
     }
 
     void rotate() {
-        landscape = !landscape;
-        b.setRequestedOrientation(landscape ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : originalOrientation);
+        orientMode = (orientMode + 1) % 3;
+        applyOrientationMode(true);
+    }
+
+    void applyOrientationMode(boolean showToast) {
+        if (orientMode == ORIENT_AUTO) {
+            b.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
+            rotateBtn.setText("AUTO");
+            rotateBtn.setTextColor(0xffff914d);
+            rotateBtn.setContentDescription(b.t("Orientation: Auto-rotate", "ओरिएंटेशन: ऑटो-रोटेट"));
+            if (showToast) showHint(b.t("Auto-Rotate ON", "ऑटो-रोटेट चालू"), true);
+        } else if (orientMode == ORIENT_LAND) {
+            landscape = true;
+            b.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            rotateBtn.setText("LAND");
+            rotateBtn.setTextColor(Color.WHITE);
+            rotateBtn.setContentDescription(b.t("Orientation: Landscape locked", "लैंडस्केप लॉक"));
+            if (showToast) showHint(b.t("Landscape Locked", "लैंडस्केप लॉक"), true);
+        } else {
+            landscape = false;
+            b.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+            rotateBtn.setText("PORT");
+            rotateBtn.setTextColor(Color.WHITE);
+            rotateBtn.setContentDescription(b.t("Orientation: Portrait locked", "पोर्ट्रेट लॉक"));
+            if (showToast) showHint(b.t("Portrait Locked", "पोर्ट्रेट लॉक"), true);
+        }
         controls(true);
         video.post(() -> updateSubtitlePadding(top.isShown()));
     }

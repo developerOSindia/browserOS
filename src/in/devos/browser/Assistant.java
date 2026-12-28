@@ -24,14 +24,21 @@ final class Assistant {
     Assistant(Browser host) {
         b=host;
         names=new String[]{t("Offline • Page search","ऑफ़लाइन • पेज खोज"),t("Local model","स्थानीय मॉडल"),"Gemini","Cloudflare"};
-        dialog=new Dialog(b,android.R.style.Theme_Material_Light_NoActionBar);
+        dialog=new Dialog(b, b.theme.isDark()
+            ? android.R.style.Theme_Material_NoActionBar
+            : android.R.style.Theme_Material_Light_NoActionBar);
         LinearLayout root=new LinearLayout(b);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(b.dp(16),b.dp(8),b.dp(16),b.dp(12));
-        root.setBackgroundColor(0xfff6f8fb);
+        root.setBackgroundColor(b.theme.bg);
         LinearLayout top=new LinearLayout(b);
-        top.addView(b.button("‹",dialog::dismiss),b.dp(48),-1);
+        Button back=b.button("‹",dialog::dismiss);
+        back.setTextColor(b.theme.text);
+        back.setBackgroundColor(Color.TRANSPARENT);
+        top.addView(back,b.dp(48),-1);
         mode=b.button("",this::settings);
+        mode.setTextColor(b.theme.text);
+        mode.setBackgroundColor(Color.TRANSPARENT);
         top.addView(mode,new LinearLayout.LayoutParams(0,-1,1));
         root.addView(top,-1,b.dp(54));
         scroll=new ScrollView(b);
@@ -40,22 +47,38 @@ final class Assistant {
         scroll.addView(body);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         include=new CheckBox(b);
+        include.setTextColor(b.theme.textMuted);
         include.setText(t("Include page text with this message","इस संदेश में पेज का पाठ जोड़ें"));
         root.addView(include);
         prompt=new EditText(b);
         prompt.setMaxLines(4);
         prompt.setSaveEnabled(false);
+        prompt.setTextColor(b.theme.text);
+        prompt.setHintTextColor(b.theme.textMuted);
+        prompt.setBackground(b.round(b.theme.surface,14));
+        prompt.setPadding(b.dp(14),b.dp(10),b.dp(14),b.dp(10));
         prompt.setHint(t("Ask browserOS…","browserOS से पूछें…"));
-        root.addView(prompt,-1,-2);
+        LinearLayout.LayoutParams plp=new LinearLayout.LayoutParams(-1,-2);
+        plp.bottomMargin=b.dp(8);
+        root.addView(prompt,plp);
         send=b.button(t("Send ↑","भेजें ↑"),this::submit);
         send.setTextColor(Color.WHITE);
-        send.setBackground(b.round(Browser.ORANGE,24));
+        send.setBackground(b.theme.brandGradient(b.dp(14)));
         root.addView(send,-1,b.dp(48));
         dialog.setContentView(root);
         dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         dialog.setOnDismissListener(d->{HttpURLConnection c=active;if(c!=null)new Thread(c::disconnect).start();});
     }
-    void show(){dialog.show();reset();}
+    void show(){
+        in.devos.browser.ai.AiProvider ap = new in.devos.browser.ai.AiProvider(b, b.guest);
+        if (ap.getSelectedKind() == in.devos.browser.ai.AiProvider.Kind.LOCAL) {
+            b.provider = 1;
+            String m = ap.getModel(in.devos.browser.ai.AiProvider.Kind.LOCAL);
+            if (m != null && !m.isEmpty()) b.models[1] = m;
+        }
+        dialog.show();
+        reset();
+    }
     void reset(){
         history=new JSONArray();
         body.removeAllViews();
@@ -72,9 +95,9 @@ final class Assistant {
         view.setText(text);
         view.setTextIsSelectable(true);
         view.setTextSize(16);
-        view.setTextColor(Browser.NAVY);
+        view.setTextColor(user ? Color.WHITE : b.theme.text);
         view.setPadding(28,22,28,22);
-        view.setBackground(b.round(user?0xffffe5d2:Color.WHITE,15));
+        view.setBackground(user ? b.theme.brandGradient(b.dp(14)) : b.round(b.theme.surface,15));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);
         p.setMargins(user?b.dp(34):0,b.dp(12),user?0:b.dp(24),0);
         body.addView(view,p);

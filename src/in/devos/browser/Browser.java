@@ -797,7 +797,7 @@ public class Browser extends Activity {
     }
 
     void openLocalModels() {
-        new LocalModelsScreen(this, theme, hindi).show();
+        new LocalModelsScreen(this, theme, hindi, this::ask).show();
     }
 
     void openUnifiedSearch() {
@@ -1313,6 +1313,11 @@ public class Browser extends Activity {
         else if (current.canGoBack()) current.goBack();
         else home();
     }
+    @Override public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (player != null) player.onOrientationChanged(newConfig);
+    }
+
     @Override public void onPictureInPictureModeChanged(boolean isInPictureInPictureMode, android.content.res.Configuration newConfig) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig);
         if (player != null) player.onPipChanged(isInPictureInPictureMode);

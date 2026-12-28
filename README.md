@@ -36,3 +36,7 @@ See [BUILD.md](BUILD.md), [ARCHITECTURE.md](ARCHITECTURE.md), [SECURITY.md](SECU
 ## Licensing
 
 Original browserOS code is licensed under MIT (`LICENSE`). `assets/light.txt` is the unmodified HaGeZi Multi LIGHT list distributed under GPLv3 (`assets/FILTER-LICENSE.txt`). See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+The canonical project is the `browserOS/` root. The Gradle wrapper is the
+default for local builds. See [BUILD.md](BUILD.md) for signing, APK storage,
+and cleanup.

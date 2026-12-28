@@ -17,3 +17,7 @@
 2. **Private isolation**: `PrivateBrowser` runs in `:private` with its own WebView suffix, `FLAG_SECURE`, no history logging, no tab persistence, no Keystore key writes, and no ads/sponsorships.
 3. **Deterministic security outside the LLM**: `PermissionGateway` enforces risk levels, step/time/loop budgets, SSRF checks, and explicit approval callbacks independently of model output.
 4. **Pure-Java testable core**: `Policy`, `Hls`, `privacy.*`, and `agent.*` compile and run directly on the JVM via `test.sh`.
+
+The canonical root contains the Android app, resources and assets, extension
+SDK, and JVM tests. The pinned Gradle wrapper builds directly from that root.
+Local signing and verified artifacts live outside disposable build output.

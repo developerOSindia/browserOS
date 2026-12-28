@@ -10,3 +10,17 @@
 | Original browserOS code | This repository | MIT (`LICENSE`) | Browser, AI, extensions, downloads, UI |
 
 > Note: Original source code is MIT-licensed, while the bundled static filter list `assets/light.txt` is GPLv3. Review combined license obligations before publishing binaries.
+
+## Bundled filter provenance
+
+`assets/light.txt` is HaGeZi's Multi LIGHT domain list. The bundled header
+identifies snapshot `2026.1227.1509.36`, dated December 27, 2026 at 15:09 UTC,
+with 100,899 entries. The raw file is 2,063,496 bytes. The header links to the
+[upstream project](https://github.com/hagezi/dns-blocklists) and its
+[GPLv3 license](https://github.com/hagezi/dns-blocklists/blob/main/LICENSE).
+
+Keep the filter's attribution header, the plain-text list, and its GPLv3
+license (`assets/FILTER-LICENSE.txt`) with source and APK distributions.
+If the list is changed, retain the notices and document the changes. Review
+any additional applicable GPLv3 distribution obligations before publishing
+the bundled APK. The MIT license applies to the original browserOS code.

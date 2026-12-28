@@ -1,6 +1,6 @@
 # WebExtensions Compatibility Matrix
 
-Honest support status in browserOS `0.9.0` (Android System WebView).
+Honest support status in browserOS `1.0.0-alpha.1` (Android System WebView).
 
 | Feature / API | Status | Notes |
 | --- | --- | --- |

@@ -7,3 +7,18 @@
 - **WebView hardening**: Third-party cookies, file access, content access, mixed content, and app backups (`allowBackup="false"`) are disabled. Camera/mic/geo requests require explicit user confirmation.
 - **No covert telemetry**: Only `INTERNET` permission is requested. No advertising or analytics SDK is bundled.
 - **Known limits**: WebView does not provide full fingerprint randomization or system-wide DNS filtering. HaGeZi filter list is currently a static bundled snapshot (`assets/light.txt`).
+
+## Local signing and verification scope
+
+The existing local debug certificate is preserved. Store its key and
+configuration under ignored `signing/` or use the environment settings in
+[BUILD.md](BUILD.md). The old debug defaults in Git history are conventional
+Android debug credentials. CI uses a separate runner-generated debug key.
+
+The release preparation review checked the loopback-only cleartext exception,
+SSL error handling, WebView file and mixed-content settings, and the
+non-exported sharing provider. The provider grants access to individual files
+through the Android share flow. The repository script checks common credential
+patterns and generated artifacts. A full security audit, receiver-side file
+sharing tests, private-mode data lifecycle tests, vault recovery tests, and
+live provider interoperability tests remain outstanding.

@@ -1,6 +1,6 @@
 # browserOS — Master Orchestrator Plan (v1.0 → v2.0)
 
-Repository: `/Users/kalash/Downloads/uc-broswer/DevOS-Browser`  
+Repository: canonical `browserOS/` root
 Application ID: `in.devos.browser` (preserved)  
 Starting checkpoint: `dceee45` (`1.0.0-alpha.1`, `versionCode 10`)  
 Execution mode: Role-based multi-agent workflow with parallel read-only audit subagents and sequential conflict-free source integration (single-workspace repo).

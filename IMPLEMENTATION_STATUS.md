@@ -53,8 +53,8 @@ Status labels: **Implemented & tested** · **Implemented (unverified on device)*
 | Filter subscription validation, SHA-256 & rollback | Implemented & tested (JVM) | `FilterSubscriptionManager.java` (`PlatformSuiteTest`) |
 | `NativeInferenceRuntime` contract | Implemented & tested (JVM) | Honest `UnavailableEmbeddedRuntime` reports missing NDK (`BLK-001`) |
 | `DocumentExtractor` & `LocalRagEngine` (BM25) | Implemented & tested (JVM) | HTML/TXT/MD/CSV/JSON extraction + cited lexical RAG (`PlatformSuiteTest`) |
-| Declarative `WorkflowEngine` & `WorkflowStudioScreen` | Implemented & tested (JVM + emulator) | Verified `Run Now` → real trace posted to `Agent Inbox` (`qa5-workflow.png`, `qa6-dialog.png`) |
-| `AgentInbox` & `AgentInboxScreen` | Implemented & tested (JVM + emulator) | Verified live `1 unread` card, search, mark read, archive (`qa6-inbox.png`) |
+| Declarative `WorkflowEngine` & `WorkflowStudioScreen` | Implemented & tested (JVM + emulator UI) | Honest dry-run (`SIMULATED`) & live boundary (`UNSUPPORTED` when no executor wired); no fake step execution |
+| `AgentInbox` & `AgentInboxScreen` | Implemented & tested (JVM + emulator) | Distinguishes `WORKFLOW_SIMULATION`, `UNSUPPORTED_TASK`, `PENDING_APPROVAL`, `FAILED_TASK`, `AUTOMATION`; search, mark read, archive |
 | `CatalogVerifier` (HTTPS + SHA-256) | Implemented & tested (JVM) | Static Hub catalog integrity verification |
 | `DropProtocol`, `WebDavSyncPlan`, `DeviceMeshRegistry` & `ConnectivityScreen` | Implemented & tested (JVM + emulator UI) | Visual QA passed (`qa7-connectivity.png`); live LAN/WebDAV sockets pending |
 | `McpClient` DNS pinning & `McpScreen` | Implemented & tested (emulator UI) | `PinnedHostSocketFactory` TOCTOU fix; visual QA passed (`qa7-mcp.png`); live server pending |
@@ -67,3 +67,7 @@ Status labels: **Implemented & tested** · **Implemented (unverified on device)*
 | Offline voice AI (`whisper.cpp` / `sherpa-onnx`) | Not implemented | Planned |
 | Offline archives (`libzim` / Kiwix) | Not implemented | Planned |
 | Backend service (FastAPI / PostgreSQL) | Not implemented | Optional, not required for local-first browser |
+
+## Consolidation verification
+
+The canonical browserOS root passed all five JVM suites, validated all six built-in extension manifests plus the SDK example, and built `foss` and `standard` debug APKs with the Gradle wrapper (`./gradlew`). Android Lint reported 0 errors and 53 warnings on both `fossDebug` and `standardDebug`. The APK signature matches the original `signing/test.jks` certificate (`CN=DevOS Local Test`, SHA-256 `a54faf25d221dd52625856d6a906cbbc4bb7473a655d03a911eb16441449ad9c`).

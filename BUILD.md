@@ -1,25 +1,32 @@
-# BUILD.md
+# Building browserOS
 
-## Requirements
-- JDK 17
-- Gradle 8.13
-- Android SDK Platform 36 & Build Tools 35.0.1
+Use the canonical browserOS project root with JDK 17, Android SDK Platform 36,
+and Build Tools 35.0.1. The checked-in wrapper pins Gradle 8.13.
 
-## Commands
+Run the JVM suites and build a signed debug APK:
 
-Run pure-Java unit tests (`PolicyTest`, `MediaTest`, `AgentPrivacyTest`):
 ```sh
 sh test.sh
-```
-
-Build debug APK (defaults to `Standard` flavor; override with `FLAVOR=Foss|Standard|Pro|Dev`):
-```sh
 export ANDROID_HOME=/path/to/android-sdk
 sh build.sh
 FLAVOR=Foss sh build.sh
+./gradlew lintStandardDebug
 ```
 
-Build Android App Bundle (FOSS):
-```sh
-gradle --no-daemon bundleFossDebug
-```
+The build uses the existing local signing identity in `signing/test.jks`.
+Set `BROWSEROS_KEYSTORE` to point to that keystore elsewhere. Configure
+`BROWSEROS_STORE_PASSWORD`, `BROWSEROS_KEY_ALIAS`, and `BROWSEROS_KEY_PASSWORD`
+or set `storePassword`, `keyAlias`, and `keyPassword` in the ignored
+`signing/local.properties` file. Keep the keystore and local properties
+readable only by your account. Preserve the key to update an existing build.
+
+CI sets `BROWSEROS_CI_DEBUG=true` to use the Android Gradle Plugin's disposable
+debug signing identity on the runner. CI APKs cannot update locally signed
+installations. CI runs wrapper validation, JVM suites, extension validation,
+credential pattern checks, Android lint, and debug assembly.
+
+Gradle writes intermediate files and APKs under `build/`. Keep verified APKs
+and their checksums in the ignored `release-artifacts/` directory. Preview
+local cleanup with `scripts/clean-local --dry-run`. Run
+`scripts/clean-local --apply` after builds finish to remove disposable build
+and project cache directories.

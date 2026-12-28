@@ -1,6 +1,8 @@
 # Changelog
 
 ## 1.0.0-alpha.1
+- Consolidated the working tree under browserOS, pinned Gradle 8.13 with the wrapper, and moved local signing and APK storage outside disposable build output.
+- Fixed lint errors for the loopback network configuration and the existing Media3 API opt-in.
 - Added `McpClient` DNS-rebinding TOCTOU pinning (`PinnedHostSocketFactory`), `PrivateBrowser` cookie/storage/profile wipe + startup sweep, private-mode `IME_FLAG_NO_PERSONALIZED_LEARNING` & `DownloadManager` block, defensive `Policy.secure()` in `Browser.open()`, and substring secret filtering in `ExtensionMessageBus`.
 - Added persisted Custom Blocked Domains manager inside `PrivacyShieldScreen` (synced with `Policy`).
 - Wired `WorkflowStudioScreen` `Run Now` to post live traced results into `AgentInboxScreen`.

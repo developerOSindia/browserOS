@@ -40,3 +40,41 @@ node_modules/
 *.gguf
 *.safetensors
 *.onnx
+
+# Local Android and tool outputs
+captures/
+*.idsig
+*.dex
+*.class
+tmp.*
+*.tmp
+*.temp
+.vscode/
+.venv/
+coverage/
+test-results/
+test-output/
+
+# Protected local signing and packaged releases
+signing/
+credentials/
+signing.properties
+*.p12
+*.pfx
+*.key
+release-artifacts/
+artifacts/
+dist/
+
+# Downloaded model data
+*.tflite
+*.litertlm
+models/downloaded/
+models/cache/
+model-cache/
+
+# Gradle wrapper
+!gradle/wrapper/gradle-wrapper.jar
+!gradle/wrapper/gradle-wrapper.properties
+!gradlew
+!gradlew.bat

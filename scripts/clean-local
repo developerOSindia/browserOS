@@ -1,0 +1,24 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+case "${1:---dry-run}" in
+    --dry-run) mode=preview ;;
+    --apply) mode=apply ;;
+    *) echo "Usage: scripts/clean-local [--dry-run|--apply]" >&2; exit 2 ;;
+esac
+
+for path in build .gradle .cxx .externalNativeBuild; do
+    [ -d "$path" ] || continue
+    if [ -L "$path" ]; then
+        echo "Skipping symlink: $path" >&2
+        continue
+    fi
+    if [ -n "$(find "$path" -type f \( -iname '*.jks' -o -iname '*.keystore' -o -iname '*.pem' -o -iname '*.pk8' -o -iname '*.p12' -o -iname '*.pfx' -o -iname '*.key' \) -print -quit)" ]; then
+        echo "Skipping $path because it contains a signing or key file." >&2
+        continue
+    fi
+    du -sh "$path"
+    if [ "$mode" = apply ]; then
+        rm -rf -- "$path"
+    fi
+done

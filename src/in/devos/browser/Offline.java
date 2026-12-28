@@ -1,13 +1,13 @@
 package in.devos.browser;
 import java.util.*;
 
-final class Offline {
+public final class Offline {
     static Set<String> words(String s){
         Set<String> out=new HashSet<>(Arrays.asList(s.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}\\p{M}]+")));
         out.removeAll(Arrays.asList("","a","the","and","is","of","to","for","in","how","what","है","का","के","की","और","क्या","में"));
         return out;
     }
-    static String find(String q,String text,String empty){
+    public static String find(String q,String text,String empty){
         boolean summary=q.equalsIgnoreCase("summary")||q.equals("सारांश");
         Set<String> query=words(q);
         String[] lines=text.split("(?<=[.!?।])\\s+|\\n+");

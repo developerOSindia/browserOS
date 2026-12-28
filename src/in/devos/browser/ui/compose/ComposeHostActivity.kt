@@ -9,12 +9,16 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.*
 import `in`.devos.browser.ui.Theme as LegacyTheme
 
 /**
  * Single lifecycle-safe Jetpack Compose + Material 3 host activity for browserOS's
- * modern Kotlin screens (Settings, Privacy Shield, Downloads & My Files).
+ * modern Kotlin screens (AI Chat, Local Models, Settings, Privacy Shield, Downloads/Files, History).
  */
 class ComposeHostActivity : ComponentActivity() {
     companion object {
@@ -28,11 +32,16 @@ class ComposeHostActivity : ComponentActivity() {
         const val EXTRA_POPUP_BLOCK = "popup_block"
         const val EXTRA_STRICT = "strict"
         const val EXTRA_ALLOW_SITE = "allow_site"
+        const val EXTRA_INITIAL_PROMPT = "initial_prompt"
+        const val EXTRA_PAGE_CONTEXT = "page_context"
 
         const val ROUTE_SETTINGS = "settings"
         const val ROUTE_PRIVACY = "privacy"
         const val ROUTE_DOWNLOADS = "downloads"
         const val ROUTE_FILES = "files"
+        const val ROUTE_CHAT = "chat"
+        const val ROUTE_MODELS = "models"
+        const val ROUTE_HISTORY = "history"
 
         const val RESULT_THEME_CHANGED = "theme_changed"
         const val RESULT_CLEAR_DATA = "clear_data"
@@ -40,6 +49,7 @@ class ComposeHostActivity : ComponentActivity() {
         const val RESULT_RESET_STATS = "reset_stats"
         const val RESULT_PLAY_PATH = "play_path"
         const val RESULT_PLAY_TITLE = "play_title"
+        const val RESULT_OPEN_URL = "open_url"
 
         @JvmStatic
         fun settingsIntent(context: Context, hindi: Boolean, guest: Boolean): Intent =
@@ -52,6 +62,33 @@ class ComposeHostActivity : ComponentActivity() {
         fun downloadsIntent(context: Context, hindi: Boolean, savedOnly: Boolean): Intent =
             Intent(context, ComposeHostActivity::class.java)
                 .putExtra(EXTRA_ROUTE, if (savedOnly) ROUTE_FILES else ROUTE_DOWNLOADS)
+                .putExtra(EXTRA_HINDI, hindi)
+
+        @JvmStatic
+        fun chatIntent(
+            context: Context,
+            hindi: Boolean,
+            guest: Boolean,
+            initialPrompt: String = "",
+            pageContext: String = ""
+        ): Intent = Intent(context, ComposeHostActivity::class.java)
+            .putExtra(EXTRA_ROUTE, ROUTE_CHAT)
+            .putExtra(EXTRA_HINDI, hindi)
+            .putExtra(EXTRA_GUEST, guest)
+            .putExtra(EXTRA_INITIAL_PROMPT, initialPrompt)
+            .putExtra(EXTRA_PAGE_CONTEXT, pageContext.take(8000))
+
+        @JvmStatic
+        fun modelsIntent(context: Context, hindi: Boolean, guest: Boolean): Intent =
+            Intent(context, ComposeHostActivity::class.java)
+                .putExtra(EXTRA_ROUTE, ROUTE_MODELS)
+                .putExtra(EXTRA_HINDI, hindi)
+                .putExtra(EXTRA_GUEST, guest)
+
+        @JvmStatic
+        fun historyIntent(context: Context, hindi: Boolean): Intent =
+            Intent(context, ComposeHostActivity::class.java)
+                .putExtra(EXTRA_ROUTE, ROUTE_HISTORY)
                 .putExtra(EXTRA_HINDI, hindi)
 
         @JvmStatic
@@ -89,76 +126,111 @@ class ComposeHostActivity : ComponentActivity() {
         }
         enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
 
-        val route = intent.getStringExtra(EXTRA_ROUTE) ?: ROUTE_SETTINGS
+        val initialRoute = intent.getStringExtra(EXTRA_ROUTE) ?: ROUTE_SETTINGS
         val hindi = intent.getBooleanExtra(EXTRA_HINDI, false)
         val guest = intent.getBooleanExtra(EXTRA_GUEST, false)
+        val initialPrompt = intent.getStringExtra(EXTRA_INITIAL_PROMPT) ?: ""
+        val pageContext = intent.getStringExtra(EXTRA_PAGE_CONTEXT) ?: ""
 
         setContent {
             var themeMode by remember { mutableIntStateOf(initialTheme.mode) }
             var accentIdx by remember { mutableIntStateOf(LegacyTheme.getAccentIndex(this)) }
+            var activeRoute by remember { mutableStateOf(initialRoute) }
 
             BrowserOsTheme(themeMode = themeMode, accentIdx = accentIdx, isPrivate = guest) {
-                when (route) {
-                    ROUTE_PRIVACY -> PrivacyShieldComposeScreen(
-                        hindi = hindi,
-                        guest = guest,
-                        currentHost = intent.getStringExtra(EXTRA_HOST) ?: "",
-                        adsBlocked = intent.getIntExtra(EXTRA_ADS_BLOCKED, 0),
-                        popupsBlocked = intent.getIntExtra(EXTRA_POPUPS_BLOCKED, 0),
-                        initialShield = intent.getBooleanExtra(EXTRA_SHIELD, true),
-                        initialPopupBlock = intent.getBooleanExtra(EXTRA_POPUP_BLOCK, true),
-                        initialStrict = intent.getBooleanExtra(EXTRA_STRICT, false),
-                        initialAllowSite = intent.getBooleanExtra(EXTRA_ALLOW_SITE, false),
-                        onBack = { finish() },
-                        onResetStats = {
-                            setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_RESET_STATS, true))
-                            finish()
-                        },
-                        onApply = { shield, popup, strict, allowSite ->
-                            setResult(
-                                Activity.RESULT_OK,
-                                Intent()
-                                    .putExtra(RESULT_PRIVACY_APPLY, true)
-                                    .putExtra(EXTRA_SHIELD, shield)
-                                    .putExtra(EXTRA_POPUP_BLOCK, popup)
-                                    .putExtra(EXTRA_STRICT, strict)
-                                    .putExtra(EXTRA_ALLOW_SITE, allowSite)
-                            )
-                            finish()
-                        }
-                    )
+                AnimatedContent(
+                    targetState = activeRoute,
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    label = "routeTransition"
+                ) { route ->
+                    when (route) {
+                        ROUTE_CHAT -> AiChatComposeScreen(
+                            hindi = hindi,
+                            guest = guest,
+                            initialPrompt = if (initialRoute == ROUTE_CHAT) initialPrompt else "",
+                            pageContext = pageContext,
+                            onBack = { finish() },
+                            onOpenModels = { activeRoute = ROUTE_MODELS }
+                        )
 
-                    ROUTE_DOWNLOADS, ROUTE_FILES -> DownloadsComposeScreen(
-                        hindi = hindi,
-                        initialSavedOnly = (route == ROUTE_FILES),
-                        onBack = { finish() },
-                        onPlayFile = { path, title ->
-                            setResult(
-                                Activity.RESULT_OK,
-                                Intent()
-                                    .putExtra(RESULT_PLAY_PATH, path)
-                                    .putExtra(RESULT_PLAY_TITLE, title)
-                            )
-                            finish()
-                        }
-                    )
+                        ROUTE_MODELS -> LocalModelsComposeScreen(
+                            hindi = hindi,
+                            onBack = {
+                                if (initialRoute == ROUTE_CHAT) activeRoute = ROUTE_CHAT else finish()
+                            },
+                            onOpenChat = { activeRoute = ROUTE_CHAT }
+                        )
 
-                    else -> SettingsComposeScreen(
-                        hindi = hindi,
-                        guest = guest,
-                        themeMode = themeMode,
-                        accentIdx = accentIdx,
-                        onBack = { finish() },
-                        onThemeChanged = { newMode, newAccent ->
-                            themeMode = newMode
-                            accentIdx = newAccent
-                            LegacyTheme.save(this, newMode, newAccent)
-                            setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_THEME_CHANGED, true))
-                        },
-                        onClearBrowsingData = {
-                            setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_CLEAR_DATA, true))
-                        }
-                    )
+                        ROUTE_HISTORY -> HistoryComposeScreen(
+                            hindi = hindi,
+                            onBack = { finish() },
+                            onOpenUrl = { url ->
+                                setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_OPEN_URL, url))
+                                finish()
+                            }
+                        )
+
+                        ROUTE_PRIVACY -> PrivacyShieldComposeScreen(
+                            hindi = hindi,
+                            guest = guest,
+                            currentHost = intent.getStringExtra(EXTRA_HOST) ?: "",
+                            adsBlocked = intent.getIntExtra(EXTRA_ADS_BLOCKED, 0),
+                            popupsBlocked = intent.getIntExtra(EXTRA_POPUPS_BLOCKED, 0),
+                            initialShield = intent.getBooleanExtra(EXTRA_SHIELD, true),
+                            initialPopupBlock = intent.getBooleanExtra(EXTRA_POPUP_BLOCK, true),
+                            initialStrict = intent.getBooleanExtra(EXTRA_STRICT, false),
+                            initialAllowSite = intent.getBooleanExtra(EXTRA_ALLOW_SITE, false),
+                            onBack = { finish() },
+                            onResetStats = {
+                                setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_RESET_STATS, true))
+                                finish()
+                            },
+                            onApply = { shield, popup, strict, allowSite ->
+                                setResult(
+                                    Activity.RESULT_OK,
+                                    Intent()
+                                        .putExtra(RESULT_PRIVACY_APPLY, true)
+                                        .putExtra(EXTRA_SHIELD, shield)
+                                        .putExtra(EXTRA_POPUP_BLOCK, popup)
+                                        .putExtra(EXTRA_STRICT, strict)
+                                        .putExtra(EXTRA_ALLOW_SITE, allowSite)
+                                )
+                                finish()
+                            }
+                        )
+
+                        ROUTE_DOWNLOADS, ROUTE_FILES -> DownloadsComposeScreen(
+                            hindi = hindi,
+                            initialSavedOnly = (route == ROUTE_FILES),
+                            onBack = { finish() },
+                            onPlayFile = { path, title ->
+                                setResult(
+                                    Activity.RESULT_OK,
+                                    Intent()
+                                        .putExtra(RESULT_PLAY_PATH, path)
+                                        .putExtra(RESULT_PLAY_TITLE, title)
+                                )
+                                finish()
+                            }
+                        )
+
+                        else -> SettingsComposeScreen(
+                            hindi = hindi,
+                            guest = guest,
+                            themeMode = themeMode,
+                            accentIdx = accentIdx,
+                            onBack = { finish() },
+                            onThemeChanged = { newMode, newAccent ->
+                                themeMode = newMode
+                                accentIdx = newAccent
+                                LegacyTheme.save(this@ComposeHostActivity, newMode, newAccent)
+                                setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_THEME_CHANGED, true))
+                            },
+                            onClearBrowsingData = {
+                                setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_CLEAR_DATA, true))
+                            }
+                        )
+                    }
                 }
             }
         }

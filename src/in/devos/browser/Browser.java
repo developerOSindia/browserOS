@@ -353,7 +353,7 @@ public class Browser extends Activity {
             if (q.isEmpty()) return true;
             if (omnibarMode == 1) {
                 v.setText("");
-                new Assistant(this).showWithPrompt(q, "");
+                startActivity(in.devos.browser.ui.compose.ComposeHostActivity.chatIntent(this, hindi, guest, q, ""));
                 return true;
             }
             if (omnibarMode == 2) {
@@ -402,7 +402,7 @@ public class Browser extends Activity {
             aiPill.addView(chatGo);
             aiPill.setOnClickListener(v -> {
                 if (in.devos.browser.ai.EmbeddedLlamaRuntime.get().isModelLoaded()) {
-                    new Assistant(this).show();
+                    ask();
                 } else {
                     openLocalModels();
                 }
@@ -736,14 +736,17 @@ public class Browser extends Activity {
         current.evaluateJavascript("document.body ? document.body.innerText.slice(0,8000) : ''", raw -> {
             String page = "";
             try { Object v = new org.json.JSONTokener(raw).nextValue(); if (v instanceof String) page = (String) v; } catch (Exception ignored) {}
-            new Assistant(this).showWithPrompt(
-                t("Summarize this page in 5 concise bullet points.", "इस पेज का 5 छोटे बिंदुओं में सारांश दें।"), page);
+            startActivity(in.devos.browser.ui.compose.ComposeHostActivity.chatIntent(
+                this, hindi, guest,
+                t("Summarize this page in 5 concise bullet points.", "इस पेज का 5 छोटे बिंदुओं में सारांश दें।"),
+                page));
         });
     }
 
     void chatWithTabs() {
         if (tabs.isEmpty()) {
-            new Assistant(this).showWithPrompt(t("What can you help me browse today?", "आज आप मेरी क्या मदद कर सकते हैं?"), "");
+            startActivity(in.devos.browser.ui.compose.ComposeHostActivity.chatIntent(
+                this, hindi, guest, t("What can you help me browse today?", "आज आप मेरी क्या मदद कर सकते हैं?"), ""));
             return;
         }
         StringBuilder sb = new StringBuilder("Open tabs:\n");
@@ -752,8 +755,10 @@ public class Browser extends Activity {
             sb.append(i + 1).append(". ").append(w.getTitle() == null ? "Tab" : w.getTitle())
               .append(" — ").append(w.getUrl() == null ? "" : w.getUrl()).append('\n');
         }
-        new Assistant(this).showWithPrompt(
-            t("Compare and summarize what I have open across these tabs.", "इन सभी खुले टैब का सारांश व तुलना करें।"), sb.toString());
+        startActivity(in.devos.browser.ui.compose.ComposeHostActivity.chatIntent(
+            this, hindi, guest,
+            t("Compare and summarize what I have open across these tabs.", "इन सभी खुले टैब का सारांश व तुलना करें।"),
+            sb.toString()));
     }
 
     boolean readHindi() {
@@ -1159,7 +1164,9 @@ public class Browser extends Activity {
     final String[] models={"","local","gemini-2.5-flash","@cf/meta/llama-3.1-8b-instruct"};
     String account="";
     int provider;
-    void ask(){ new Assistant(this).show(); }
+    void ask(){
+        startActivity(in.devos.browser.ui.compose.ComposeHostActivity.chatIntent(this, hindi, guest, "", ""));
+    }
 
     void saveStream(String url,boolean playlist,String name,java.net.URI audio) {
         try{
@@ -1196,7 +1203,7 @@ public class Browser extends Activity {
     }
 
     void openLocalModels() {
-        new LocalModelsScreen(this, theme, hindi, this::ask).show();
+        startActivity(in.devos.browser.ui.compose.ComposeHostActivity.modelsIntent(this, hindi, guest));
     }
 
     void openUnifiedSearch() {
@@ -1242,7 +1249,7 @@ public class Browser extends Activity {
 
     void openHistory() {
         if (guest) { say(t("History is disabled in private mode","निजी मोड में इतिहास बंद है")); return; }
-        new HistoryScreen(this, theme, hindi, this::open).show();
+        startActivityForResult(in.devos.browser.ui.compose.ComposeHostActivity.historyIntent(this, hindi), REQ_COMPOSE_HOST);
     }
 
     void openSettings() {
@@ -1514,6 +1521,10 @@ public class Browser extends Activity {
                 if (playPath != null && !playPath.isEmpty()) {
                     String playTitle = data.getStringExtra(in.devos.browser.ui.compose.ComposeHostActivity.RESULT_PLAY_TITLE);
                     offline(new java.io.File(playPath), playTitle == null ? "Offline Video" : playTitle);
+                }
+                String openUrl = data.getStringExtra(in.devos.browser.ui.compose.ComposeHostActivity.RESULT_OPEN_URL);
+                if (openUrl != null && !openUrl.isEmpty()) {
+                    open(cleanUrl(openUrl));
                 }
                 if (data.getBooleanExtra(in.devos.browser.ui.compose.ComposeHostActivity.RESULT_THEME_CHANGED, false)) {
                     recreate();

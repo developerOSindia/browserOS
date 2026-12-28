@@ -33,6 +33,7 @@ public final class LocalModelsScreen {
     private final TextView ramChip, diskChip, activeChip, bgBanner;
     private final Button downloadAllBtn;
     private Map<String, ModelDownloadService.Status> liveStates = new LinkedHashMap<>();
+    private int filterMode = 0; // 0=All, 1=Ready, 2=Fast, 3=Balanced, 4=Code/Reason
 
     private final ModelDownloadService.Listener serviceListener;
 
@@ -151,9 +152,55 @@ public final class LocalModelsScreen {
             addCard(activeCard);
         }
 
-        // Model cards
+        // Filter chips bar
+        HorizontalScrollView filterScroll = new HorizontalScrollView(activity);
+        filterScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout filterRow = new LinearLayout(activity);
+        filterRow.setPadding(0, dp(2), 0, dp(10));
+        String[] filters = {
+            t("All (" + LocalModelManager.CATALOG.size() + ")", "सभी (" + LocalModelManager.CATALOG.size() + ")"),
+            t("Ready / Saved", "तैयार / सहेजे"),
+            t("Fast <1GB", "तेज़ <1GB"),
+            t("Balanced", "संतुलित"),
+            t("Code / Reason", "कोड / तर्क")
+        };
+        for (int i = 0; i < filters.length; i++) {
+            final int idx = i;
+            boolean sel = filterMode == idx;
+            TextView chip = new TextView(activity);
+            chip.setText(filters[i]);
+            chip.setTextSize(12);
+            chip.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            chip.setTextColor(sel ? Color.WHITE : theme.textMuted);
+            chip.setPadding(dp(14), dp(8), dp(14), dp(8));
+            chip.setBackground(sel
+                ? theme.brandGradient(DesignTokens.dp(activity, DesignTokens.RADIUS_PILL))
+                : SpatialEffects.glassCard(theme.surface, theme.border, DesignTokens.dp(activity, DesignTokens.RADIUS_PILL), dp(1)));
+            chip.setOnClickListener(v -> { filterMode = idx; refresh(); });
+            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-2, -2);
+            flp.rightMargin = dp(8);
+            filterRow.addView(chip, flp);
+        }
+        filterScroll.addView(filterRow);
+        body.addView(filterScroll);
+
+        // Filtered model cards
+        int shown = 0;
         for (LocalModelManager.DownloadableModel m : LocalModelManager.CATALOG) {
+            if (!matchesFilter(m)) continue;
             addModelCard(m, activeModel != null && activeModel.id.equals(m.id));
+            shown++;
+        }
+        if (shown == 0) {
+            LinearLayout empty = DesignTokens.glassSection(activity, theme, DesignTokens.RADIUS_LG);
+            TextView et = label(t("No models in this filter yet.", "इस फ़िल्टर में अभी कोई मॉडल नहीं है।"), 14, true, theme.text);
+            et.setGravity(Gravity.CENTER);
+            empty.addView(et);
+            TextView es = label(t("Tap 'All' to browse and download offline GGUF models.", "ऑफ़लाइन मॉडल देखने के लिए 'सभी' दबाएँ।"), 12, false, theme.textMuted);
+            es.setGravity(Gravity.CENTER);
+            es.setPadding(0, dp(4), 0, 0);
+            empty.addView(es);
+            addCard(empty);
         }
 
         // Honest footer explaining plug-and-play + optional external server
@@ -174,6 +221,17 @@ public final class LocalModelsScreen {
                 .show();
         });
         body.addView(extSrv, -1, dp(38));
+    }
+
+    private boolean matchesFilter(LocalModelManager.DownloadableModel m) {
+        if (filterMode == 1) return manager.isDownloaded(m) || manager.partialBytes(m) > 0;
+        if (filterMode == 2) return m.sizeMb < 1000;
+        if (filterMode == 3) return m.sizeMb >= 1000 && m.sizeMb <= 1700;
+        if (filterMode == 4) {
+            return m.id.contains("coder") || m.id.contains("deepseek")
+                || m.id.contains("phi") || m.id.contains("3b");
+        }
+        return true;
     }
 
     private void addModelCard(LocalModelManager.DownloadableModel m, boolean isActive) {
@@ -216,14 +274,19 @@ public final class LocalModelsScreen {
         badgeRow.addView(chipBadge(badgeText, badgeColor));
         View fill = new View(activity);
         badgeRow.addView(fill, new LinearLayout.LayoutParams(0, 1, 1));
-        badgeRow.addView(label(m.sizeMb + " MB · " + m.license, 11, false, theme.textMuted));
+        badgeRow.addView(chipBadge(m.sizeMb + " MB", theme.isDark() ? 0xffcbd5e1 : 0xff334155));
+        badgeRow.addView(spacer(4));
+        badgeRow.addView(chipBadge(m.minRamBudgetMb + "M RAM", fits ? 0xff10b981 : Theme.BRAND_RED));
         c.addView(badgeRow);
 
         TextView name = label(m.name, 16, true, theme.text);
-        name.setPadding(0, dp(6), 0, 0);
+        name.setPadding(0, dp(8), 0, 0);
         c.addView(name);
+        TextView meta = label(m.license + " · GGUF Q4_K_M · On-device ARM64", 11, false, Theme.BRAND_CYAN);
+        meta.setPadding(0, dp(1), 0, 0);
+        c.addView(meta);
         TextView desc = label(m.description(hindi), 12, false, theme.textMuted);
-        desc.setPadding(0, dp(2), 0, dp(8));
+        desc.setPadding(0, dp(4), 0, dp(10));
         c.addView(desc);
 
         // Live horizontal progress bar when downloading, queued, or partially downloaded

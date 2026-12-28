@@ -82,6 +82,69 @@ public final class LocalModelManager {
             810, 1300, "Llama 3.2 Community",
             "Balanced speed and quality for summaries and Q&A.",
             "सारांश और प्रश्न-उत्तर के लिए संतुलित मॉडल।"
+        ),
+        new DownloadableModel(
+            "smollm2-1.7b",
+            "SmolLM2 1.7B Instruct (Q4_K_M)",
+            "smollm2-1.7b-instruct-q4_k_m.gguf",
+            "https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct-GGUF/resolve/main/smollm2-1.7b-instruct-q4_k_m.gguf",
+            1007, 1550, "Apache-2.0",
+            "Fast, capable on-device writing & chat (HuggingFaceTB).",
+            "लेखन और तेज़ चैट के लिए सक्षम मॉडल।"
+        ),
+        new DownloadableModel(
+            "qwen2.5-coder-1.5b",
+            "Qwen2.5 Coder 1.5B (Q4_K_M)",
+            "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
+            "https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf",
+            1066, 1650, "Apache-2.0",
+            "Offline coding, debugging, JSON & shell helper.",
+            "ऑफ़लाइन कोडिंग, डिबगिंग और JSON सहायक।"
+        ),
+        new DownloadableModel(
+            "deepseek-r1-1.5b",
+            "DeepSeek-R1 Distill 1.5B (Q4_K_M)",
+            "DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf",
+            "https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-1.5B-GGUF/resolve/main/DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf",
+            1066, 1650, "MIT",
+            "Step-by-step reasoning & math distilled from DeepSeek-R1.",
+            "गहरी सोच, तर्क और गणित के लिए DeepSeek-R1।"
+        ),
+        new DownloadableModel(
+            "gemma-2-2b",
+            "Gemma 2 2B Instruct (Q4_K_M)",
+            "gemma-2-2b-it-Q4_K_M.gguf",
+            "https://huggingface.co/bartowski/gemma-2-2b-it-GGUF/resolve/main/gemma-2-2b-it-Q4_K_M.gguf",
+            1629, 2300, "Gemma Terms",
+            "Google Gemma 2 — sharp local reasoning & answers.",
+            "Google Gemma 2 — सटीक उत्तर और बेहतर समझ।"
+        ),
+        new DownloadableModel(
+            "llama-3.2-3b",
+            "Llama 3.2 3B Instruct (Q4_K_M)",
+            "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+            "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+            1926, 2700, "Llama 3.2 Community",
+            "Flagship mobile model for 8GB+ RAM devices.",
+            "8GB+ RAM फ़ोन के लिए शक्तिशाली Llama 3.2 मॉडल।"
+        ),
+        new DownloadableModel(
+            "qwen2.5-3b",
+            "Qwen2.5 3B Instruct (Q4_K_M)",
+            "qwen2.5-3b-instruct-q4_k_m.gguf",
+            "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf",
+            2007, 2800, "Apache-2.0",
+            "High-quality multilingual (EN/HI) chat & synthesis.",
+            "उच्च-गुणवत्ता बहुभाषी (EN/HI) चैट और शोध।"
+        ),
+        new DownloadableModel(
+            "phi-3.5-mini",
+            "Phi-3.5 Mini 3.8B (Q4_K_M)",
+            "Phi-3.5-mini-instruct-Q4_K_M.gguf",
+            "https://huggingface.co/bartowski/Phi-3.5-mini-instruct-GGUF/resolve/main/Phi-3.5-mini-instruct-Q4_K_M.gguf",
+            2282, 3200, "MIT",
+            "Microsoft Phi-3.5 — strong coding & research synthesis.",
+            "Microsoft Phi-3.5 — कोडिंग और गहन शोध।"
         )
     ));
 

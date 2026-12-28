@@ -20,7 +20,7 @@ android {
     defaultConfig {
         applicationId 'in.devos.browser'
         minSdk 29
-        targetSdk 35
+        targetSdk 36
         versionCode 11
         versionName '1.0.0-alpha.1'
         resourceConfigurations += ['en', 'hi']

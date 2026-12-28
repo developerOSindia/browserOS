@@ -101,7 +101,7 @@ public final class FeatureRegistry {
             "Configure opt-in HTTPS MCP servers & inspect tools", "ऑप्ट-इन HTTPS MCP सर्वर जोड़ें",
             "plus", Theme.BRAND_CYAN, "mcp model context protocol external tools server", false, true),
         new Feature("workflow_studio", "AI & Local Models", "AI और लोकल मॉडल", "Automation Studio", "ऑटोमेशन स्टूडियो",
-            "Declarative workflow templates with dry-run & approval gates", "ड्राई-रन व अनुमति जाँच वाले वर्कफ़्लो",
+            "Declarative workflow templates with dry-run simulation & approval gates", "ड्राई-रन सिमुलेशन व अनुमति जाँच वाले वर्कफ़्लो",
             "plus", Theme.BRAND_ORANGE, "automation workflow flow schedule trigger template", false, false),
         new Feature("agent_inbox", "AI & Local Models", "AI और लोकल मॉडल", "Agent Inbox", "एजेंट इनबॉक्स",
             "Reports, alerts, briefings & pending approvals", "रिपोर्ट, अलर्ट व लंबित अनुमतियाँ",

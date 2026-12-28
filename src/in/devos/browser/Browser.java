@@ -513,7 +513,7 @@ public class Browser extends Activity {
                     if (!shield || req.isForMainFrame()) return null;
                     String pageHost = tabHosts.getOrDefault(view, "");
                     if (!guest && !pageHost.isEmpty() && DevOsDb.get(Browser.this).isAdsAllowed(pageHost)) return null;
-                    try { filters.get(); } catch (Exception e) { android.util.Log.e("DevOS","Filter unavailable",e); }
+                    try { filters.get(); } catch (Exception e) { android.util.Log.e("browserOS","Filter unavailable",e); }
                     if (Policy.blocked(req.getUrl().getHost())) {
                         blocked.incrementAndGet();
                         return new WebResourceResponse("text/plain","UTF-8",403,"Blocked",

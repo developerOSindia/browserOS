@@ -10,7 +10,8 @@ public final class AgentInbox {
 
     public enum Category {
         REPORT, WEBSITE_CHANGE, PRICE_ALERT, FAILED_TASK,
-        PENDING_APPROVAL, BRIEFING, DOWNLOAD, AUTOMATION
+        PENDING_APPROVAL, BRIEFING, DOWNLOAD, AUTOMATION,
+        WORKFLOW_SIMULATION, UNSUPPORTED_TASK
     }
 
     public static final class Item {

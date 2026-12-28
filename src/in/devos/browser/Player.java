@@ -21,6 +21,7 @@ import androidx.media3.exoplayer.*;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.*;
 
+@androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 final class Player {
     private static final String POS_PREFS = "player_positions";
     private static final int MAX_SAVED_POSITIONS = 50;
@@ -404,7 +405,7 @@ final class Player {
             @Override public void onVideoSizeChanged(VideoSize size) {
                 label();
                 Format audio = engine.getAudioFormat();
-                android.util.Log.d("DevOSPlayer", "Video " + size.width + "x" + size.height +
+                android.util.Log.d("browserOSPlayer", "Video " + size.width + "x" + size.height +
                     " at " + engine.getCurrentPosition() + " ms, audio=" + (audio == null ? "pending" : audio.sampleMimeType));
             }
             @Override public void onTracksChanged(Tracks tracks) {

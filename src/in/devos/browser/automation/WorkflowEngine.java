@@ -63,16 +63,22 @@ public final class WorkflowEngine {
     }
 
     public static final class RunResult {
+        public enum Status {
+            EXECUTED, SIMULATED, FAILED, UNSUPPORTED, PENDING_APPROVAL
+        }
+
+        public final Status status;
         public final boolean ok;
         public final boolean dryRun;
         public final boolean pausedForApproval;
         public final String message;
         public final List<String> trace;
 
-        public RunResult(boolean ok, boolean dryRun, boolean pausedForApproval, String message, List<String> trace) {
-            this.ok = ok;
+        private RunResult(Status status, boolean dryRun, String message, List<String> trace) {
+            this.status = status;
+            this.ok = status == Status.EXECUTED || status == Status.SIMULATED;
             this.dryRun = dryRun;
-            this.pausedForApproval = pausedForApproval;
+            this.pausedForApproval = status == Status.PENDING_APPROVAL;
             this.message = message;
             this.trace = Collections.unmodifiableList(new ArrayList<>(trace));
         }
@@ -97,7 +103,17 @@ public final class WorkflowEngine {
 
     public RunResult run(Workflow wf, boolean dryRun, boolean approvalGranted, StepExecutor executor) {
         String err = validate(wf);
-        if (err != null) return new RunResult(false, dryRun, false, err, Collections.emptyList());
+        if (err != null) {
+            return new RunResult(RunResult.Status.FAILED, dryRun, err, Collections.emptyList());
+        }
+        if (!dryRun && executor == null) {
+            List<String> unsupported = new ArrayList<>();
+            for (Step step : wf.steps) {
+                unsupported.add("UNSUPPORTED: " + step.id + " " + step.action);
+            }
+            return new RunResult(RunResult.Status.UNSUPPORTED, false,
+                    "Live workflow execution is unavailable. No actions ran.", unsupported);
+        }
 
         Map<String, String> vars = new LinkedHashMap<>(wf.variables);
         List<String> trace = new ArrayList<>();
@@ -106,15 +122,14 @@ public final class WorkflowEngine {
             String resolvedTarget = interpolate(s.target, vars);
             if ((s.requiresApproval || s.action == ActionType.REQUEST_APPROVAL) && !approvalGranted) {
                 trace.add("PAUSED: awaiting user approval for " + s.id + " (" + s.action + " -> " + resolvedTarget + ")");
-                return new RunResult(false, dryRun, true, "Approval required at step " + s.id, trace);
+                return new RunResult(RunResult.Status.PENDING_APPROVAL, dryRun,
+                        "Approval required at step " + s.id, trace);
             }
             if (dryRun) {
-                trace.add("DRY_RUN: " + s.id + " " + s.action + " -> " + resolvedTarget);
+                boolean approval = s.requiresApproval || s.action == ActionType.REQUEST_APPROVAL;
+                trace.add("DRY_RUN: " + s.id + " " + s.action + " -> " + resolvedTarget
+                        + (approval ? " [would require approval]" : ""));
                 continue;
-            }
-            if (executor == null) {
-                trace.add("ERROR: no executor for " + s.id);
-                return new RunResult(false, false, false, "No executor provided", trace);
             }
             Exception lastErr = null;
             boolean done = false;
@@ -126,6 +141,10 @@ public final class WorkflowEngine {
                     trace.add("OK: " + s.id + " " + s.action + " (attempt " + (attempt + 1) + ")");
                     done = true;
                     break;
+                } catch (UnsupportedOperationException unsupported) {
+                    trace.add("UNSUPPORTED: " + s.id + " " + s.action);
+                    return new RunResult(RunResult.Status.UNSUPPORTED, false,
+                            "Action " + s.action + " is not supported at step " + s.id, trace);
                 } catch (Exception e) {
                     lastErr = e;
                 }
@@ -133,10 +152,11 @@ public final class WorkflowEngine {
             if (!done) {
                 String msg = lastErr == null ? "unknown error" : lastErr.getMessage();
                 trace.add("FAILED: " + s.id + " -> " + msg);
-                return new RunResult(false, false, false, "Step " + s.id + " failed: " + msg, trace);
+                return new RunResult(RunResult.Status.FAILED, false, "Step " + s.id + " failed: " + msg, trace);
             }
         }
-        return new RunResult(true, dryRun, false, dryRun ? "Dry run validated" : "Workflow completed", trace);
+        return new RunResult(dryRun ? RunResult.Status.SIMULATED : RunResult.Status.EXECUTED,
+                dryRun, dryRun ? "Simulation validated. No actions ran." : "Workflow completed", trace);
     }
 
     public static String interpolate(String template, Map<String, String> vars) {

@@ -133,13 +133,26 @@ public final class PlatformSuiteTest {
 
         WorkflowEngine.Workflow tpl = WorkflowEngine.builtInTemplates().get(2); // includes approval step
         WorkflowEngine.RunResult dry = engine.run(tpl, true, true, null);
-        check(dry.ok && dry.dryRun && dry.trace.size() == 2, "dry run validates");
+        check(dry.ok && dry.dryRun && dry.status == WorkflowEngine.RunResult.Status.SIMULATED && dry.trace.size() == 2,
+                "dry run reports SIMULATED");
+
+        WorkflowEngine.RunResult liveUnavail = engine.run(tpl, false, true, null);
+        check(!liveUnavail.ok && liveUnavail.status == WorkflowEngine.RunResult.Status.UNSUPPORTED,
+                "live execution without executor reports UNSUPPORTED");
 
         WorkflowEngine.RunResult paused = engine.run(tpl, false, false, (s, v) -> "noted");
-        check(!paused.ok && paused.pausedForApproval, "approval gate pauses workflow");
+        check(!paused.ok && paused.pausedForApproval && paused.status == WorkflowEngine.RunResult.Status.PENDING_APPROVAL,
+                "approval gate pauses workflow");
 
         WorkflowEngine.RunResult ran = engine.run(tpl, false, true, (s, v) -> "ok:" + s.target);
-        check(ran.ok && !ran.pausedForApproval && ran.trace.size() == 2, "approved workflow completes");
+        check(ran.ok && !ran.pausedForApproval && ran.status == WorkflowEngine.RunResult.Status.EXECUTED && ran.trace.size() == 2,
+                "approved workflow completes");
+
+        AgentInbox inboxCheck = new AgentInbox();
+        inboxCheck.add(AgentInbox.Category.WORKFLOW_SIMULATION, "sim", "dry run", "", 1);
+        inboxCheck.add(AgentInbox.Category.UNSUPPORTED_TASK, "unsup", "no live executor", "", 2);
+        check(inboxCheck.list(AgentInbox.Category.WORKFLOW_SIMULATION, "", false).size() == 1, "simulation category works");
+        check(inboxCheck.list(AgentInbox.Category.UNSUPPORTED_TASK, "", false).size() == 1, "unsupported category works");
     }
 
     private static void testAgentInbox() {

@@ -161,7 +161,7 @@ final class DownloadLibrary {
             if(!job.paused && !job.cancel)job.failed=true;
         }catch(Exception error){
             if(!job.cancel && !job.paused)job.failed=true;
-            android.util.Log.w("DevOSDownloads","Transfer stopped",error);
+            android.util.Log.w("browserOSDownloads","Transfer stopped",error);
         }finally{
             synchronized(this){
                 job.running=false;

@@ -46,8 +46,8 @@ public final class WorkflowStudioScreen {
         root.addView(top, -1, dp(52));
 
         TextView intro = label(t(
-                "Build declarative workflows with triggers, bounded retries, dry-run validation, and approval checkpoints. Arbitrary scripts are blocked. Respects Android background scheduling limits.",
-                "ट्रिगर, सीमित रीट्राई, ड्राई-रन व अनुमति जाँच वाले सुरक्षित वर्कफ़्लो। स्क्रिप्ट निष्पादन अवरुद्ध है।"),
+                "Inspect declarative workflow templates with dry-run simulation and approval checkpoints. Live background workflow execution is not connected yet; no fake actions run.",
+                "ड्राई-रन सिमुलेशन व अनुमति जाँच वाले वर्कफ़्लो टेम्पलेट। लाइव पृष्ठभूमि निष्पादन अभी उपलब्ध नहीं है।"),
                 12, false, theme.textMuted);
         intro.setPadding(dp(4), 0, dp(4), dp(10));
         root.addView(intro);
@@ -100,8 +100,8 @@ public final class WorkflowStudioScreen {
         card.addView(body);
 
         LinearLayout row = new LinearLayout(activity);
-        Button dryBtn = pill(t("Dry Run", "ड्राई रन"), Theme.BRAND_ORANGE, () -> showTrace(wf, true));
-        Button runBtn = pill(t("Run Now", "अभी चलाएँ"), Theme.BRAND_RED, () -> runAndPostToInbox(wf));
+        Button dryBtn = pill(t("Simulate (Dry Run)", "सिमुलेट (ड्राई रन)"), Theme.BRAND_ORANGE, () -> runAndPostToInbox(wf, true));
+        Button runBtn = pill(t("Run Live", "लाइव चलाएँ"), Theme.BRAND_RED, () -> runAndPostToInbox(wf, false));
         row.addView(dryBtn, new LinearLayout.LayoutParams(0, dp(38), 1));
         View sp = new View(activity);
         row.addView(sp, new LinearLayout.LayoutParams(dp(8), 1));
@@ -111,34 +111,32 @@ public final class WorkflowStudioScreen {
         parent.addView(card, lp);
     }
 
-    private void runAndPostToInbox(WorkflowEngine.Workflow wf) {
-        WorkflowEngine.RunResult res = engine.run(wf, false, false, (s, vars) -> "ok:" + s.action.name());
+    private void runAndPostToInbox(WorkflowEngine.Workflow wf, boolean dryRun) {
+        // Honest execution boundary: no placeholder executor. Dry-run simulates; live returns UNSUPPORTED.
+        WorkflowEngine.RunResult res = engine.run(wf, dryRun, false, null);
         StringBuilder sb = new StringBuilder();
-        sb.append(res.message).append('\n');
+        sb.append(res.status.name()).append(": ").append(res.message).append('\n');
         for (String line : res.trace) sb.append("• ").append(line).append('\n');
-        in.devos.browser.agent.AgentInbox.Category cat = res.pausedForApproval
-                ? in.devos.browser.agent.AgentInbox.Category.PENDING_APPROVAL
-                : (res.ok ? in.devos.browser.agent.AgentInbox.Category.AUTOMATION
-                          : in.devos.browser.agent.AgentInbox.Category.FAILED_TASK);
-        AgentInboxScreen.shared().add(cat, wf.name, sb.toString().trim(), "", System.currentTimeMillis());
+        in.devos.browser.agent.AgentInbox.Category cat;
+        if (res.status == WorkflowEngine.RunResult.Status.PENDING_APPROVAL) {
+            cat = in.devos.browser.agent.AgentInbox.Category.PENDING_APPROVAL;
+        } else if (res.status == WorkflowEngine.RunResult.Status.SIMULATED) {
+            cat = in.devos.browser.agent.AgentInbox.Category.WORKFLOW_SIMULATION;
+        } else if (res.status == WorkflowEngine.RunResult.Status.UNSUPPORTED) {
+            cat = in.devos.browser.agent.AgentInbox.Category.UNSUPPORTED_TASK;
+        } else if (res.status == WorkflowEngine.RunResult.Status.EXECUTED) {
+            cat = in.devos.browser.agent.AgentInbox.Category.AUTOMATION;
+        } else {
+            cat = in.devos.browser.agent.AgentInbox.Category.FAILED_TASK;
+        }
+        AgentInboxScreen.shared().add(cat, wf.name + " [" + res.status.name() + "]",
+                sb.toString().trim(), "", System.currentTimeMillis());
         new AlertDialog.Builder(activity)
-                .setTitle(wf.name + " → " + t("Agent Inbox", "एजेंट इनबॉक्स"))
+                .setTitle(wf.name + " → " + res.status.name())
                 .setMessage(sb.toString().trim())
                 .setNegativeButton(t("Close", "बंद करें"), null)
                 .setPositiveButton(t("Open Inbox", "इनबॉक्स खोलें"), (d, i) ->
                         new AgentInboxScreen(activity, theme, hindi).show())
-                .show();
-    }
-
-    private void showTrace(WorkflowEngine.Workflow wf, boolean dryRun) {
-        WorkflowEngine.RunResult res = engine.run(wf, dryRun, false, (s, vars) -> "simulated:" + s.action.name());
-        StringBuilder sb = new StringBuilder();
-        sb.append(res.message).append("\n\n");
-        for (String line : res.trace) sb.append("• ").append(line).append('\n');
-        new AlertDialog.Builder(activity)
-                .setTitle(wf.name + (dryRun ? " (Dry Run)" : " (Approval Gate)"))
-                .setMessage(sb.toString().trim())
-                .setPositiveButton(t("OK", "ठीक है"), null)
                 .show();
     }
 

@@ -36,9 +36,10 @@ public final class AgentInbox {
 
     private static final int MAX_ITEMS = 250;
     private final List<Item> items = new ArrayList<>();
+    private final java.util.concurrent.atomic.AtomicLong seq = new java.util.concurrent.atomic.AtomicLong(0);
 
     public synchronized Item add(Category category, String title, String body, String sourceUrl, long nowMs) {
-        String id = "inbox-" + nowMs + "-" + (items.size() + 1);
+        String id = "inbox-" + nowMs + "-" + seq.incrementAndGet();
         Item item = new Item(id, category, title, body, sourceUrl, nowMs);
         items.add(0, item);
         while (items.size() > MAX_ITEMS) items.remove(items.size() - 1);

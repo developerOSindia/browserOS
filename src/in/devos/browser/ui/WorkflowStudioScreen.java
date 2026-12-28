@@ -136,7 +136,7 @@ public final class WorkflowStudioScreen {
                 .setMessage(sb.toString().trim())
                 .setNegativeButton(t("Close", "बंद करें"), null)
                 .setPositiveButton(t("Open Inbox", "इनबॉक्स खोलें"), (d, i) ->
-                        new AgentInboxScreen(activity, theme, hindi).show())
+                        activity.startActivity(in.devos.browser.ui.compose.ComposeHostActivity.inboxIntent(activity, hindi)))
                 .show();
     }
 

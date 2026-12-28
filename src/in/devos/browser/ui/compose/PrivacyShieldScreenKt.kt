@@ -180,15 +180,7 @@ fun PrivacyShieldComposeScreen(
                         title = t("No History Tracking (Zero Logs)", "इतिहास ट्रैकिंग बंद रखें"),
                         subtitle = t("Never save history, closed tabs, or watch positions", "कोई लॉग या वॉच हिस्ट्री नहीं"),
                         checked = noHistory,
-                        onCheckedChange = {
-                            noHistory = it
-                            appPrefs.edit().putBoolean("no_history_tracking", it).apply()
-                            if (it) {
-                                DevOsDb.get(ctx).clearHistory()
-                                DevOsDb.get(ctx).replaceTabs(emptyList())
-                                ctx.getSharedPreferences("player_positions", Context.MODE_PRIVATE).edit().clear().apply()
-                            }
-                        }
+                        onCheckedChange = { noHistory = it }
                     )
                 }
 
@@ -223,7 +215,15 @@ fun PrivacyShieldComposeScreen(
             Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                 GradientActionButton(
                     text = t("Apply & Reload Tabs", "लागू करें व रीलोड करें"),
-                    onClick = { onApply(shield, popupBlock, strict, allowSite) },
+                    onClick = {
+                        appPrefs.edit().putBoolean("no_history_tracking", noHistory).apply()
+                        if (noHistory) {
+                            DevOsDb.get(ctx).clearHistory()
+                            DevOsDb.get(ctx).replaceTabs(emptyList())
+                            ctx.getSharedPreferences("player_positions", Context.MODE_PRIVATE).edit().clear().apply()
+                        }
+                        onApply(shield, popupBlock, strict, allowSite)
+                    },
                     modifier = Modifier.fillMaxWidth()
                 )
             }
@@ -248,7 +248,7 @@ fun PrivacyShieldComposeScreen(
                     Button(
                         onClick = {
                             val d = newDomain.trim().lowercase().removePrefix("https://").removePrefix("http://").substringBefore("/")
-                            if (`in`.devos.browser.privacy.FilterSubscriptionManager.isValidDomain(d)) {
+                            if (Policy.isValidBlockDomain(d)) {
                                 Policy.addUserBlockDomain(d)
                                 val next = (customPrefs.getStringSet("domains", emptySet()) ?: emptySet()).toMutableSet()
                                 next.add(d)

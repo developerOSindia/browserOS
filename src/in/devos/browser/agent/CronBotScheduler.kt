@@ -40,7 +40,7 @@ object CronBotScheduler {
     ): Boolean {
         val scheduler = context.getSystemService(JobScheduler::class.java) ?: return false
         val safeInterval = intervalMinutes.coerceAtLeast(15)
-        val jobId = JOB_ID_BASE + (id.hashCode() and 0x0FFF)
+        val jobId = JOB_ID_BASE + (id.hashCode() and 0x7FFF)
         val extras = PersistableBundle().apply {
             putString(EXTRA_NAME, name.ifBlank { "Scheduled Bot" })
             putString(EXTRA_GOAL, goal)
@@ -61,14 +61,14 @@ object CronBotScheduler {
     fun cancelAll(context: Context) {
         val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
         scheduler.allPendingJobs
-            .filter { it.id in JOB_ID_BASE..(JOB_ID_BASE + 0x0FFF) }
+            .filter { it.id in JOB_ID_BASE..(JOB_ID_BASE + 0x7FFF) }
             .forEach { scheduler.cancel(it.id) }
     }
 
     @JvmStatic
     fun scheduledCount(context: Context): Int {
         val scheduler = context.getSystemService(JobScheduler::class.java) ?: return 0
-        return scheduler.allPendingJobs.count { it.id in JOB_ID_BASE..(JOB_ID_BASE + 0x0FFF) }
+        return scheduler.allPendingJobs.count { it.id in JOB_ID_BASE..(JOB_ID_BASE + 0x7FFF) }
     }
 }
 

@@ -23,14 +23,25 @@ public final class Policy {
     private static volatile java.util.Set<String> domains;
     private static final java.util.Set<String> userBlocked = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
 
+    public static boolean isValidBlockDomain(String domain) {
+        if (domain == null) return false;
+        String clean = domain.trim().toLowerCase(Locale.ROOT);
+        while (clean.endsWith(".")) clean = clean.substring(0, clean.length() - 1);
+        return clean.matches("^[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}$") && !clean.contains("..");
+    }
+
     public static void addUserBlockDomain(String domain) {
         if (domain == null) return;
-        String clean = domain.trim().toLowerCase(Locale.ROOT).replaceFirst("\\.$", "");
-        if (clean.matches("^[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}$")) userBlocked.add(clean);
+        String clean = domain.trim().toLowerCase(Locale.ROOT);
+        while (clean.endsWith(".")) clean = clean.substring(0, clean.length() - 1);
+        if (isValidBlockDomain(clean)) userBlocked.add(clean);
     }
 
     public static void removeUserBlockDomain(String domain) {
-        if (domain != null) userBlocked.remove(domain.trim().toLowerCase(Locale.ROOT).replaceFirst("\\.$", ""));
+        if (domain == null) return;
+        String clean = domain.trim().toLowerCase(Locale.ROOT);
+        while (clean.endsWith(".")) clean = clean.substring(0, clean.length() - 1);
+        userBlocked.remove(clean);
     }
 
     public static void clearUserBlockDomains() {
@@ -46,7 +57,7 @@ public final class Policy {
     static synchronized void load(java.io.InputStream stream) throws java.io.IOException {
         try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(stream))) {
             if (domains != null) return;
-            java.util.HashSet<String> rules = new java.util.HashSet<>();
+            java.util.HashSet<String> rules = new java.util.HashSet<>(131072);
             for (String line; (line = reader.readLine()) != null;)
                 if (!line.isEmpty() && !line.startsWith("#")) rules.add(line.trim());
             domains = rules;
@@ -55,7 +66,11 @@ public final class Policy {
 
     static boolean blocked(String host) {
         if (host == null) return false;
-        String h = host.toLowerCase(Locale.ROOT).replaceFirst("\\.+$", "");
+        String h = host.toLowerCase(Locale.ROOT);
+        int end = h.length();
+        while (end > 0 && h.charAt(end - 1) == '.') end--;
+        if (end == 0) return false;
+        if (end < h.length()) h = h.substring(0, end);
         for (String domain : BLOCKED)
             if (h.equals(domain) || h.endsWith("." + domain)) return true;
         synchronized (userBlocked) {

@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/aspect,@drawable/assistant,@drawable/back,@drawable/book,@drawable/bookmark,@drawable/captions,@drawable/close,@drawable/compass,@drawable/download,@drawable/forward,@drawable/globe,@drawable/home,@drawable/lock,@drawable/menu,@drawable/news,@drawable/pip,@drawable/play,@drawable/plus,@drawable/private_mode,@drawable/reload,@drawable/search,@drawable/shield,@drawable/unlock,@font/plus_jakarta_sans,@font/jakarta_family" />

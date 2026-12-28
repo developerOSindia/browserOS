@@ -407,5 +407,7 @@ public final class DevOsDb extends SQLiteOpenHelper {
         SQLiteDatabase db = getWritableDatabase();
         db.delete("history", null, null);
         db.delete("tabs", null, null);
+        db.delete("agent_tasks", null, null);
+        db.delete("agent_audit", null, null);
     }
 }

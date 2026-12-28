@@ -53,7 +53,8 @@ fun DownloadsComposeScreen(
 
     LaunchedEffect(Unit) {
         while (true) {
-            delay(500L)
+            val hasActive = library.list().any { !it.complete() && (!it.paused || it.running) && !it.failed }
+            delay(if (hasActive) 500L else 2500L)
             tick++
         }
     }

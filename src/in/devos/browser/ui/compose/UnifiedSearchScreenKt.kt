@@ -52,7 +52,12 @@ fun UnifiedSearchComposeScreen(
         try { focusRequester.requestFocus() } catch (_: Exception) {}
     }
 
-    val hits = remember(query, openTabs, guest) {
+    val noHistory = remember {
+        ctx.getSharedPreferences("Browser", android.content.Context.MODE_PRIVATE)
+            .getBoolean("no_history_tracking", true)
+    }
+
+    val hits = remember(query, openTabs, guest, noHistory) {
         val q = query.trim()
         val ql = q.lowercase()
         val list = mutableListOf<SearchHit>()
@@ -82,16 +87,18 @@ fun UnifiedSearchComposeScreen(
                     )
                 )
             }
-            db.searchHistory(q, 10).forEach { h ->
-                list.add(
-                    SearchHit(
-                        t("HISTORY", "इतिहास"),
-                        c.textMuted,
-                        h.title.ifBlank { h.url },
-                        h.url,
-                        { onOpenUrl(h.url) }
+            if (!noHistory) {
+                db.searchHistory(q, 10).forEach { h ->
+                    list.add(
+                        SearchHit(
+                            t("HISTORY", "इतिहास"),
+                            c.textMuted,
+                            h.title.ifBlank { h.url },
+                            h.url,
+                            { onOpenUrl(h.url) }
+                        )
                     )
-                )
+                }
             }
         }
         list

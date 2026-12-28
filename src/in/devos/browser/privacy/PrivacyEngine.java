@@ -10,14 +10,14 @@ import java.util.*;
  */
 public final class PrivacyEngine {
     private static final Set<String> TRACKING_PARAMS = new HashSet<>(Arrays.asList(
-        "fbclid", "gclid", "dclid", "msclkid", "yclid", "twclid",
-        "mc_cid", "mc_eid", "igshid", "ref_src", "ref_url", "mkt_tok",
-        "oly_anon_id", "oly_enc_id", "vero_id", "_hsenc", "_hsmi",
-        "hsctatracking", "rb_clickid", "s_kwcid", "spm", "scm"
+        "fbclid", "gclid", "dclid", "gbraid", "wbraid", "msclkid", "yclid", "twclid",
+        "ttclid", "li_fat_id", "srsltid", "mc_cid", "mc_eid", "igshid", "igsh", "si",
+        "ref_src", "ref_url", "mkt_tok", "oly_anon_id", "oly_enc_id", "vero_id",
+        "_hsenc", "_hsmi", "hsctatracking", "rb_clickid", "s_kwcid", "spm", "scm"
     ));
 
     private static final String[] TRACKING_PREFIXES = {
-        "utm_", "pk_", "mtm_", "hsa_", "ga_", "epik"
+        "utm_", "pk_", "mtm_", "hsa_"
     };
 
     private PrivacyEngine() {}

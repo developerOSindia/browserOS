@@ -67,9 +67,14 @@ public class Browser extends Activity {
     HashSet<WebView> desktopTabs = new HashSet<>();
     HashSet<WebView> pinnedTabs = new HashSet<>();
     java.util.concurrent.ConcurrentHashMap<WebView, String> tabHosts = new java.util.concurrent.ConcurrentHashMap<>();
-    String lastRedirectHost = "";
-    long lastRedirectTimeMs = 0L;
-    int redirectBurstCount = 0;
+    java.util.concurrent.ConcurrentHashMap<WebView, long[]> tabRedirects = new java.util.concurrent.ConcurrentHashMap<>();
+    java.util.concurrent.ConcurrentHashMap<String, Boolean> allowedSiteCache = new java.util.concurrent.ConcurrentHashMap<>();
+    java.util.concurrent.ConcurrentHashMap<String, Integer> jsOverrideCache = new java.util.concurrent.ConcurrentHashMap<>();
+    boolean bottomOmnibar = false;
+    LinearLayout findBar;
+    EditText findInput;
+    TextView findCount;
+    Button siteLockBtn;
     boolean dataSaver = false;
     boolean noHistoryTracking = true;
     int textZoom = 100;
@@ -133,6 +138,7 @@ public class Browser extends Activity {
         popupBlock = prefs.getBoolean("popup_block",true);
         dataSaver = prefs.getBoolean("data_saver",false);
         noHistoryTracking = prefs.getBoolean("no_history_tracking",true);
+        bottomOmnibar = getSharedPreferences("devos_browser_prefs", MODE_PRIVATE).getBoolean("bottom_omnibar", false);
         textZoom = prefs.getInt("text_zoom",100);
         if (!guest && noHistoryTracking) {
             wipeAllHistoryData();
@@ -148,35 +154,50 @@ public class Browser extends Activity {
         setContentView(root);
         bar = new LinearLayout(this);
         bar.setBackgroundColor(theme.surface);
-        root.addView(bar,-1,dp(56));
         shieldButton = action(guest?"private_mode":"shield",GREEN,this::protections);
-        bar.addView(shieldButton,dp(48),dp(48));
+        bar.addView(shieldButton,dp(44),dp(48));
+        siteLockBtn = action("lock", theme.isDark() ? 0xff6ee7b7 : GREEN, this::siteInfo);
+        siteLockBtn.setContentDescription(t("Site info and permissions","साइट जानकारी व अनुमति"));
+        siteLockBtn.setVisibility(View.GONE);
+        bar.addView(siteLockBtn, dp(34), dp(48));
         address = new EditText(this);
         address.setSingleLine();
-        address.setTextSize(15);
+        address.setTextSize(14.5f);
+        address.setTypeface(Theme.font(this, false));
         address.setTextColor(theme.text);
         address.setHintTextColor(theme.textMuted);
         address.setSelectAllOnFocus(true);
         address.setInputType(17);
-        address.setImeOptions(guest ? (2 | android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) : 2);
-        if (guest) address.setSaveEnabled(false);
+        boolean privateInput = guest || noHistoryTracking;
+        address.setImeOptions(privateInput ? (2 | android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) : 2);
+        if (privateInput) address.setSaveEnabled(false);
         address.setBackground(round(theme.surfaceAlt,24));
-        address.setPadding(dp(16),0,dp(12),0);
+        address.setPadding(dp(14),0,dp(12),0);
         address.setOnEditorActionListener(this::submit);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.addView(address,new LinearLayout.LayoutParams(0,dp(44),1));
+        bar.addView(address,new LinearLayout.LayoutParams(0,dp(42),1));
         tabsButton = button("0",this::showTabs);
-        tabsButton.setTypeface(Typeface.DEFAULT_BOLD);
+        tabsButton.setTypeface(Theme.font(this, true));
         reload = action("reload",theme.text,()->{ if(current!=null) current.reload(); });
-        bar.addView(reload,dp(48),dp(48));
+        bar.addView(reload,dp(44),dp(48));
         loadBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         loadBar.setMax(100);
         loadBar.setVisibility(View.GONE);
         loadBar.setProgressTintList(android.content.res.ColorStateList.valueOf(Theme.BRAND_ORANGE));
         loadBar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.TRANSPARENT));
-        root.addView(loadBar, -1, dp(3));
+        buildFindBar();
         stage = new FrameLayout(this);
-        root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
+        if (bottomOmnibar) {
+            root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
+            root.addView(findBar, -1, dp(48));
+            root.addView(loadBar, -1, dp(3));
+            root.addView(bar, -1, dp(56));
+        } else {
+            root.addView(bar, -1, dp(56));
+            root.addView(loadBar, -1, dp(3));
+            root.addView(findBar, -1, dp(48));
+            root.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
+        }
         bottom = new LinearLayout(this);
         root.addView(bottom,-1,dp(60));
         bottom.setElevation(dp(12));
@@ -233,9 +254,90 @@ public class Browser extends Activity {
     String searchUrl(String query) {
         SharedPreferences bp = getSharedPreferences("devos_browser_prefs", MODE_PRIVATE);
         int idx = bp.getInt("search_engine", 0);
+        if (idx == PrivacyEngine.SEARCH_ENGINES.length) {
+            String custom = bp.getString("custom_search_url", "");
+            if (PrivacyEngine.isValidSearchTemplate(custom)) {
+                return custom.replace("{query}", Uri.encode(query));
+            }
+        }
         String template = PrivacyEngine.SEARCH_ENGINES[
             Math.max(0, Math.min(PrivacyEngine.SEARCH_ENGINES.length - 1, idx))][1];
         return template.replace("{query}", Uri.encode(query));
+    }
+
+    void buildFindBar() {
+        findBar = new LinearLayout(this);
+        findBar.setOrientation(LinearLayout.HORIZONTAL);
+        findBar.setGravity(Gravity.CENTER_VERTICAL);
+        findBar.setBackgroundColor(theme.surface);
+        findBar.setPadding(dp(12), dp(4), dp(8), dp(4));
+        findBar.setVisibility(View.GONE);
+        findInput = new EditText(this);
+        findInput.setSingleLine();
+        findInput.setHint(t("Find on page…","पेज पर खोजें…"));
+        findInput.setTextSize(14);
+        findInput.setTypeface(Theme.font(this, false));
+        findInput.setTextColor(theme.text);
+        findInput.setHintTextColor(theme.textMuted);
+        findInput.setBackground(round(theme.surfaceAlt, 12));
+        findInput.setPadding(dp(12), 0, dp(10), 0);
+        if (guest || noHistoryTracking) {
+            findInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+                | android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+            findInput.setSaveEnabled(false);
+        } else {
+            findInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        }
+        findInput.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (current == null) return;
+                String q = s.toString().trim();
+                if (q.isEmpty()) {
+                    current.clearMatches();
+                    findCount.setText("");
+                } else {
+                    current.findAllAsync(q);
+                }
+            }
+            @Override public void afterTextChanged(android.text.Editable s) {}
+        });
+        findInput.setOnEditorActionListener((v, actId, ev) -> {
+            if (current != null && (ev == null || ev.getAction() == KeyEvent.ACTION_DOWN)) current.findNext(true);
+            return true;
+        });
+        findBar.addView(findInput, new LinearLayout.LayoutParams(0, dp(36), 1));
+        findCount = new TextView(this);
+        findCount.setTextSize(12);
+        findCount.setTypeface(Theme.font(this, true));
+        findCount.setTextColor(theme.textMuted);
+        findCount.setPadding(dp(8), 0, dp(4), 0);
+        findBar.addView(findCount, new LinearLayout.LayoutParams(-2, -2));
+        Button prev = button("▲", () -> { if (current != null) current.findNext(false); });
+        prev.setTextSize(12);
+        prev.setTextColor(theme.text);
+        prev.setBackgroundColor(Color.TRANSPARENT);
+        findBar.addView(prev, dp(36), dp(40));
+        Button next = button("▼", () -> { if (current != null) current.findNext(true); });
+        next.setTextSize(12);
+        next.setTextColor(theme.text);
+        next.setBackgroundColor(Color.TRANSPARENT);
+        findBar.addView(next, dp(36), dp(40));
+        Button close = button("✕", this::closeFindBar);
+        close.setTextSize(14);
+        close.setTextColor(theme.textMuted);
+        close.setBackgroundColor(Color.TRANSPARENT);
+        findBar.addView(close, dp(36), dp(40));
+    }
+
+    void closeFindBar() {
+        if (findBar == null) return;
+        findBar.setVisibility(View.GONE);
+        if (findInput != null) findInput.setText("");
+        if (findCount != null) findCount.setText("");
+        if (current != null) current.clearMatches();
+        getSystemService(android.view.inputmethod.InputMethodManager.class)
+            .hideSoftInputFromWindow(root.getWindowToken(), 0);
     }
 
     String cleanUrl(String url) {
@@ -262,6 +364,8 @@ public class Browser extends Activity {
         if (current != null) current.onPause();
         current = null;
         if (loadBar != null) loadBar.setVisibility(View.GONE);
+        closeFindBar();
+        if (siteLockBtn != null) siteLockBtn.setVisibility(View.GONE);
         stage.removeAllViews();
         address.setText("");
         LinearLayout panel = new LinearLayout(this);
@@ -285,7 +389,7 @@ public class Browser extends Activity {
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
         title.setText(guest?t("Private Mode","निजी मोड"):"browserOS");
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(Theme.font(this, true));
         title.setTextSize(23);
         title.setTextColor(theme.text);
         titleRow.addView(title);
@@ -298,6 +402,7 @@ public class Browser extends Activity {
         tagline.setText(guest?t("No history · Keys & downloads blocked","कोई इतिहास नहीं · अलग सत्र")
             :t("Comet AI · Brave Shields · UC Media · Free","Comet AI · Brave सुरक्षा · UC मीडिया"));
         tagline.setTextSize(11);
+        tagline.setTypeface(Theme.font(this, false));
         tagline.setTextColor(guest?Theme.BRAND_CYAN:theme.textMuted);
         brandText.addView(tagline);
         brand.addView(brandText, new LinearLayout.LayoutParams(0,-2,1));
@@ -342,11 +447,13 @@ public class Browser extends Activity {
 
         search.setSingleLine();
         search.setTextSize(15);
+        search.setTypeface(Theme.font(this, false));
         search.setTextColor(theme.text);
         search.setHintTextColor(theme.textMuted);
         search.setInputType(17);
-        search.setImeOptions(guest ? (3 | android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) : 3);
-        if (guest) search.setSaveEnabled(false);
+        boolean privSearch = guest || noHistoryTracking;
+        search.setImeOptions(privSearch ? (3 | android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) : 3);
+        if (privSearch) search.setSaveEnabled(false);
         search.setOnEditorActionListener((v, actId, ev) -> {
             if (ev != null && ev.getAction() != KeyEvent.ACTION_DOWN) return true;
             String q = v.getText().toString().trim();
@@ -387,11 +494,12 @@ public class Browser extends Activity {
                 0x2810b981,
                 DesignTokens.RADIUS_PILL));
             TextView dot = new TextView(this);
-            dot.setText("●  " + activeModel.name + t(" · Ready offline", " · ऑफ़लाइन तैयार"));
+            dot.setText("●  " + activeModel.name + t(" · Ready", " · तैयार"));
             dot.setTextSize(11.5f);
-            dot.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            dot.setTypeface(Theme.font(this, true));
             dot.setTextColor(theme.isDark() ? 0xff6ee7b7 : GREEN);
             dot.setSingleLine();
+            dot.setPadding(0, 0, dp(10), 0);
             dot.setEllipsize(android.text.TextUtils.TruncateAt.END);
             aiPill.addView(dot, new LinearLayout.LayoutParams(0, -2, 1));
             TextView chatGo = new TextView(this);
@@ -525,14 +633,32 @@ public class Browser extends Activity {
             sec.setText(entry.getKey());
             sec.setTextColor(theme.textMuted);
             sec.setTextSize(11.5f);
-            sec.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            sec.setTypeface(Theme.font(this, true));
             sec.setLetterSpacing(0.06f);
             sec.setAllCaps(true);
             sec.setPadding(dp(4), dp(18), dp(4), dp(8));
             panel.addView(sec);
 
             for (int i = 0; i < list.size(); i += 2) {
-                LinearLayout pair = new LinearLayout(this);
+                LinearLayout pair = new LinearLayout(this) {
+                    @Override protected void onMeasure(int wSpec, int hSpec) {
+                        super.onMeasure(wSpec, hSpec);
+                        int maxH = dp(118);
+                        for (int c = 0; c < getChildCount(); c++) {
+                            int ch = getChildAt(c).getMeasuredHeight();
+                            if (ch > maxH) maxH = ch;
+                        }
+                        int exactH = View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.EXACTLY);
+                        for (int c = 0; c < getChildCount(); c++) {
+                            View child = getChildAt(c);
+                            if (child instanceof LinearLayout && child.getMeasuredHeight() != maxH) {
+                                int cw = View.MeasureSpec.makeMeasureSpec(child.getMeasuredWidth(), View.MeasureSpec.EXACTLY);
+                                child.measure(cw, exactH);
+                            }
+                        }
+                        setMeasuredDimension(getMeasuredWidth(), maxH);
+                    }
+                };
                 pair.setOrientation(LinearLayout.HORIZONTAL);
                 pair.setBaselineAligned(false);
                 addHomeFeatureCard(pair, list.get(i));
@@ -619,8 +745,8 @@ public class Browser extends Activity {
         title.setText(f.name(hindi));
         title.setTextColor(theme.text);
         title.setTextSize(12.5f);
-        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        title.setMaxLines(1);
+        title.setTypeface(Theme.font(this, true));
+        title.setMaxLines(2);
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setPadding(0, dp(8), 0, dp(2));
         card.addView(title);
@@ -629,6 +755,7 @@ public class Browser extends Activity {
         sub.setText(f.desc(hindi));
         sub.setTextColor(theme.textMuted);
         sub.setTextSize(10.5f);
+        sub.setTypeface(Theme.font(this, false));
         sub.setMaxLines(2);
         sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
         card.addView(sub);
@@ -636,7 +763,7 @@ public class Browser extends Activity {
         card.setContentDescription(f.name(hindi) + ". " + f.desc(hindi));
         SpatialEffects.attach3DTilt(card, 3.0f);
         card.setOnClickListener(v -> runFeature(f.id));
-        row.addView(card, new LinearLayout.LayoutParams(0, dp(118), 1));
+        row.addView(card, new LinearLayout.LayoutParams(0, -2, 1));
     }
 
     android.graphics.drawable.GradientDrawable round(int color,int radius) {
@@ -649,7 +776,8 @@ public class Browser extends Activity {
     LinearLayout row(LinearLayout panel) {
         LinearLayout row = new LinearLayout(this);
         row.setPadding(0,dp(8),0,dp(8));
-        panel.addView(row,-1,dp(94));
+        row.setMinimumHeight(dp(90));
+        panel.addView(row,-1,-2);
         return row;
     }
 
@@ -666,8 +794,8 @@ public class Browser extends Activity {
         TextView caption = new TextView(this);
         caption.setText(name);
         caption.setTextColor(theme.text);
-        caption.setTypeface(Typeface.DEFAULT_BOLD);
-        caption.setTextSize(12);
+        caption.setTypeface(Theme.font(this, true));
+        caption.setTextSize(11.5f);
         caption.setGravity(Gravity.CENTER);
         caption.setPadding(0,dp(6),0,0);
         box.addView(caption);
@@ -810,11 +938,110 @@ public class Browser extends Activity {
         stage.removeAllViews();
         current = w;
         bar.setVisibility(View.VISIBLE);
+        if (siteLockBtn != null) siteLockBtn.setVisibility(View.VISIBLE);
+        closeFindBar();
         stage.addView(w);
         w.onResume();
         address.setText(w.getUrl());
         tabsButton.setText(""+tabs.size());
         w.requestFocus();
+    }
+
+    boolean isSiteAllowedCached(String host) {
+        if (guest || host == null || host.isEmpty()) return false;
+        Boolean cached = allowedSiteCache.get(host);
+        if (cached != null) return cached;
+        boolean allowed = DevOsDb.get(this).isAdsAllowed(host);
+        allowedSiteCache.put(host, allowed);
+        return allowed;
+    }
+
+    int getJsOverrideCached(String host) {
+        if (guest || host == null || host.isEmpty()) return -1;
+        Integer cached = jsOverrideCache.get(host);
+        if (cached != null) return cached;
+        int ov = DevOsDb.get(this).getJsOverride(host);
+        jsOverrideCache.put(host, ov);
+        return ov;
+    }
+
+    static String mimeForBlocked(Uri uri) {
+        String p = uri.getPath();
+        if (p == null) return "text/plain";
+        String low = p.toLowerCase(Locale.ROOT);
+        if (low.endsWith(".js") || low.endsWith(".mjs")) return "text/javascript";
+        if (low.endsWith(".css")) return "text/css";
+        if (low.endsWith(".png") || low.endsWith(".jpg") || low.endsWith(".jpeg") || low.endsWith(".gif") || low.endsWith(".webp")) return "image/gif";
+        if (low.endsWith(".html") || low.endsWith(".htm")) return "text/html";
+        return "text/plain";
+    }
+
+    void siteInfo() {
+        if (current == null) { protections(); return; }
+        String url = current.getUrl() == null ? "" : current.getUrl();
+        String host = PrivacyEngine.hostOf(url);
+        boolean isHttps = url.startsWith("https://");
+        int jsOv = getJsOverrideCached(host);
+        boolean jsEnabledNow = jsOv == 1 || (jsOv == -1 && !strict);
+        boolean adsAllowed = isSiteAllowedCached(host);
+        String[] items = {
+            (isHttps ? "🔒 " + t("Secure HTTPS Connection","सुरक्षित HTTPS कनेक्शन")
+                     : "⚠ " + t("Non-HTTPS Warning","असुरक्षित कनेक्शन")) + "\n" + host,
+            t("JavaScript on this site: ","इस साइट पर JavaScript: ") + (jsEnabledNow ? "ON" : "OFF") + t(" (tap to toggle)"," (बदलें)"),
+            t("Shields on this site: ","इस साइट पर सुरक्षा: ") + (adsAllowed ? t("PAUSED","बंद") : t("ACTIVE","चालू")) + t(" (tap to toggle)"," (बदलें)"),
+            t("Open Full Privacy Shield","पूरा प्राइवेसी शील्ड खोलें")
+        };
+        new AlertDialog.Builder(this, theme.dialogTheme())
+            .setTitle(host.isEmpty() ? t("Site Info","साइट जानकारी") : host)
+            .setItems(items, (d, i) -> {
+                if (i == 1 && !guest && !host.isEmpty()) {
+                    int next = jsEnabledNow ? 0 : 1;
+                    DevOsDb.get(this).setSiteSettings(host, adsAllowed, next, desktopTabs.contains(current));
+                    jsOverrideCache.put(host, next);
+                    current.getSettings().setJavaScriptEnabled(next == 1);
+                    current.reload();
+                    say(next == 1 ? t("JavaScript enabled for ","JavaScript चालू: ") + host : t("JavaScript disabled for ","JavaScript बंद: ") + host);
+                } else if (i == 2 && !guest && !host.isEmpty()) {
+                    boolean nextAllow = !adsAllowed;
+                    DevOsDb.get(this).setSiteSettings(host, nextAllow, jsOv, desktopTabs.contains(current));
+                    allowedSiteCache.put(host, nextAllow);
+                    current.reload();
+                    say(nextAllow ? t("Shield paused on ","सुरक्षा रोकी गई: ") + host : t("Shield active on ","सुरक्षा चालू: ") + host);
+                } else if (i == 3) {
+                    protections();
+                }
+            })
+            .setNegativeButton(t("Close","बंद करें"), null)
+            .show();
+    }
+
+    @Override public void onActionModeStarted(ActionMode mode) {
+        super.onActionModeStarted(mode);
+        if (current == null || mode == null || mode.getMenu() == null) return;
+        Menu m = mode.getMenu();
+        m.add(0, 9101, 0, t("Ask AI","AI से पूछें")).setOnMenuItemClickListener(it -> {
+            withSelectedText(sel -> startActivity(in.devos.browser.ui.compose.ComposeHostActivity.chatIntent(
+                this, hindi, guest, t("Explain and summarize this passage clearly:","इसे सरल भाषा में समझाएँ:"), sel)));
+            mode.finish();
+            return true;
+        });
+        m.add(0, 9102, 1, t("Web Search","वेब खोज")).setOnMenuItemClickListener(it -> {
+            withSelectedText(sel -> { home(); open(searchUrl(sel)); });
+            mode.finish();
+            return true;
+        });
+    }
+
+    void withSelectedText(java.util.function.Consumer<String> cb) {
+        if (current == null) return;
+        current.evaluateJavascript("(window.getSelection()||'').toString().slice(0,2000)", raw -> {
+            String text = "";
+            try {
+                Object v = new org.json.JSONTokener(raw).nextValue();
+                if (v instanceof String) text = ((String) v).trim();
+            } catch (Exception ignored) {}
+            if (!text.isEmpty()) cb.accept(text);
+        });
     }
 
     void open(String url) {
@@ -831,7 +1058,7 @@ public class Browser extends Activity {
             settings.setJavaScriptEnabled(!strict);
             settings.setJavaScriptCanOpenWindowsAutomatically(!popupBlock);
             settings.setSupportMultipleWindows(true);
-            if (guest) settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+            if (guest || noHistoryTracking) settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
             else settings.setCacheMode(WebSettings.LOAD_DEFAULT);
             settings.setOffscreenPreRaster(false);
             settings.setDomStorageEnabled(true);
@@ -841,6 +1068,12 @@ public class Browser extends Activity {
             settings.setBlockNetworkImage(dataSaver);
             settings.setTextZoom(textZoom);
             CookieManager.getInstance().setAcceptThirdPartyCookies(w,false);
+            w.setFindListener((activeIdx, totalMatches, doneCounting) -> {
+                if (w != current || findCount == null) return;
+                if (doneCounting) {
+                    findCount.setText(totalMatches == 0 ? "0/0" : (activeIdx + 1) + "/" + totalMatches);
+                }
+            });
             w.setWebViewClient(new WebViewClient() {
                 public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                     String raw = req.getUrl().toString();
@@ -851,40 +1084,47 @@ public class Browser extends Activity {
                     }
                     String targetHost = req.getUrl().getHost();
                     String pageHost = view.getUrl() == null ? "" : PrivacyEngine.hostOf(view.getUrl());
-                    boolean allowSiteAds = !guest && !pageHost.isEmpty() && DevOsDb.get(Browser.this).isAdsAllowed(pageHost);
-                    if (shield && !allowSiteAds && req.isForMainFrame() && targetHost != null &&
+                    boolean allowSiteAds = isSiteAllowedCached(pageHost);
+                    if (shield && !allowSiteAds && targetHost != null &&
                         !targetHost.equalsIgnoreCase(pageHost) && Policy.blocked(targetHost)) {
                         blocked.incrementAndGet();
-                        popupsBlocked.incrementAndGet();
-                        say(t("Blocked ad redirect: ","विज्ञापन रीडायरेक्ट रोका गया: ") + targetHost);
+                        if (req.isForMainFrame()) {
+                            popupsBlocked.incrementAndGet();
+                            say(t("Blocked ad redirect: ","विज्ञापन रीडायरेक्ट रोका गया: ") + targetHost);
+                        }
                         return true;
                     }
-                    if (popupBlock && req.isForMainFrame() && targetHost != null && !targetHost.equalsIgnoreCase(pageHost)) {
+                    if (popupBlock && req.isForMainFrame() && !req.hasGesture()
+                        && targetHost != null && !targetHost.equalsIgnoreCase(pageHost)) {
                         String lowPath = req.getUrl().getPath() == null ? "" : req.getUrl().getPath().toLowerCase(Locale.ROOT);
                         boolean likelyAuthOrPay = lowPath.contains("/oauth") || lowPath.contains("/login")
                             || lowPath.contains("/signin") || lowPath.contains("/sso")
                             || lowPath.contains("/auth") || lowPath.contains("/checkout") || lowPath.contains("/pay");
                         if (!likelyAuthOrPay) {
+                            long[] state = tabRedirects.computeIfAbsent(view, k -> new long[]{0L, 0L});
                             long now = System.currentTimeMillis();
-                            if (now - lastRedirectTimeMs < 1500L) {
-                                redirectBurstCount++;
-                                if (redirectBurstCount >= 4) {
+                            if (now - state[0] < 1500L) {
+                                state[1]++;
+                                if (state[1] >= 4) {
                                     popupsBlocked.incrementAndGet();
                                     say(t("Blocked redirect loop","रीडायरेक्ट लूप रोका गया"));
-                                    redirectBurstCount = 0;
+                                    state[1] = 0L;
                                     return true;
                                 }
                             } else {
-                                redirectBurstCount = 0;
+                                state[1] = 0L;
                             }
-                            lastRedirectTimeMs = now;
-                            lastRedirectHost = targetHost;
+                            state[0] = now;
                         }
                     }
-                    String cleaned = cleanUrl(safe);
-                    if (cleaned.equals(raw)) return false;
-                    if (req.isForMainFrame()) view.loadUrl(cleaned);
-                    return true;
+                    if (req.isForMainFrame() && "GET".equalsIgnoreCase(req.getMethod())) {
+                        String cleaned = cleanUrl(safe);
+                        if (!cleaned.equals(raw)) {
+                            view.loadUrl(cleaned);
+                            return true;
+                        }
+                    }
+                    return false;
                 }
                 public void onReceivedSslError(WebView view, SslErrorHandler handler, android.net.http.SslError error) {
                     handler.cancel();
@@ -893,12 +1133,14 @@ public class Browser extends Activity {
                 public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
                     if (!shield || req.isForMainFrame()) return null;
                     String pageHost = tabHosts.getOrDefault(view, "");
-                    if (!guest && !pageHost.isEmpty() && DevOsDb.get(Browser.this).isAdsAllowed(pageHost)) return null;
-                    try { filters.get(); } catch (Exception e) { android.util.Log.e("browserOS","Filter unavailable",e); }
+                    if (isSiteAllowedCached(pageHost)) return null;
+                    if (!filters.isDone()) {
+                        try { filters.get(); } catch (Exception e) { android.util.Log.e("browserOS","Filter unavailable",e); }
+                    }
                     if (Policy.blocked(req.getUrl().getHost())) {
                         blocked.incrementAndGet();
-                        return new WebResourceResponse("text/plain","UTF-8",403,"Blocked",
-                            Collections.emptyMap(),new java.io.ByteArrayInputStream(new byte[0]));
+                        return new WebResourceResponse(mimeForBlocked(req.getUrl()), "UTF-8", 200, "OK",
+                            Collections.emptyMap(), new java.io.ByteArrayInputStream(new byte[0]));
                     }
                     return null;
                 }
@@ -908,26 +1150,39 @@ public class Browser extends Activity {
                         DevOsDb.get(Browser.this).recordVisit(url, v.getTitle());
                     }
                     String pageHost = url == null ? "" : PrivacyEngine.hostOf(url);
-                    boolean allowSiteAds = !guest && !pageHost.isEmpty() && DevOsDb.get(Browser.this).isAdsAllowed(pageHost);
-                    if (shield && !strict && !allowSiteAds) v.evaluateJavascript(
-                        "(function(){" +
-                        "if(!document.getElementById('browseros-filter')){" +
-                        "let s=document.createElement('style');s.id='browseros-filter';" +
-                        "s.textContent='ins.adsbygoogle,.adsbygoogle,[id^=google_ads_iframe],[data-ad-slot],[data-google-query-id]," +
-                        ".ad-banner,.ad-slot,.ad-container,.ad-wrapper,.ad-box,.adsbox,.ad-overlay,.sticky-ad,.popup-ad," +
-                        ".taboola,.outbrain,.OUTBRAIN,[class*=taboola],[class*=outbrain]," +
-                        "iframe[src*=\"doubleclick\"],iframe[src*=\"googlesyndication\"],iframe[src*=\"adservice\"],iframe[src*=\"popads\"],iframe[src*=\"exoclick\"]" +
-                        "{display:none!important;visibility:hidden!important}';" +
-                        "(document.head||document.documentElement).appendChild(s);}" +
-                        (popupBlock ? "window.open=function(){return null;};" : "") +
-                        "})()",null);
+                    boolean allowSiteAds = isSiteAllowedCached(pageHost);
+                    boolean injectShield = shield && !strict && !allowSiteAds;
+                    boolean injectPopup = popupBlock && !strict && !allowSiteAds;
+                    if (injectShield || injectPopup) {
+                        StringBuilder js = new StringBuilder("(function(){");
+                        if (injectShield) {
+                            js.append("if(!document.getElementById('browseros-filter')){")
+                              .append("let s=document.createElement('style');s.id='browseros-filter';")
+                              .append("s.textContent='ins.adsbygoogle,.adsbygoogle,[id^=google_ads_iframe],[data-ad-slot],[data-google-query-id],")
+                              .append(".ad-banner,.ad-slot,.adsbox,.ad-overlay,.sticky-ad,.popup-ad,")
+                              .append(".taboola,.outbrain,.OUTBRAIN,[class*=taboola],[class*=outbrain],")
+                              .append("iframe[src*=\"doubleclick\"],iframe[src*=\"googlesyndication\"],iframe[src*=\"adservice\"],iframe[src*=\"popads\"],iframe[src*=\"exoclick\"]")
+                              .append("{display:none!important;visibility:hidden!important}';")
+                              .append("(document.head||document.documentElement).appendChild(s);}");
+                        }
+                        if (injectPopup) {
+                            js.append("window.open=function(){return null;};");
+                        }
+                        js.append("})()");
+                        v.evaluateJavascript(js.toString(), null);
+                    }
                     if (url != null && url.startsWith("https://")) {
                         String extJs = ExtensionManager.get(Browser.this).buildInjectionJs(url, guest);
                         if (!extJs.isEmpty()) v.evaluateJavascript(extJs, null);
                     }
                 }
                 public void onPageStarted(WebView v,String url,Bitmap icon) {
-                    if (url != null) tabHosts.put(v, PrivacyEngine.hostOf(url));
+                    if (url != null) {
+                        String h = PrivacyEngine.hostOf(url);
+                        tabHosts.put(v, h);
+                        int ov = getJsOverrideCached(h);
+                        v.getSettings().setJavaScriptEnabled(ov == 1 || (ov == -1 && !strict));
+                    }
                     if (v == current) address.setText(url);
                 }
                 public void doUpdateVisitedHistory(WebView v,String url,boolean reload) {
@@ -956,12 +1211,24 @@ public class Browser extends Activity {
                     overlay(12);
                 }
                 public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
-                    if (popupBlock) {
+                    if (popupBlock && !isUserGesture) {
                         popupsBlocked.incrementAndGet();
                         say(t("Popup blocked","पॉपअप रोका गया"));
                         return false;
                     }
-                    return false;
+                    WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
+                    WebView temp = new WebView(Browser.this);
+                    temp.setWebViewClient(new WebViewClient() {
+                        @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                            String next = Policy.secure(r.getUrl().toString());
+                            if (next != null) { home(); open(cleanUrl(next)); }
+                            v.destroy();
+                            return true;
+                        }
+                    });
+                    transport.setWebView(temp);
+                    resultMsg.sendToTarget();
+                    return true;
                 }
                 public void onHideCustomView() { exitVideo(); }
                 public void onPermissionRequest(PermissionRequest request) {
@@ -1288,16 +1555,11 @@ public class Browser extends Activity {
     }
 
     void findInPage() {
-        if (current == null) return;
-        EditText box = new EditText(this);
-        box.setSingleLine();
-        box.setHint(t("Find on page…","पेज पर खोजें…"));
-        new AlertDialog.Builder(this).setTitle(t("Find in page","पेज पर खोजें")).setView(box)
-            .setNegativeButton(t("Clear","हटाएँ"),(d,i)->current.clearMatches())
-            .setPositiveButton(t("Find","खोजें"),(d,i)->{
-                String q = box.getText().toString().trim();
-                if (!q.isEmpty()) current.findAllAsync(q);
-            }).show();
+        if (current == null || findBar == null) return;
+        findBar.setVisibility(View.VISIBLE);
+        findInput.requestFocus();
+        getSystemService(android.view.inputmethod.InputMethodManager.class)
+            .showSoftInput(findInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
     }
 
     void toggleDesktopMode() {
@@ -1340,10 +1602,14 @@ public class Browser extends Activity {
 
     void wipeAllHistoryData() {
         recentlyClosed.clear();
+        allowedSiteCache.clear();
+        jsOverrideCache.clear();
         try {
-            DevOsDb.get(this).clearHistory();
-            DevOsDb.get(this).replaceTabs(Collections.emptyList());
-            getSharedPreferences("player_positions", 0).edit().clear().apply();
+            DevOsDb.get(this).clearAllBrowsingData();
+            if (getSharedPreferences("player_positions", 0).getAll().size() > 0) {
+                getSharedPreferences("player_positions", 0).edit().clear().apply();
+            }
+            for (WebView w : tabs) w.clearHistory();
         } catch (Exception ignored) {}
     }
 
@@ -1361,7 +1627,7 @@ public class Browser extends Activity {
         SharedPreferences bp = getSharedPreferences("devos_browser_prefs", MODE_PRIVATE);
         if (!bp.getBoolean("persist_tabs", true)) return;
         List<DevOsDb.SavedTab> savedTabs = DevOsDb.get(this).loadTabs();
-        tabsButton.setText("" + savedTabs.size());
+        tabsButton.setText("" + tabs.size());
         if (!savedTabs.isEmpty()) {
             // Reopen most recent saved tab lazily on tap from tabs list
             for (DevOsDb.SavedTab st : savedTabs) {
@@ -1399,13 +1665,7 @@ public class Browser extends Activity {
     }
 
     void openHub() {
-        new HubScreen(this, theme, hindi, new HubScreen.Listener() {
-            @Override public void onOpenExtensions() { openExtensions(); }
-            @Override public void onOpenModels() { openLocalModels(); }
-            @Override public void onOpenAgent() { openAgent(); }
-            @Override public void onOpenSettings() { openSettings(); }
-            @Override public void onOpenDevTools() { startActivity(in.devos.browser.ui.compose.ComposeHostActivity.devToolsIntent(Browser.this, hindi)); }
-        }).show();
+        startActivityForResult(in.devos.browser.ui.compose.ComposeHostActivity.hubIntent(this, hindi), REQ_COMPOSE_HOST);
     }
 
     void pickExtensionZip() {
@@ -1489,11 +1749,16 @@ public class Browser extends Activity {
         if (requestCode == REQ_COMPOSE_HOST) {
             dataSaver = prefs.getBoolean("data_saver", false);
             noHistoryTracking = prefs.getBoolean("no_history_tracking", true);
+            boolean nextBottom = getSharedPreferences("devos_browser_prefs", MODE_PRIVATE).getBoolean("bottom_omnibar", false);
             for (WebView w : tabs) w.getSettings().setBlockNetworkImage(dataSaver);
             if (resultCode == RESULT_OK && data != null) {
                 if (data.getBooleanExtra(in.devos.browser.ui.compose.ComposeHostActivity.RESULT_CLEAR_DATA, false)) {
                     CookieManager.getInstance().removeAllCookies(null);
                     CookieManager.getInstance().flush();
+                    android.webkit.WebStorage.getInstance().deleteAllData();
+                    for (WebView w : tabs) { w.clearHistory(); w.clearCache(true); }
+                    allowedSiteCache.clear();
+                    jsOverrideCache.clear();
                 }
                 if (data.getBooleanExtra(in.devos.browser.ui.compose.ComposeHostActivity.RESULT_RESET_STATS, false)) {
                     blocked.set(0);
@@ -1507,7 +1772,8 @@ public class Browser extends Activity {
                     if (noHistoryTracking) wipeAllHistoryData();
                     prefs.edit().putBoolean("shield", shield).putBoolean("popup_block", popupBlock).putBoolean("strict", strict).apply();
                     if (!guest && !pendingShieldHost.isEmpty()) {
-                        DevOsDb.get(this).setSiteSettings(pendingShieldHost, allowSite, -1, desktopTabs.contains(current));
+                        DevOsDb.get(this).setSiteSettings(pendingShieldHost, allowSite, getJsOverrideCached(pendingShieldHost), desktopTabs.contains(current));
+                        allowedSiteCache.put(pendingShieldHost, allowSite);
                     }
                     stage.removeView(saveVideo);
                     for (WebView w : tabs) {
@@ -1529,10 +1795,17 @@ public class Browser extends Activity {
                 if (searchWebQuery != null && !searchWebQuery.isEmpty()) {
                     open(searchUrl(searchWebQuery));
                 }
+                String hubAction = data.getStringExtra(in.devos.browser.ui.compose.ComposeHostActivity.RESULT_HUB_ACTION);
+                if ("extensions".equals(hubAction)) openExtensions();
+                else if ("agent".equals(hubAction)) openAgent();
                 if (data.getBooleanExtra(in.devos.browser.ui.compose.ComposeHostActivity.RESULT_THEME_CHANGED, false)) {
                     recreate();
                     return;
                 }
+            }
+            if (nextBottom != bottomOmnibar) {
+                recreate();
+                return;
             }
             if (current == null) home();
             return;
@@ -1604,6 +1877,7 @@ public class Browser extends Activity {
             }
             desktopTabs.remove(w);
             tabHosts.remove(w);
+            tabRedirects.remove(w);
             tabs.remove(w);
             if (w == current) current = null;
             w.destroy();
@@ -1775,6 +2049,7 @@ public class Browser extends Activity {
         desktopTabs.remove(old);
         pinnedTabs.remove(old);
         tabHosts.remove(old);
+        tabRedirects.remove(old);
         home();
         tabs.remove(old);
         old.destroy();
@@ -1782,14 +2057,11 @@ public class Browser extends Activity {
     }
 
     void openOnboarding() {
-        new OnboardingScreen(this, theme, hindi, new OnboardingScreen.Listener() {
-            @Override public void onOpenLocalModels() { openLocalModels(); }
-            @Override public void onOpenAiSettings() { openSettings(); }
-        }).show();
+        startActivity(in.devos.browser.ui.compose.ComposeHostActivity.onboardingIntent(this, hindi));
     }
 
     void openHelp() {
-        new HelpCenterScreen(this, theme, hindi, this::openOnboarding).show();
+        startActivity(in.devos.browser.ui.compose.ComposeHostActivity.helpIntent(this, hindi));
     }
 
     void protections() {
@@ -1834,7 +2106,7 @@ public class Browser extends Activity {
         TextView t1 = new TextView(this);
         t1.setText(title);
         t1.setTextSize(14);
-        t1.setTypeface(Typeface.DEFAULT_BOLD);
+        t1.setTypeface(Theme.font(this, true));
         t1.setTextColor(theme.text);
         titleRow.addView(t1, new LinearLayout.LayoutParams(0, -2, 1));
         if (stage != null) {
@@ -1847,6 +2119,7 @@ public class Browser extends Activity {
         TextView t2 = new TextView(this);
         t2.setText(desc);
         t2.setTextSize(11);
+        t2.setTypeface(Theme.font(this, false));
         t2.setTextColor(theme.textMuted);
         copy.addView(t2);
         row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
@@ -1893,7 +2166,7 @@ public class Browser extends Activity {
             case "mcp": new McpScreen(this, theme, hindi, guest).show(); break;
             case "workflow_studio": new WorkflowStudioScreen(this, theme, hindi).show(); break;
             case "agent_inbox": startActivityForResult(in.devos.browser.ui.compose.ComposeHostActivity.inboxIntent(this, hindi), REQ_COMPOSE_HOST); break;
-            case "connectivity": new ConnectivityScreen(this, theme, hindi).show(); break;
+            case "connectivity": startActivity(in.devos.browser.ui.compose.ComposeHostActivity.connectivityIntent(this, hindi)); break;
             case "knowledge": openKnowledge(); break;
             case "devtools": startActivity(in.devos.browser.ui.compose.ComposeHostActivity.devToolsIntent(this, hindi)); break;
             case "search": openUnifiedSearch(); break;
@@ -1923,7 +2196,7 @@ public class Browser extends Activity {
         TextView sheetTitle = new TextView(this);
         sheetTitle.setText(t("browserOS — All Features","browserOS — सभी सुविधाएँ"));
         sheetTitle.setTextSize(17);
-        sheetTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        sheetTitle.setTypeface(Theme.font(this, true));
         sheetTitle.setTextColor(theme.text);
         sheetTitle.setPadding(dp(8), dp(4), dp(8), dp(2));
         panel.addView(sheetTitle);

@@ -86,6 +86,12 @@ public final class Theme {
         return mode != MODE_LIGHT;
     }
 
+    public int dialogTheme() {
+        return isDark()
+            ? android.R.style.Theme_DeviceDefault_Dialog_Alert
+            : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert;
+    }
+
     public GradientDrawable brandGradient(float radiusPx) {
         GradientDrawable d = new GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
@@ -97,6 +103,24 @@ public final class Theme {
     public static Theme load(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         return new Theme(prefs.getInt(KEY_MODE, MODE_AMOLED), prefs.getInt(KEY_ACCENT, 0));
+    }
+
+    private static android.graphics.Typeface cachedFontRegular;
+    private static android.graphics.Typeface cachedFontBold;
+
+    public static android.graphics.Typeface font(Context context, boolean bold) {
+        try {
+            if (bold && cachedFontBold != null) return cachedFontBold;
+            if (!bold && cachedFontRegular != null) return cachedFontRegular;
+            android.graphics.Typeface base = context.getResources().getFont(in.devos.browser.R.font.jakarta_family);
+            android.graphics.Typeface tf = android.graphics.Typeface.create(base, bold ? 700 : 450, false);
+            if (tf != null) {
+                if (bold) cachedFontBold = tf;
+                else cachedFontRegular = tf;
+                return tf;
+            }
+        } catch (Throwable ignored) {}
+        return bold ? android.graphics.Typeface.DEFAULT_BOLD : android.graphics.Typeface.DEFAULT;
     }
 
     public static void save(Context context, int mode, int accentIdx) {

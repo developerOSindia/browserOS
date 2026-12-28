@@ -12,7 +12,7 @@ import androidx.core.app.NotificationCompat;
  */
 public final class MediaPlaybackService extends Service {
     public static final String CHANNEL_ID = "browseros_media";
-    public static final int NOTIF_ID = 4201;
+    public static final int NOTIF_ID = 4202;
     public static final String ACTION_START = "in.devos.browser.media.START";
     public static final String ACTION_TOGGLE = "in.devos.browser.media.TOGGLE";
     public static final String ACTION_STOP = "in.devos.browser.media.STOP";

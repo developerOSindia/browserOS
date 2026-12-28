@@ -236,7 +236,10 @@ public final class AgentScreen {
         AgentMode chosenMode = mode;
         addBubble(t("Goal", "लक्ष्य"), goal + "\n[" + chosenMode.label(hindi) + "]");
 
-        long taskId = guest ? -1 : DevOsDb.get(activity).createAgentTask(goal, chosenMode.name());
+        boolean zeroHistory = activity.getSharedPreferences("Browser", android.content.Context.MODE_PRIVATE)
+            .getBoolean("no_history_tracking", true);
+        boolean persistLogs = !guest && !zeroHistory;
+        long taskId = persistLogs ? DevOsDb.get(activity).createAgentTask(goal, chosenMode.name()) : -1;
         ToolRegistry registry = new ToolRegistry();
         if (!guest) {
             in.devos.browser.extensions.runtime.ExtensionManager em =
@@ -245,7 +248,7 @@ public final class AgentScreen {
         }
         PermissionGateway gateway = PermissionGateway.defaultFor(chosenMode);
         AgentAuditLog audit = new AgentAuditLog(entry -> {
-            if (!guest && taskId > 0) {
+            if (persistLogs && taskId > 0) {
                 DevOsDb.get(activity).logAudit(taskId, entry.tool, entry.risk, entry.decision, entry.detail);
             }
         });
@@ -259,7 +262,7 @@ public final class AgentScreen {
         AgentController controller = new AgentController(registry, gateway, planner, executor, approval, audit, listener);
         new Thread(() -> {
             AgentController.Result result = controller.run(goal, chosenMode, activeToken);
-            if (!guest && taskId > 0) {
+            if (persistLogs && taskId > 0) {
                 DevOsDb.get(activity).updateAgentTask(taskId, result.status, result.report);
                 if ("completed".equals(result.status) && result.report.length() > 10) {
                     DevOsDb.get(activity).addKnowledge("report",

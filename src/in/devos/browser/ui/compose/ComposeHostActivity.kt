@@ -47,6 +47,10 @@ class ComposeHostActivity : ComponentActivity() {
         const val ROUTE_SEARCH = "search"
         const val ROUTE_DEVTOOLS = "devtools"
         const val ROUTE_INBOX = "inbox"
+        const val ROUTE_HELP = "help"
+        const val ROUTE_ONBOARDING = "onboarding"
+        const val ROUTE_CONNECTIVITY = "connectivity"
+        const val ROUTE_HUB = "hub"
 
         const val RESULT_THEME_CHANGED = "theme_changed"
         const val RESULT_CLEAR_DATA = "clear_data"
@@ -56,6 +60,7 @@ class ComposeHostActivity : ComponentActivity() {
         const val RESULT_PLAY_TITLE = "play_title"
         const val RESULT_OPEN_URL = "open_url"
         const val RESULT_SEARCH_WEB = "search_web"
+        const val RESULT_HUB_ACTION = "hub_action"
 
         @JvmStatic
         fun settingsIntent(context: Context, hindi: Boolean, guest: Boolean): Intent =
@@ -121,6 +126,30 @@ class ComposeHostActivity : ComponentActivity() {
         fun inboxIntent(context: Context, hindi: Boolean): Intent =
             Intent(context, ComposeHostActivity::class.java)
                 .putExtra(EXTRA_ROUTE, ROUTE_INBOX)
+                .putExtra(EXTRA_HINDI, hindi)
+
+        @JvmStatic
+        fun helpIntent(context: Context, hindi: Boolean): Intent =
+            Intent(context, ComposeHostActivity::class.java)
+                .putExtra(EXTRA_ROUTE, ROUTE_HELP)
+                .putExtra(EXTRA_HINDI, hindi)
+
+        @JvmStatic
+        fun onboardingIntent(context: Context, hindi: Boolean): Intent =
+            Intent(context, ComposeHostActivity::class.java)
+                .putExtra(EXTRA_ROUTE, ROUTE_ONBOARDING)
+                .putExtra(EXTRA_HINDI, hindi)
+
+        @JvmStatic
+        fun connectivityIntent(context: Context, hindi: Boolean): Intent =
+            Intent(context, ComposeHostActivity::class.java)
+                .putExtra(EXTRA_ROUTE, ROUTE_CONNECTIVITY)
+                .putExtra(EXTRA_HINDI, hindi)
+
+        @JvmStatic
+        fun hubIntent(context: Context, hindi: Boolean): Intent =
+            Intent(context, ComposeHostActivity::class.java)
+                .putExtra(EXTRA_ROUTE, ROUTE_HUB)
                 .putExtra(EXTRA_HINDI, hindi)
 
         @JvmStatic
@@ -236,6 +265,37 @@ class ComposeHostActivity : ComponentActivity() {
                             onBack = { finish() },
                             onOpenUrl = { url ->
                                 setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_OPEN_URL, url))
+                                finish()
+                            }
+                        )
+
+                        ROUTE_HELP -> HelpCenterComposeScreen(
+                            hindi = hindi,
+                            onBack = { finish() },
+                            onReplayOnboarding = { activeRoute = ROUTE_ONBOARDING }
+                        )
+
+                        ROUTE_ONBOARDING -> OnboardingComposeScreen(
+                            hindi = hindi,
+                            onDone = {
+                                if (initialRoute == ROUTE_HELP) activeRoute = ROUTE_HELP else finish()
+                            },
+                            onOpenModels = { activeRoute = ROUTE_MODELS }
+                        )
+
+                        ROUTE_CONNECTIVITY -> ConnectivityComposeScreen(
+                            hindi = hindi,
+                            onBack = { finish() }
+                        )
+
+                        ROUTE_HUB -> HubComposeScreen(
+                            hindi = hindi,
+                            onBack = { finish() },
+                            onOpenModels = { activeRoute = ROUTE_MODELS },
+                            onOpenSettings = { activeRoute = ROUTE_SETTINGS },
+                            onOpenDevTools = { activeRoute = ROUTE_DEVTOOLS },
+                            onRequestAction = { action ->
+                                setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_HUB_ACTION, action))
                                 finish()
                             }
                         )

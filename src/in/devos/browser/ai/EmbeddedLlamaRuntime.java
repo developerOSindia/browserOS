@@ -24,6 +24,7 @@ public final class EmbeddedLlamaRuntime implements NativeInferenceRuntime {
     private volatile String modelPath;
     private volatile long lastLoadMs;
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
+    private final AtomicBoolean generating = new AtomicBoolean(false);
 
     private EmbeddedLlamaRuntime() {}
 
@@ -52,14 +53,15 @@ public final class EmbeddedLlamaRuntime implements NativeInferenceRuntime {
         unload();
         long t0 = System.currentTimeMillis();
         ParcelFileDescriptor pfd = null;
+        int detachedFd = -1;
         try {
             pfd = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
-            int fd = pfd.detachFd();
+            detachedFd = pfd.detachFd();
             pfd = null;
 
             Map<String, Object> params = new LinkedHashMap<>();
             params.put("model", file.toURI().toString());
-            params.put("model_fd", fd);
+            params.put("model_fd", detachedFd);
             params.put("n_ctx", config.contextSize);
             params.put("n_batch", Math.min(256, config.contextSize));
             params.put("n_threads", config.threads);
@@ -69,6 +71,7 @@ public final class EmbeddedLlamaRuntime implements NativeInferenceRuntime {
             params.put("embedding", false);
 
             LlamaContext created = new LlamaContext(1, params);
+            detachedFd = -1; // ownership transferred to native LlamaContext
             synchronized (lock) {
                 this.context = created;
                 this.modelPath = config.modelPath;
@@ -79,6 +82,9 @@ public final class EmbeddedLlamaRuntime implements NativeInferenceRuntime {
             android.util.Log.e("browserOSLlama", "Failed to load model", e);
             if (pfd != null) {
                 try { pfd.close(); } catch (Exception ignored) {}
+            }
+            if (detachedFd >= 0) {
+                try { ParcelFileDescriptor.adoptFd(detachedFd).close(); } catch (Exception ignored) {}
             }
             unload();
             return false;
@@ -116,12 +122,20 @@ public final class EmbeddedLlamaRuntime implements NativeInferenceRuntime {
 
     @Override
     public void generateStream(String prompt, int maxTokens, double temperature, TokenListener listener) {
-        final LlamaContext ctx = context;
-        if (ctx == null) {
-            if (listener != null) listener.onError("No local model loaded yet. Open Local AI Models and tap Use Model.");
+        if (!generating.compareAndSet(false, true)) {
+            if (listener != null) listener.onError("Previous reply is still finishing — please wait a moment.");
             return;
         }
-        cancelled.set(false);
+        final LlamaContext ctx;
+        synchronized (lock) {
+            ctx = this.context;
+            if (ctx == null) {
+                generating.set(false);
+                if (listener != null) listener.onError("No local model loaded yet. Open Local AI Models and tap Use Model.");
+                return;
+            }
+            cancelled.set(false);
+        }
         final long startMs = System.currentTimeMillis();
         final long[] firstTokenMs = {-1L};
         final int[] tokenCount = {0};
@@ -172,13 +186,20 @@ public final class EmbeddedLlamaRuntime implements NativeInferenceRuntime {
             }
         } finally {
             try { ctx.setTokenCallback(null); } catch (Throwable ignored) {}
+            generating.set(false);
+            synchronized (lock) {
+                lock.notifyAll();
+            }
         }
     }
 
     @Override
     public void cancel() {
         cancelled.set(true);
-        LlamaContext ctx = context;
+        LlamaContext ctx;
+        synchronized (lock) {
+            ctx = this.context;
+        }
         if (ctx != null) {
             try { ctx.stopCompletion(); } catch (Throwable ignored) {}
         }
@@ -190,11 +211,17 @@ public final class EmbeddedLlamaRuntime implements NativeInferenceRuntime {
         LlamaContext old;
         synchronized (lock) {
             old = this.context;
+            if (old != null) {
+                try { old.stopCompletion(); } catch (Throwable ignored) {}
+            }
+            long waitEnd = System.currentTimeMillis() + 3000L;
+            while (generating.get() && System.currentTimeMillis() < waitEnd) {
+                try { lock.wait(100L); } catch (InterruptedException e) { break; }
+            }
             this.context = null;
             this.modelPath = null;
         }
         if (old != null) {
-            try { old.stopCompletion(); } catch (Throwable ignored) {}
             try { old.release(); } catch (Throwable ignored) {}
         }
     }

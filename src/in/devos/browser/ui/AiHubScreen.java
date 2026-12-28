@@ -62,7 +62,7 @@ public final class AiHubScreen {
 
         addCard(list, t("Run AI on Phone (Qwen / Llama)", "फ़ोन पर AI चलाएँ (Qwen / Llama)"),
             t("Download quantized GGUF models, manage storage, and connect localhost server", "मॉडल डाउनलोड करें और ऑफ़लाइन सेटअप करें"),
-            () -> new LocalModelsScreen(activity, theme, hindi, () -> { dialog.dismiss(); listener.onOpenClassicChat(); }).show());
+            () -> activity.startActivity(in.devos.browser.ui.compose.ComposeHostActivity.modelsIntent(activity, hindi, guest)));
         addCard(list, t("Autonomous Agent", "स्वायत्त एजेंट"),
             t("Research, summarize, and run permission-checked browser tasks", "अनुमति-आधारित शोध और ब्राउज़र कार्य"),
             () -> { dialog.dismiss(); listener.onOpenAgent(); });
@@ -77,7 +77,7 @@ public final class AiHubScreen {
             () -> new WorkflowStudioScreen(activity, theme, hindi).show());
         addCard(list, t("Agent Inbox", "एजेंट इनबॉक्स"),
             t("Reports, briefings, alerts & pending approvals", "रिपोर्ट, अलर्ट व लंबित अनुमतियाँ"),
-            () -> new AgentInboxScreen(activity, theme, hindi).show());
+            () -> activity.startActivity(in.devos.browser.ui.compose.ComposeHostActivity.inboxIntent(activity, hindi)));
         addCard(list, t("Devices, Sync & Profiles", "डिवाइस, सिंक व प्रोफ़ाइल"),
             t("browserOS Drop rules, WebDAV sync policy, Mesh & profile isolation", "ड्रॉप, सिंक नीति व प्रोफ़ाइल विवरण"),
             () -> new ConnectivityScreen(activity, theme, hindi).show());
@@ -104,7 +104,7 @@ public final class AiHubScreen {
             this::showLab);
         addCard(list, t("Developer Tools", "डेवलपर टूल्स"),
             t("Offline JSON formatter, SHA-256, Base64, Regex tester", "ऑफ़लाइन डेवलपर उपयोगिताएँ"),
-            () -> new DevToolsScreen(activity, theme, hindi).show());
+            () -> activity.startActivity(in.devos.browser.ui.compose.ComposeHostActivity.devToolsIntent(activity, hindi)));
         addCard(list, t("Resource Manager", "रिसोर्स मैनेजर"),
             t("Eco / Balanced / Turbo budgets with mandatory safety caps", "बैटरी व तापमान सुरक्षा"),
             this::showResourceBudgets);
@@ -127,7 +127,7 @@ public final class AiHubScreen {
     }
 
     private void showModels() {
-        new LocalModelsScreen(activity, theme, hindi, () -> { dialog.dismiss(); listener.onOpenClassicChat(); }).show();
+        activity.startActivity(in.devos.browser.ui.compose.ComposeHostActivity.modelsIntent(activity, hindi, guest));
     }
 
     private void showSkills() {

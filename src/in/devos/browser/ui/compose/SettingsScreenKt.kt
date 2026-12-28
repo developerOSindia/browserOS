@@ -50,6 +50,8 @@ fun SettingsComposeScreen(
 
     var query by remember { mutableStateOf("") }
     var engineIdx by remember { mutableIntStateOf(bp.getInt("search_engine", 0)) }
+    var customEngine by remember { mutableStateOf(bp.getString("custom_search_url", "") ?: "") }
+    var bottomOmnibar by remember { mutableStateOf(bp.getBoolean("bottom_omnibar", false)) }
     var stripParams by remember { mutableStateOf(bp.getBoolean("strip_tracking", true)) }
     var persistTabs by remember { mutableStateOf(bp.getBoolean("persist_tabs", true)) }
     var noHistory by remember { mutableStateOf(appPrefs.getBoolean("no_history_tracking", true)) }
@@ -188,9 +190,10 @@ fun SettingsComposeScreen(
                     }
                 }
 
-                if (matches("search engine duckduckgo brave google")) {
+                if (matches("search engine duckduckgo brave google custom")) {
+                    val isCustom = engineIdx == PrivacyEngine.SEARCH_ENGINES.size && PrivacyEngine.isValidSearchTemplate(customEngine)
                     val safeIdx = engineIdx.coerceIn(0, PrivacyEngine.SEARCH_ENGINES.lastIndex)
-                    val engineName = PrivacyEngine.SEARCH_ENGINES[safeIdx][0]
+                    val engineName = if (isCustom) t("Custom Engine", "कस्टम इंजन") else PrivacyEngine.SEARCH_ENGINES[safeIdx][0]
                     item {
                         SectionLabel(t("Browsing", "ब्राउज़िंग"))
                         GlassCard(onClick = { showEnginePicker = true }) {
@@ -199,11 +202,27 @@ fun SettingsComposeScreen(
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(t("Search Engine", "सर्च इंजन"), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                                    Text(engineName, color = c.textMuted, fontSize = 12.sp)
+                                    Text(if (isCustom) customEngine else engineName, color = c.textMuted, fontSize = 12.sp, maxLines = 1)
                                 }
                                 StatusPill(t("Change", "बदलें"), BrandPalette.Cyan)
                             }
                         }
+                    }
+                }
+
+                if (matches("address bar omnibar bottom top one hand thumb")) {
+                    item {
+                        ToggleRowCard(
+                            iconRes = R.drawable.globe,
+                            iconColor = BrandPalette.Orange,
+                            title = t("Bottom Address Bar", "नीचे एड्रेस बार"),
+                            subtitle = t("Easier one-handed thumb reach while browsing", "एक हाथ से आसान ब्राउज़िंग"),
+                            checked = bottomOmnibar,
+                            onCheckedChange = {
+                                bottomOmnibar = it
+                                bp.edit().putBoolean("bottom_omnibar", it).apply()
+                            }
+                        )
                     }
                 }
 
@@ -345,12 +364,14 @@ fun SettingsComposeScreen(
     }
 
     if (showEnginePicker) {
+        var draftCustom by remember { mutableStateOf(customEngine) }
+        var customError by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showEnginePicker = false },
             containerColor = c.surfaceElevated,
             title = { Text(t("Search Engine", "सर्च इंजन"), color = c.text, fontWeight = FontWeight.Bold) },
             text = {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     PrivacyEngine.SEARCH_ENGINES.forEachIndexed { idx, row ->
                         Row(
                             modifier = Modifier
@@ -361,13 +382,41 @@ fun SettingsComposeScreen(
                                     bp.edit().putInt("search_engine", idx).apply()
                                     showEnginePicker = false
                                 }
-                                .padding(vertical = 10.dp, horizontal = 8.dp),
+                                .padding(vertical = 8.dp, horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             RadioButton(selected = engineIdx == idx, onClick = null)
                             Spacer(Modifier.width(8.dp))
-                            Text(row[0], color = c.text, fontSize = 15.sp)
+                            Text(row[0], color = c.text, fontSize = 14.5.sp)
                         }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(t("Custom HTTPS Template", "कस्टम HTTPS टेम्पलेट"), color = c.textMuted, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                    OutlinedTextField(
+                        value = draftCustom,
+                        onValueChange = { draftCustom = it; customError = "" },
+                        singleLine = true,
+                        placeholder = { Text("https://kagi.com/search?q={query}", color = c.textMuted, fontSize = 12.sp) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (customError.isNotEmpty()) {
+                        Text(customError, color = BrandPalette.Red, fontSize = 11.sp)
+                    }
+                    TextButton(onClick = {
+                        val trimmed = draftCustom.trim()
+                        if (PrivacyEngine.isValidSearchTemplate(trimmed)) {
+                            customEngine = trimmed
+                            engineIdx = PrivacyEngine.SEARCH_ENGINES.size
+                            bp.edit()
+                                .putString("custom_search_url", trimmed)
+                                .putInt("search_engine", engineIdx)
+                                .apply()
+                            showEnginePicker = false
+                        } else {
+                            customError = t("Must be public HTTPS URL containing {query}", "सार्वजनिक HTTPS URL जिसमें {query} हो")
+                        }
+                    }) {
+                        Text(t("Use Custom URL", "कस्टम URL चुनें"), color = BrandPalette.Cyan, fontWeight = FontWeight.SemiBold)
                     }
                 }
             },

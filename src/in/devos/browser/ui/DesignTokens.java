@@ -56,7 +56,7 @@ public final class DesignTokens {
         tv.setText(label);
         tv.setTextColor(fgColor);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
-        tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tv.setTypeface(Theme.font(ctx, true));
         tv.setLetterSpacing(0.06f);
         tv.setAllCaps(true);
         tv.setGravity(Gravity.CENTER);
@@ -74,7 +74,7 @@ public final class DesignTokens {
         btn.setText(label);
         btn.setTextColor(Theme.BRAND_WHITE);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-        btn.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        btn.setTypeface(Theme.font(ctx, true));
         btn.setGravity(Gravity.CENTER);
         btn.setMinHeight(dp(ctx, MIN_TOUCH_DP));
         btn.setPadding(dp(ctx, SPACE_LG), dp(ctx, SPACE_MD), dp(ctx, SPACE_LG), dp(ctx, SPACE_MD));
@@ -90,7 +90,7 @@ public final class DesignTokens {
         btn.setText(label);
         btn.setTextColor(theme.text);
         btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        btn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        btn.setTypeface(Theme.font(ctx, false));
         btn.setGravity(Gravity.CENTER);
         btn.setMinHeight(dp(ctx, MIN_TOUCH_DP));
         btn.setPadding(dp(ctx, SPACE_LG), dp(ctx, SPACE_SM), dp(ctx, SPACE_LG), dp(ctx, SPACE_SM));

@@ -249,6 +249,7 @@ final class Player {
         clock = new TextView(b);
         clock.setTextColor(Color.WHITE);
         clock.setTextSize(13);
+        clock.setTypeface(in.devos.browser.ui.Theme.font(b, false));
         clock.setText(b.t("Loading…", "लोड हो रहा है…"));
         clockRow.addView(clock, new LinearLayout.LayoutParams(0, -2, 1));
 
@@ -256,7 +257,7 @@ final class Player {
         liveBadge.setText(b.t("● LIVE", "● लाइव"));
         liveBadge.setTextColor(Color.WHITE);
         liveBadge.setTextSize(11);
-        liveBadge.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        liveBadge.setTypeface(in.devos.browser.ui.Theme.font(b, true));
         liveBadge.setBackground(b.round(0xffd93025, 8));
         liveBadge.setPadding(b.dp(8), b.dp(2), b.dp(8), b.dp(2));
         liveBadge.setVisibility(View.GONE);
@@ -274,23 +275,28 @@ final class Player {
         row.setGravity(Gravity.CENTER_VERTICAL);
         toggle = control("Ⅱ", this::toggle);
         toggle.setTextSize(17);
+        toggle.setTypeface(in.devos.browser.ui.Theme.font(b, true));
         quality = control(b.t("Quality", "गुणवत्ता"), this::choose);
         quality.setSingleLine();
         quality.setEllipsize(TextUtils.TruncateAt.END);
-        quality.setTextSize(13);
+        quality.setTextSize(12.5f);
+        quality.setTypeface(in.devos.browser.ui.Theme.font(b, true));
         backSkip = control("−10", () -> jump(-SEEK_STEP_MS, true));
-        backSkip.setTextSize(14);
+        backSkip.setTextSize(12.5f);
+        backSkip.setTypeface(in.devos.browser.ui.Theme.font(b, true));
         fwdSkip = control("+10", () -> jump(SEEK_STEP_MS, true));
-        fwdSkip.setTextSize(14);
-        row.addView(backSkip, b.dp(42), -1);
-        row.addView(toggle, b.dp(40), -1);
-        row.addView(fwdSkip, b.dp(42), -1);
+        fwdSkip.setTextSize(12.5f);
+        fwdSkip.setTypeface(in.devos.browser.ui.Theme.font(b, true));
+        row.addView(backSkip, b.dp(38), -1);
+        row.addView(toggle, b.dp(36), -1);
+        row.addView(fwdSkip, b.dp(38), -1);
         row.addView(quality, new LinearLayout.LayoutParams(0, -1, 1));
         if (!qualityAvailable) quality.setVisibility(View.INVISIBLE);
 
         speed = control("1×", this::speedMenu);
-        speed.setTextSize(13);
-        row.addView(speed, b.dp(46), -1);
+        speed.setTextSize(12.5f);
+        speed.setTypeface(in.devos.browser.ui.Theme.font(b, true));
+        row.addView(speed, b.dp(42), -1);
 
         aspectBtn = new ImageButton(b);
         aspectBtn.setImageDrawable(tintedIcon("aspect", Color.WHITE));
@@ -298,15 +304,15 @@ final class Player {
         aspectBtn.setScaleType(ImageView.ScaleType.CENTER);
         aspectBtn.setContentDescription(b.t("Zoom video", "वीडियो फ़िट/ज़ूम"));
         aspectBtn.setOnClickListener(v -> toggleZoom());
-        row.addView(aspectBtn, b.dp(38), -1);
+        row.addView(aspectBtn, b.dp(36), -1);
 
         rotateBtn = control("↻", this::rotate);
-        rotateBtn.setTextSize(13);
-        rotateBtn.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        rotateBtn.setTextSize(11.5f);
+        rotateBtn.setTypeface(in.devos.browser.ui.Theme.font(b, true));
         rotateBtn.setText("AUTO");
         rotateBtn.setTextColor(0xffff914d);
         rotateBtn.setContentDescription(b.t("Orientation: Auto-rotate", "ओरिएंटेशन: ऑटो-रोटेट"));
-        row.addView(rotateBtn, b.dp(48), -1);
+        row.addView(rotateBtn, b.dp(56), -1);
         footer.addView(row, -1, b.dp(48));
 
         stage.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -1534,9 +1540,11 @@ final class Player {
     }
 
     void clearPosition() {
-        if (b.guest) return;
+        if (b.guest || b.noHistoryTracking) return;
         String key = positionKey();
-        if (key != null) b.getSharedPreferences(POS_PREFS, 0).edit().remove(key).apply();
+        if (key == null) return;
+        SharedPreferences prefs = b.getSharedPreferences(POS_PREFS, 0);
+        if (prefs.contains(key)) prefs.edit().remove(key).apply();
     }
 
     static long parseLong(String s) {

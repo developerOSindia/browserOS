@@ -21,7 +21,11 @@ final class Hls {
             c.disconnect();
             throw new IOException();
         }
-        return c.getInputStream();
+        return new FilterInputStream(c.getInputStream()) {
+            @Override public void close() throws IOException {
+                try { super.close(); } finally { c.disconnect(); }
+            }
+        };
     };
 
     static final class Variant {

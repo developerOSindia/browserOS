@@ -60,7 +60,8 @@ Status labels: **Implemented & tested** · **Implemented (unverified on device)*
 | `McpClient` DNS pinning & `McpScreen` | Implemented & tested (emulator UI) | `PinnedHostSocketFactory` TOCTOU fix; visual QA passed (`qa7-mcp.png`); live server pending |
 | Custom blocked domains UI & persistence | Implemented & tested (emulator UI) | `Manage Custom Blocked Domains` in `PrivacyShieldScreen` (`qa2-shield.png`) + `SharedPreferences`/`Policy` sync |
 | `BrowserEngine`, `BrowserProfile` & `WorkspaceManager` | Implemented & tested (JVM) | Honest WebView cookie-isolation disclosure + Markdown export |
-| Embedded local inference runtime (`llama.cpp` / `LiteRT-LM` JNI) | Blocked (`BLK-001`) | No Android NDK installed; use Termux `llama-server` (`127.0.0.1:8080`) / Ollama / LM Studio |
+| Embedded local inference runtime (`llama.cpp` ARM64) | **Implemented & verified (emulator)** | Prebuilt `io.github.ljcamargo:llamacpp-kotlin:0.5.3` (Apache-2.0, zero NDK). `EmbeddedLlamaRuntime` + `▶ Use Model` verified live with `Qwen2.5 0.5B Instruct (Q4_K_M)` replying `"Hello! It's nice to meet you!"` in `0.76s` offline with no Termux/server |
+| Spatial 3D glass UI, `LIVE`/`BETA`/`ALPHA` badges & Comet/Brave/UC features | **Implemented & verified (emulator)** | `SpatialEffects`, 3-mode Omnibar (`Search`/`Ask AI`/`Agent`), `Data Saver`, `Dark Web Mode`, `Text Size / Zoom`, `Share Clean Link`, `Summarize / Ask AI`, `Chat With Open Tabs`, inline load bar |
 | Visual Automation Studio (`browserOS Flow`) | Not implemented | Planned |
 | `browserOS Drop` (LocalSend) & WebDAV Sync | Not implemented | Planned |
 | Remote GitHub Hub catalog auto-update | Not implemented | Static built-in catalog only |

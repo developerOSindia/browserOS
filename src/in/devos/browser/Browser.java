@@ -58,6 +58,7 @@ public class Browser extends Activity {
 
     SharedPreferences prefs;
     LinearLayout root, bar;
+    ProgressBar loadBar;
     FrameLayout stage;
     EditText address;
     Button tabsButton;
@@ -69,6 +70,9 @@ public class Browser extends Activity {
     String lastRedirectHost = "";
     long lastRedirectTimeMs = 0L;
     int redirectBurstCount = 0;
+    boolean dataSaver = false;
+    int textZoom = 100;
+    int omnibarMode = 0; // 0 = Search, 1 = Ask AI (Comet), 2 = Agent [BETA]
     ArrayDeque<String> recentlyClosed = new ArrayDeque<>();
     ValueCallback<Uri[]> fileUploadCallback;
     static final int REQ_FILE_UPLOAD = 4102;
@@ -123,6 +127,8 @@ public class Browser extends Activity {
         strict = prefs.getBoolean("strict",false);
         shield = prefs.getBoolean("shield",true);
         popupBlock = prefs.getBoolean("popup_block",true);
+        dataSaver = prefs.getBoolean("data_saver",false);
+        textZoom = prefs.getInt("text_zoom",100);
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(theme.bg);
@@ -155,12 +161,18 @@ public class Browser extends Activity {
         tabsButton.setTypeface(Typeface.DEFAULT_BOLD);
         reload = action("reload",theme.text,()->{ if(current!=null) current.reload(); });
         bar.addView(reload,dp(48),dp(48));
+        loadBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        loadBar.setMax(100);
+        loadBar.setVisibility(View.GONE);
+        loadBar.setProgressTintList(android.content.res.ColorStateList.valueOf(Theme.BRAND_ORANGE));
+        loadBar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.TRANSPARENT));
+        root.addView(loadBar, -1, dp(3));
         stage = new FrameLayout(this);
         root.addView(stage,new LinearLayout.LayoutParams(-1,0,1));
         bottom = new LinearLayout(this);
-        root.addView(bottom,-1,dp(58));
-        bottom.setElevation(dp(8));
-        bottom.setBackgroundColor(theme.surface);
+        root.addView(bottom,-1,dp(60));
+        bottom.setElevation(dp(12));
+        bottom.setBackground(SpatialEffects.glassCard(theme.surface, theme.border, 0, dp(1)));
         nav(action("back",theme.text,this::onBackPressed));
         nav(action("forward",theme.text,()->{if(current!=null && current.canGoForward()) current.goForward();}));
         nav(action("menu",theme.accent,this::menu));
@@ -234,59 +246,125 @@ public class Browser extends Activity {
     void home() {
         if (current != null) current.onPause();
         current = null;
+        if (loadBar != null) loadBar.setVisibility(View.GONE);
         stage.removeAllViews();
         address.setText("");
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setGravity(Gravity.CENTER_HORIZONTAL);
-        panel.setPadding(dp(16),dp(18),dp(16),dp(14));
-        panel.setBackground(new android.graphics.drawable.GradientDrawable(
-            android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[]{guest?theme.homeTopPrivate:theme.homeTop,theme.bg,theme.bg}));
+        panel.setPadding(dp(16),dp(16),dp(16),dp(14));
+        panel.setBackground(SpatialEffects.ambientBackdrop(theme.bg, theme.isDark(), guest));
+
+        // Glowing spatial brand header + maturity pill
         LinearLayout brand = new LinearLayout(this);
-        brand.setGravity(Gravity.CENTER);
+        brand.setGravity(Gravity.CENTER_VERTICAL);
         ImageView logo = new ImageView(this);
         logo.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));
-        brand.addView(logo,dp(42),dp(42));
+        logo.setElevation(dp(8));
+        SpatialEffects.attach3DTilt(logo, 10f);
+        brand.addView(logo,dp(46),dp(46));
         LinearLayout brandText = new LinearLayout(this);
         brandText.setOrientation(LinearLayout.VERTICAL);
         brandText.setPadding(dp(12),0,0,0);
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
-        title.setText(guest?t("Private Mode","निजी मोड"):t("browserOS","browserOS"));
+        title.setText(guest?t("Private Mode","निजी मोड"):"browserOS");
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextSize(24);
+        title.setTextSize(23);
         title.setTextColor(theme.text);
-        brandText.addView(title);
+        titleRow.addView(title);
+        TextView alphaTag = stageBadge(guest ? "ISOLATED" : "BETA", guest ? Theme.BRAND_CYAN : Theme.BRAND_ORANGE);
+        LinearLayout.LayoutParams atlp = new LinearLayout.LayoutParams(-2,-2);
+        atlp.leftMargin = dp(8);
+        titleRow.addView(alphaTag, atlp);
+        brandText.addView(titleRow);
         TextView tagline = new TextView(this);
-        tagline.setText(guest?t("Isolated session · No history or saved keys","अलग सत्र · कोई इतिहास नहीं"):t("by developerOS · Free Local-First AI Browser","developerOS · लोकल-फ़र्स्ट AI ब्राउज़र"));
+        tagline.setText(guest?t("No history · Keys & downloads blocked","कोई इतिहास नहीं · अलग सत्र")
+            :t("Comet AI · Brave Shields · UC Media · Free","Comet AI · Brave सुरक्षा · UC मीडिया"));
         tagline.setTextSize(11);
         tagline.setTextColor(guest?Theme.BRAND_CYAN:theme.textMuted);
         brandText.addView(tagline);
-        brand.addView(brandText);
-        panel.addView(brand,-1,dp(64));
+        brand.addView(brandText, new LinearLayout.LayoutParams(0,-2,1));
+        panel.addView(brand,-1,dp(62));
+
+        // Comet-style 3-mode Omnibar pill switcher (Search | Ask AI | Agent [BETA])
+        LinearLayout modeRow = new LinearLayout(this);
+        modeRow.setGravity(Gravity.CENTER_VERTICAL);
+        modeRow.setPadding(dp(4), dp(4), dp(4), dp(4));
+        modeRow.setBackground(SpatialEffects.glassCard(theme.surface, theme.border, dp(16), dp(1)));
         EditText search = new EditText(this);
+        String[] modeNames = {
+            t("Search", "खोज"),
+            t("✦ Ask AI", "✦ AI"),
+            t("Agent • BETA", "एजेंट")
+        };
+        Button[] modeBtns = new Button[3];
+        Runnable syncMode = () -> {
+            for (int m = 0; m < 3; m++) {
+                boolean active = (omnibarMode == m);
+                modeBtns[m].setTextColor(active ? Color.WHITE : theme.textMuted);
+                modeBtns[m].setBackground(active ? theme.brandGradient(dp(12))
+                    : new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            }
+            search.setHint(omnibarMode == 0 ? address.getHint()
+                : (omnibarMode == 1 ? t("Ask on-device AI anything…", "ऑफ़लाइन AI से कुछ भी पूछें…")
+                : t("Give browserOS Agent a task…", "एजेंट को कार्य दें…")));
+        };
+        for (int m = 0; m < 3; m++) {
+            final int idx = m;
+            Button mb = button(modeNames[m], () -> { omnibarMode = idx; syncMode.run(); });
+            mb.setTextSize(12);
+            mb.setTypeface(Typeface.DEFAULT_BOLD);
+            mb.setMinHeight(0);
+            mb.setMinimumHeight(0);
+            modeBtns[m] = mb;
+            modeRow.addView(mb, new LinearLayout.LayoutParams(0, dp(34), 1));
+        }
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-1, -2);
+        mlp.topMargin = dp(8);
+        panel.addView(modeRow, mlp);
+
         search.setSingleLine();
-        search.setTextSize(16);
+        search.setTextSize(15);
         search.setTextColor(theme.text);
-        search.setHint(address.getHint());
         search.setHintTextColor(theme.textMuted);
         search.setInputType(17);
         search.setImeOptions(guest ? (3 | android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) : 3);
         if (guest) search.setSaveEnabled(false);
-        search.setOnEditorActionListener(this::submit);
-        search.setCompoundDrawables(icon("search",Theme.BRAND_RED),null,null,null);
+        search.setOnEditorActionListener((v, actId, ev) -> {
+            if (ev != null && ev.getAction() != KeyEvent.ACTION_DOWN) return true;
+            String q = v.getText().toString().trim();
+            if (q.isEmpty()) return true;
+            if (omnibarMode == 1) {
+                v.setText("");
+                new Assistant(this).showWithPrompt(q, "");
+                return true;
+            }
+            if (omnibarMode == 2) {
+                v.setText("");
+                openAgent();
+                return true;
+            }
+            return submit(v, actId, ev);
+        });
+        search.setCompoundDrawables(icon("search", Theme.BRAND_ORANGE), null, null, null);
         search.setCompoundDrawablePadding(dp(12));
-        search.setPadding(dp(18),0,dp(12),0);
-        search.setBackground(round(theme.surface,30));
-        search.setElevation(dp(3));
-        LinearLayout.LayoutParams box = new LinearLayout.LayoutParams(-1,dp(52));
-        box.setMargins(0,dp(10),0,dp(14));
-        panel.addView(search,box);
+        search.setPadding(dp(16), 0, dp(12), 0);
+        search.setBackground(SpatialEffects.glassCard(theme.surface, theme.border, dp(26), dp(1)));
+        search.setElevation(dp(8));
+        syncMode.run();
+        LinearLayout.LayoutParams box = new LinearLayout.LayoutParams(-1, dp(52));
+        box.setMargins(0, dp(8), 0, dp(12));
+        panel.addView(search, box);
+
+        // 3D-Tilt Glass Action Grid (4×2)
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
-        grid.setBackground(round(theme.surface,22));
-        grid.setPadding(0,dp(6),0,dp(6));
-        panel.addView(grid,-1,-2);
+        grid.setBackground(SpatialEffects.glassCard(theme.surface, theme.border, dp(22), dp(1)));
+        grid.setElevation(dp(6));
+        grid.setPadding(dp(4), dp(6), dp(4), dp(6));
+        panel.addView(grid, -1, -2);
         LinearLayout row = row(grid);
         tile(row,"assistant",t("Local AI","लोकल AI"),this::openLocalModels);
         tile(row,"globe",t("Agent","एजेंट"),this::openAgent);
@@ -297,46 +375,71 @@ public class Browser extends Activity {
         tile(row,"bookmark",t("Files","फ़ाइलें"),this::files);
         tile(row,"download",t("Downloads","डाउनलोड"),this::downloads);
         tile(row,"private_mode",guest?t("Exit","बाहर जाएँ"):t("Private","निजी"),this::privateMode);
-        Button status = button(shield?t("🛡 Ads: ","🛡 विज्ञापन: ")+blocked.get()+
-            t("  ·  Popups: ","  ·  पॉपअप: ")+popupsBlocked.get():
-            t("Ad & popup blocking off (tap to enable)","विज्ञापन व पॉपअप रोकना बंद"),this::protections);
-        status.setTextSize(13);
-        status.setTypeface(Typeface.DEFAULT_BOLD);
-        status.setTextColor(shield?(theme.isDark()?0xff6ee7b7:GREEN):theme.text);
-        status.setBackground(round(shield?(theme.isDark()?0xff0d2f24:0xffddf4ea):theme.surface,16));
-        LinearLayout.LayoutParams strip = new LinearLayout.LayoutParams(-1,dp(48));
-        strip.topMargin = dp(14);
-        panel.addView(status,strip);
 
-        // Quick-start guide so the app is self-explanatory on first launch
+        // Brave-style Live Shields + UC Data Saver Glass Strip
+        LinearLayout shieldBar = new LinearLayout(this);
+        shieldBar.setGravity(Gravity.CENTER_VERTICAL);
+        shieldBar.setBackground(SpatialEffects.glassCard(
+            shield ? (theme.isDark() ? 0xcc0d2f24 : 0xdcdef7ec) : theme.surface,
+            shield ? 0x5510b981 : theme.border, dp(16), dp(1)));
+        shieldBar.setPadding(dp(12), dp(4), dp(6), dp(4));
+        Button shieldBtn = button(shield
+            ? t("🛡 Ads: ","🛡 विज्ञापन: ") + blocked.get() + t(" · Popups: "," · पॉपअप: ") + popupsBlocked.get()
+            : t("🛡 Shields Off", "🛡 सुरक्षा बंद"), this::protections);
+        shieldBtn.setTextSize(12);
+        shieldBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        shieldBtn.setBackgroundColor(Color.TRANSPARENT);
+        shieldBtn.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        shieldBtn.setTextColor(shield ? (theme.isDark() ? 0xff6ee7b7 : GREEN) : theme.text);
+        shieldBar.addView(shieldBtn, new LinearLayout.LayoutParams(0, dp(40), 1));
+        Button dsBtn = button(dataSaver ? t("⚡ Saver ON","⚡ सेवर ON") : t("Data Saver","डेटा सेवर"), this::toggleDataSaver);
+        dsBtn.setTextSize(11);
+        dsBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        dsBtn.setTextColor(dataSaver ? Color.BLACK : theme.text);
+        dsBtn.setBackground(dataSaver ? round(0xff10b981, 10) : SpatialEffects.glassCard(theme.surfaceAlt, theme.border, dp(10), dp(1)));
+        dsBtn.setPadding(dp(10), 0, dp(10), 0);
+        shieldBar.addView(dsBtn, new LinearLayout.LayoutParams(-2, dp(32)));
+        LinearLayout.LayoutParams strip = new LinearLayout.LayoutParams(-1, dp(50));
+        strip.topMargin = dp(12);
+        panel.addView(shieldBar, strip);
+
+        // Quick Action Glass Card: 1-tap Plug & Play Local AI + All Features (with BETA note)
         LinearLayout guide = new LinearLayout(this);
         guide.setOrientation(LinearLayout.VERTICAL);
-        guide.setBackground(round(theme.surface,18));
-        guide.setPadding(dp(16),dp(14),dp(16),dp(14));
+        guide.setBackground(SpatialEffects.glassCard(theme.surface, theme.border, dp(18), dp(1)));
+        guide.setPadding(dp(14), dp(12), dp(14), dp(12));
+        guide.setElevation(dp(4));
+        SpatialEffects.attach3DTilt(guide, 2.5f);
         TextView gHdr = new TextView(this);
-        gHdr.setText(t("Quick Start — How to use browserOS","त्वरित गाइड — कैसे उपयोग करें"));
+        gHdr.setText(t("Plug & Play AI · No Setup Commands","प्लग एंड प्ले AI · बिना सेटअप कमांड"));
         gHdr.setTextColor(theme.text);
-        gHdr.setTextSize(14);
+        gHdr.setTextSize(13);
         gHdr.setTypeface(Typeface.DEFAULT_BOLD);
         guide.addView(gHdr);
         TextView gTxt = new TextView(this);
         gTxt.setText(t(
-            "• Local AI: Tap 'Local AI' to download Qwen2.5 0.5B & run on phone.\n" +
-            "• Videos: Tap '▶ Player' over web videos for gestures & offline saving.\n" +
-            "• Everything else: Tap the Menu button below to see all tools.",
-            "• लोकल AI: 'लोकल AI' से Qwen2.5 0.5B डाउनलोड व सेटअप करें।\n" +
-            "• वीडियो: किसी भी वेब वीडियो पर '▶ प्लेयर' से चलाएँ व सहेजें।\n" +
-            "• सभी टूल्स: नीचे मेन्यू बटन दबाकर सभी सुविधाएँ देखें।"));
+            "Download Qwen2.5 0.5B or SmolLM2 in background, then tap '▶ Use Model' to chat offline right inside browserOS. Experimental tools are labeled BETA / ALPHA.",
+            "बैकग्राउंड में Qwen2.5 0.5B डाउनलोड करें और '▶ मॉडल उपयोग करें' से सीधे ऑफ़लाइन चैट करें। प्रयोगात्मक सुविधाएँ BETA / ALPHA से चिह्नित हैं।"));
         gTxt.setTextColor(theme.textMuted);
-        gTxt.setTextSize(12);
-        gTxt.setPadding(0,dp(5),0,dp(10));
+        gTxt.setTextSize(11);
+        gTxt.setPadding(0, dp(4), 0, dp(9));
         guide.addView(gTxt);
-        Button explore = button(t("Explore All Features  →","सभी सुविधाएँ देखें  →"),this::menu);
+        LinearLayout ctaRow = new LinearLayout(this);
+        Button openAi = button(t("Local AI  [BETA]","लोकल AI"), this::openLocalModels);
+        openAi.setTextColor(Color.WHITE);
+        openAi.setTextSize(12);
+        openAi.setTypeface(Typeface.DEFAULT_BOLD);
+        openAi.setBackground(SpatialEffects.glassCard(0xff1e293b, 0x5500cbe5, dp(12), dp(1)));
+        ctaRow.addView(openAi, new LinearLayout.LayoutParams(0, dp(40), 1));
+        View gap = new View(this);
+        ctaRow.addView(gap, new LinearLayout.LayoutParams(dp(8), 1));
+        Button explore = button(t("All Features →","सभी सुविधाएँ →"), this::menu);
         explore.setTextColor(Color.WHITE);
-        explore.setTextSize(13);
+        explore.setTextSize(12);
         explore.setTypeface(Typeface.DEFAULT_BOLD);
         explore.setBackground(theme.brandGradient(dp(12)));
-        guide.addView(explore,-1,dp(42));
+        ctaRow.addView(explore, new LinearLayout.LayoutParams(0, dp(40), 1));
+        guide.addView(ctaRow, -1, -2);
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1,-2);
         glp.topMargin = dp(12);
         panel.addView(guide,glp);
@@ -380,8 +483,88 @@ public class Browser extends Activity {
         caption.setPadding(0,dp(6),0,0);
         box.addView(caption);
         box.setContentDescription(name);
+        SpatialEffects.attach3DTilt(box, 8f);
         box.setOnClickListener(v->action.run());
         row.addView(box,new LinearLayout.LayoutParams(0,-1,1));
+    }
+
+    TextView stageBadge(String label, int color) {
+        TextView b = new TextView(this);
+        b.setText(label);
+        b.setTextSize(9);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setTextColor(color);
+        b.setBackground(SpatialEffects.glassCard((color & 0x00ffffff) | 0x26000000, (color & 0x00ffffff) | 0x66000000, dp(6), dp(1)));
+        b.setPadding(dp(6), dp(2), dp(6), dp(2));
+        return b;
+    }
+
+    void toggleDataSaver() {
+        dataSaver = !dataSaver;
+        prefs.edit().putBoolean("data_saver", dataSaver).apply();
+        for (WebView w : tabs) w.getSettings().setBlockNetworkImage(dataSaver);
+        say(dataSaver ? t("Data Saver ON (images blocked)","डेटा सेवर चालू (इमेज बंद)")
+                      : t("Data Saver OFF (images restored)","डेटा सेवर बंद"));
+        if (current == null) home();
+    }
+
+    void toggleDarkWeb() {
+        in.devos.browser.extensions.runtime.ExtensionManager em = in.devos.browser.extensions.runtime.ExtensionManager.get(this);
+        in.devos.browser.extensions.registry.ExtensionRegistry.Record rec = em.registry.get("browseros.dark-mode");
+        boolean next = rec == null || !rec.enabled;
+        em.setEnabled("browseros.dark-mode", next);
+        if (current != null) current.reload();
+        say(next ? t("Dark Web Mode ON","डार्क वेब मोड चालू") : t("Dark Web Mode OFF","डार्क वेब मोड बंद"));
+    }
+
+    void pickPageZoom() {
+        String[] labels = {"85%", "100% (Default)", "125%", "150%"};
+        int[] values = {85, 100, 125, 150};
+        int cur = 1;
+        for (int i = 0; i < values.length; i++) if (values[i] == textZoom) cur = i;
+        new AlertDialog.Builder(this)
+            .setTitle(t("Text Size / Zoom","फ़ॉन्ट आकार / ज़ूम"))
+            .setSingleChoiceItems(labels, cur, (d, i) -> {
+                d.dismiss();
+                textZoom = values[i];
+                prefs.edit().putInt("text_zoom", textZoom).apply();
+                for (WebView w : tabs) w.getSettings().setTextZoom(textZoom);
+                say(t("Text Zoom: ","ज़ूम: ") + textZoom + "%");
+            }).show();
+    }
+
+    void shareCleanLink() {
+        if (current == null || current.getUrl() == null) return;
+        String clean = PrivacyEngine.stripTrackingParams(current.getUrl());
+        Intent share = new Intent(Intent.ACTION_SEND);
+        share.setType("text/plain");
+        share.putExtra(Intent.EXTRA_TEXT, clean);
+        startActivity(Intent.createChooser(share, t("Share clean link","साफ़ लिंक शेयर करें")));
+    }
+
+    void summarizePage() {
+        if (current == null) return;
+        current.evaluateJavascript("document.body ? document.body.innerText.slice(0,8000) : ''", raw -> {
+            String page = "";
+            try { Object v = new org.json.JSONTokener(raw).nextValue(); if (v instanceof String) page = (String) v; } catch (Exception ignored) {}
+            new Assistant(this).showWithPrompt(
+                t("Summarize this page in 5 concise bullet points.", "इस पेज का 5 छोटे बिंदुओं में सारांश दें।"), page);
+        });
+    }
+
+    void chatWithTabs() {
+        if (tabs.isEmpty()) {
+            new Assistant(this).showWithPrompt(t("What can you help me browse today?", "आज आप मेरी क्या मदद कर सकते हैं?"), "");
+            return;
+        }
+        StringBuilder sb = new StringBuilder("Open tabs:\n");
+        for (int i = 0; i < tabs.size(); i++) {
+            WebView w = tabs.get(i);
+            sb.append(i + 1).append(". ").append(w.getTitle() == null ? "Tab" : w.getTitle())
+              .append(" — ").append(w.getUrl() == null ? "" : w.getUrl()).append('\n');
+        }
+        new Assistant(this).showWithPrompt(
+            t("Compare and summarize what I have open across these tabs.", "इन सभी खुले टैब का सारांश व तुलना करें।"), sb.toString());
     }
 
     boolean readHindi() {
@@ -459,6 +642,8 @@ public class Browser extends Activity {
             settings.setAllowFileAccess(false);
             settings.setAllowContentAccess(false);
             settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+            settings.setBlockNetworkImage(dataSaver);
+            settings.setTextZoom(textZoom);
             CookieManager.getInstance().setAcceptThirdPartyCookies(w,false);
             w.setWebViewClient(new WebViewClient() {
                 public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
@@ -555,6 +740,15 @@ public class Browser extends Activity {
                 }
             });
             w.setWebChromeClient(new WebChromeClient() {
+                public void onProgressChanged(WebView view, int newProgress) {
+                    if (view != current || loadBar == null) return;
+                    if (newProgress >= 100) {
+                        loadBar.setVisibility(View.GONE);
+                    } else {
+                        loadBar.setVisibility(View.VISIBLE);
+                        loadBar.setProgress(newProgress);
+                    }
+                }
                 public void onShowCustomView(View v,CustomViewCallback cb) {
                     if (w != current || full != null) { cb.onCustomViewHidden(); return; }
                     stage.removeView(saveVideo);
@@ -1162,39 +1356,56 @@ public class Browser extends Activity {
         panel.addView(hdr);
     }
 
-    void menuRow(LinearLayout panel, Dialog sheet, String iconName, int color, String title, String desc, Runnable action) {
+    void menuRow(LinearLayout panel, Dialog sheet, String iconName, int color, String title, String desc,
+                 FeatureRegistry.Stage stage, Runnable action) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(10), dp(8), dp(10), dp(8));
-        row.setBackground(round(theme.surfaceAlt, 12));
+        row.setPadding(dp(10), dp(9), dp(10), dp(9));
+        row.setBackground(SpatialEffects.glassCard(theme.surfaceAlt, theme.border, dp(14), dp(1)));
         ImageView iv = new ImageView(this);
         iv.setImageDrawable(icon(iconName, color));
         iv.setScaleType(ImageView.ScaleType.CENTER);
-        iv.setBackground(round((color & 0xffffff) | 0x20000000, 10));
+        iv.setBackground(round((color & 0xffffff) | 0x24000000, 10));
         row.addView(iv, dp(36), dp(36));
         LinearLayout copy = new LinearLayout(this);
         copy.setOrientation(LinearLayout.VERTICAL);
         copy.setPadding(dp(12), 0, 0, 0);
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView t1 = new TextView(this);
         t1.setText(title);
         t1.setTextSize(14);
         t1.setTypeface(Typeface.DEFAULT_BOLD);
         t1.setTextColor(theme.text);
-        copy.addView(t1);
+        titleRow.addView(t1, new LinearLayout.LayoutParams(0, -2, 1));
+        if (stage != null) {
+            TextView badge = stageBadge(stage.label, stage.color);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
+            blp.leftMargin = dp(6);
+            titleRow.addView(badge, blp);
+        }
+        copy.addView(titleRow);
         TextView t2 = new TextView(this);
         t2.setText(desc);
         t2.setTextSize(11);
         t2.setTextColor(theme.textMuted);
         copy.addView(t2);
         row.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
+        SpatialEffects.attach3DTilt(row, 2.5f);
         row.setOnClickListener(v -> { sheet.dismiss(); action.run(); });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = dp(6);
+        lp.bottomMargin = dp(7);
         panel.addView(row, lp);
     }
 
     void runFeature(String id) {
         switch (id) {
+            case "page_summarize": summarizePage(); break;
+            case "page_dark": toggleDarkWeb(); break;
+            case "page_datasaver": toggleDataSaver(); break;
+            case "page_zoom": pickPageZoom(); break;
+            case "page_share_clean": shareCleanLink(); break;
+            case "chat_tabs": chatWithTabs(); break;
             case "page_player": video(); break;
             case "page_find": findInPage(); break;
             case "page_desktop": toggleDesktopMode(); break;
@@ -1244,7 +1455,7 @@ public class Browser extends Activity {
         ScrollView scroll = new ScrollView(this);
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackground(round(theme.surface, 24));
+        panel.setBackground(SpatialEffects.glassCard(theme.isDark() ? 0xf20b0f18 : 0xf6f6f7fb, theme.border, dp(26), dp(1)));
         panel.setPadding(dp(14), dp(12), dp(14), dp(18));
 
         TextView sheetTitle = new TextView(this);
@@ -1287,7 +1498,7 @@ public class Browser extends Activity {
                 String title = f.name(hindi);
                 if (f.id.equals("private") && guest) title = t("End Private Session","निजी सत्र बंद करें");
                 int iconColor = f.color == 0xff708090 ? theme.text : f.color;
-                menuRow(listHost, sheet, f.icon, iconColor, title, f.desc(hindi), () -> runFeature(f.id));
+                menuRow(listHost, sheet, f.icon, iconColor, title, f.desc(hindi), f.stage, () -> runFeature(f.id));
             }
         };
         render.run();

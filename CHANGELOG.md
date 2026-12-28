@@ -1,6 +1,11 @@
 # Changelog
 
 ## 1.0.0-alpha.1
+- Integrated **plug-and-play in-process `llama.cpp`** (`io.github.ljcamargo:llamacpp-kotlin:0.5.3`, Apache-2.0, ARM64) via `EmbeddedLlamaRuntime.java` — download a `.gguf` in background and tap **`▶ Use Model`** to chat offline immediately (zero Termux, zero server, zero shell commands). Verified live with `Qwen2.5 0.5B Instruct (Q4_K_M)` replying `"Hello! It's nice to meet you!"` on the ARM64 emulator in `0.76s`.
+- Redesigned Home, Main Menu, Local AI Models, and AI Chat with **spatial 3D glass UI** (`SpatialEffects.java`: deep obsidian ambient radial glow orbs, translucent specular glass cards, GPU-accelerated 3D touch-tilt micro-interactions).
+- Added **Comet-style 3-mode Omnibar** (`Search` | `✦ Ask AI` | `Agent • BETA`), **`Summarize / Ask AI`**, and **`Chat With Open Tabs`**.
+- Added **Brave/UC-style browser features**: **`Data Saver (No Images)`** (with 1-tap Home toggle), **`Dark Web Mode`** 1-tap CSS toggle, **`Text Size / Zoom`** (`85%–150%`), **`Share Clean Link`**, and inline **3dp page-load progress bar**.
+- Added honest **`LIVE` / `BETA` / `ALPHA`** pill badges in `FeatureRegistry` and the Main Menu.
 - Consolidated the working tree under browserOS, pinned Gradle 8.13 with the wrapper, and moved local signing and APK storage outside disposable build output.
 - Fixed lint errors for the loopback network configuration and the existing Media3 API opt-in.
 - Added `McpClient` DNS-rebinding TOCTOU pinning (`PinnedHostSocketFactory`), `PrivateBrowser` cookie/storage/profile wipe + startup sweep, private-mode `IME_FLAG_NO_PERSONALIZED_LEARNING` & `DownloadManager` block, defensive `Policy.secure()` in `Browser.open()`, and substring secret filtering in `ExtensionMessageBus`.

@@ -53,30 +53,30 @@ public final class Theme {
         this.mode = mode;
         this.accent = ACCENT_COLORS[Math.max(0, Math.min(ACCENT_COLORS.length - 1, accentIdx))];
         if (mode == MODE_AMOLED) {
-            bg = BRAND_BLACK;
-            surface = BRAND_GRAPHITE;
-            surfaceAlt = 0xff242424;
+            bg = 0xff05060a;
+            surface = 0xcc161922;
+            surfaceAlt = 0xdc1f2432;
             text = BRAND_WHITE;
-            textMuted = 0xffa6a6a6;
-            border = 0xff2c2c2c;
+            textMuted = 0xff9aa4b8;
+            border = 0x33ffffff;
             homeTop = 0xff1f0b0b;
             homeTopPrivate = 0xff061a20;
         } else if (mode == MODE_DARK) {
-            bg = 0xff121212;
-            surface = BRAND_GRAPHITE;
-            surfaceAlt = 0xff272727;
+            bg = 0xff0d111a;
+            surface = 0xd8181d29;
+            surfaceAlt = 0xe622293a;
             text = BRAND_WHITE;
-            textMuted = 0xffb0b0b0;
-            border = 0xff333333;
+            textMuted = 0xffa6b0c3;
+            border = 0x2effffff;
             homeTop = 0xff2a110d;
             homeTopPrivate = 0xff08222a;
         } else {
-            bg = 0xfff6f6f7;
-            surface = BRAND_WHITE;
-            surfaceAlt = 0xffefefef;
-            text = BRAND_GRAPHITE;
-            textMuted = 0xff5f6368;
-            border = 0xffe0e0e0;
+            bg = 0xfff2f4f8;
+            surface = 0xe8ffffff;
+            surfaceAlt = 0xfff0f2f7;
+            text = 0xff141720;
+            textMuted = 0xff5a6275;
+            border = 0x1a000000;
             homeTop = 0xffffe8e0;
             homeTopPrivate = 0xffe0f7fb;
         }
@@ -96,7 +96,7 @@ public final class Theme {
 
     public static Theme load(Context context) {
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        return new Theme(prefs.getInt(KEY_MODE, MODE_LIGHT), prefs.getInt(KEY_ACCENT, 0));
+        return new Theme(prefs.getInt(KEY_MODE, MODE_AMOLED), prefs.getInt(KEY_ACCENT, 0));
     }
 
     public static void save(Context context, int mode, int accentIdx) {

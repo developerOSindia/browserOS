@@ -3,10 +3,23 @@ package in.devos.browser.ui;
 import java.util.*;
 
 /**
- * Centralized Feature Registry driving menus and search discovery.
- * Only lists actually implemented features (never exposes dead placeholders as working).
+ * Centralized Feature Registry driving menus, search discovery, and honest
+ * maturity badges (LIVE / BETA / ALPHA) across browserOS.
  */
 public final class FeatureRegistry {
+    public enum Stage {
+        LIVE("LIVE", 0xff10b981),
+        BETA("BETA", Theme.BRAND_ORANGE),
+        ALPHA("ALPHA", Theme.BRAND_CYAN);
+
+        public final String label;
+        public final int color;
+        Stage(String label, int color) {
+            this.label = label;
+            this.color = color;
+        }
+    }
+
     public static final class Feature {
         public final String id;
         public final String categoryEn, categoryHi;
@@ -17,10 +30,11 @@ public final class FeatureRegistry {
         public final String keywords;
         public final boolean requiresPage;
         public final boolean regularOnly;
+        public final Stage stage;
 
         public Feature(String id, String catEn, String catHi, String nameEn, String nameHi,
                        String descEn, String descHi, String icon, int color, String keywords,
-                       boolean requiresPage, boolean regularOnly) {
+                       boolean requiresPage, boolean regularOnly, Stage stage) {
             this.id = id;
             this.categoryEn = catEn;
             this.categoryHi = catHi;
@@ -33,6 +47,7 @@ public final class FeatureRegistry {
             this.keywords = keywords.toLowerCase(Locale.ROOT);
             this.requiresPage = requiresPage;
             this.regularOnly = regularOnly;
+            this.stage = stage;
         }
 
         public String category(boolean hindi) { return hindi ? categoryHi : categoryEn; }
@@ -45,115 +60,134 @@ public final class FeatureRegistry {
             return nameEn.toLowerCase(Locale.ROOT).contains(q)
                 || nameHi.toLowerCase(Locale.ROOT).contains(q)
                 || descEn.toLowerCase(Locale.ROOT).contains(q)
+                || stage.label.toLowerCase(Locale.ROOT).contains(q)
                 || keywords.contains(q);
         }
     }
 
     public static final List<Feature> FEATURES = Collections.unmodifiableList(Arrays.asList(
-        // This Page
+        // This Page (Brave + UC + Comet)
+        new Feature("page_summarize", "This Page", "यह पेज", "Summarize / Ask AI", "सारांश / AI से पूछें",
+            "Comet-style instant AI summary or Q&A about this page", "इस पेज का त्वरित AI सारांश या प्रश्नोत्तर",
+            "assistant", Theme.BRAND_ORANGE, "summarize comet ask ai page explain", true, false, Stage.BETA),
         new Feature("page_player", "This Page", "यह पेज", "Video Player", "वीडियो प्लेयर",
-            "Play detected video with gestures, speed, CC & save", "जेस्चर, गति व डाउनलोड के साथ चलाएँ",
-            "play", Theme.BRAND_ORANGE, "video watch stream hls mp4 pip captions", true, false),
+            "Play detected video with auto-rotate, gestures, PiP & save", "ऑटो-रोटेट, जेस्चर व डाउनलोड प्लेयर",
+            "play", Theme.BRAND_ORANGE, "video watch stream hls mp4 pip captions rotate", true, false, Stage.LIVE),
+        new Feature("page_dark", "This Page", "यह पेज", "Dark Web Mode", "डार्क वेब मोड",
+            "UC/Brave-style 1-tap dark reading CSS on HTTPS pages", "वेबसाइट के लिए 1-टैप डार्क मोड",
+            "shield", Theme.BRAND_CYAN, "dark mode night reading css eye comfort", false, false, Stage.LIVE),
+        new Feature("page_datasaver", "This Page", "यह पेज", "Data Saver (No Images)", "डेटा सेवर (बिना इमेज)",
+            "UC-style fast browsing by blocking webpage images", "तेज़ ब्राउज़िंग व डेटा बचत",
+            "download", 0xff10b981, "data saver no image fast mode uc lite", false, false, Stage.LIVE),
+        new Feature("page_zoom", "This Page", "यह पेज", "Text Size / Zoom", "फ़ॉन्ट आकार / ज़ूम",
+            "Adjust webpage text zoom (85%–150%) for comfort", "वेबपेज टेक्स्ट ज़ूम बदलें",
+            "search", Theme.BRAND_CYAN, "zoom text font size accessibility read", true, false, Stage.LIVE),
+        new Feature("page_share_clean", "This Page", "यह पेज", "Share Clean Link", "साफ़ लिंक शेयर करें",
+            "Brave-style share with tracking params stripped", "ट्रैकिंग पैरामीटर हटाकर शेयर करें",
+            "globe", 0xff10b981, "share clean url copy strip utm fbclid brave", true, false, Stage.LIVE),
         new Feature("page_find", "This Page", "यह पेज", "Find in Page", "पेज पर खोजें",
             "Highlight matching text on the current webpage", "वर्तमान पेज पर शब्द खोजें",
-            "search", Theme.BRAND_CYAN, "find search text Ctrl+F", true, false),
+            "search", Theme.BRAND_CYAN, "find search text ctrl+f", true, false, Stage.LIVE),
         new Feature("page_desktop", "This Page", "यह पेज", "Desktop / Mobile Site", "डेस्कटॉप / मोबाइल साइट",
             "Switch desktop user-agent layout for this tab", "इस टैब का लेआउट बदलें",
-            "globe", 0xff708090, "desktop mobile ua user agent", true, false),
+            "globe", 0xff708090, "desktop mobile ua user agent", true, false, Stage.LIVE),
         new Feature("page_clip", "This Page", "यह पेज", "Save Article Offline", "लेख ऑफ़लाइन सहेजें",
             "Save page text into your searchable Knowledge Library", "नॉलेज लाइब्रेरी में सहेजें",
-            "book", 0xff006b51, "offline save clip read article", true, true),
+            "book", 0xff10b981, "offline save clip read article", true, true, Stage.LIVE),
         new Feature("page_pdf", "This Page", "यह पेज", "Print / Save PDF", "प्रिंट / PDF सहेजें",
             "Export this webpage using Android Print to PDF", "PDF के रूप में सहेजें",
-            "download", 0xff708090, "print pdf export save", true, true),
+            "download", 0xff708090, "print pdf export save", true, true, Stage.LIVE),
         new Feature("page_bookmark", "This Page", "यह पेज", "Save / Remove Bookmark", "बुकमार्क जोड़ें / हटाएँ",
             "Bookmark or unbookmark the current HTTPS URL", "बुकमार्क सहेजें या हटाएँ",
-            "bookmark", Theme.BRAND_RED, "bookmark star favorite save url", true, true),
+            "bookmark", Theme.BRAND_RED, "bookmark star favorite save url", true, true, Stage.LIVE),
         new Feature("page_reload", "This Page", "यह पेज", "Reload Page", "पेज फिर लोड करें",
             "Refresh the active browser tab", "टैब रीफ़्रेश करें",
-            "reload", 0xff708090, "reload refresh", true, false),
+            "reload", 0xff708090, "reload refresh", true, false, Stage.LIVE),
         new Feature("page_close", "This Page", "यह पेज", "Close Tab", "टैब बंद करें",
             "Close tab and save URL to recently closed list", "टैब बंद करें",
-            "close", Theme.BRAND_RED, "close tab exit", true, false),
+            "close", Theme.BRAND_RED, "close tab exit", true, false, Stage.LIVE),
+
+        // AI & Local Models
+        new Feature("local_models", "AI & Local Models", "AI और लोकल मॉडल", "Local AI Models (Plug & Play)", "लोकल AI मॉडल (प्लग एंड प्ले)",
+            "Download GGUF models in background & run directly in-app", "बैकग्राउंड डाउनलोड करें और सीधे ऐप में चलाएँ",
+            "assistant", Theme.BRAND_RED, "qwen llama smollm gguf offline local model ai download plug play", false, false, Stage.BETA),
+        new Feature("chat_tabs", "AI & Local Models", "AI और लोकल मॉडल", "Chat With Open Tabs", "खुले टैब से चैट करें",
+            "Comet-style AI context across all open browser tabs", "सभी खुले टैब की तुलना व प्रश्नोत्तर",
+            "assistant", Theme.BRAND_CYAN, "comet tabs compare synthesis multi-tab chat", false, false, Stage.BETA),
+        new Feature("classic_ai", "AI & Local Models", "AI और लोकल मॉडल", "Ask browserOS (AI Chat)", "browserOS से पूछें (चैट)",
+            "Chat with built-in local AI, offline search, or BYOK keys", "लोकल AI या अपनी API कुंजी से चैट करें",
+            "assistant", 0xff10b981, "chat ask grok gemini openai claude byok api key local", false, false, Stage.BETA),
+        new Feature("ai_hub", "AI & Local Models", "AI और लोकल मॉडल", "browserOS AI Workspace", "browserOS AI कार्यक्षेत्र",
+            "Pulse, Studio (8 agents), Skills (11), Dev Tools & Lab", "पल्स, स्टूडियो, कौशल और लैब",
+            "assistant", Theme.BRAND_ORANGE, "ai workspace pulse studio skills lab", false, false, Stage.BETA),
+        new Feature("agent", "AI & Local Models", "AI और लोकल मॉडल", "browserOS Agent", "browserOS एजेंट",
+            "Autonomous browser research tasks with approval checks", "अनुमति-आधारित स्वायत्त शोध एजेंट",
+            "globe", Theme.BRAND_CYAN, "agent autonomous research task bot", false, false, Stage.BETA),
+        new Feature("workflow_studio", "AI & Local Models", "AI और लोकल मॉडल", "Automation Studio", "ऑटोमेशन स्टूडियो",
+            "Declarative templates (dry-run simulation; live runner pending)", "ड्राई-रन सिमुलेशन व अनुमति टेम्पलेट",
+            "plus", Theme.BRAND_ORANGE, "automation workflow flow schedule trigger template", false, false, Stage.ALPHA),
+        new Feature("agent_inbox", "AI & Local Models", "AI और लोकल मॉडल", "Agent Inbox", "एजेंट इनबॉक्स",
+            "Reports, simulations, alerts & pending approvals", "रिपोर्ट, सिमुलेशन व अलर्ट",
+            "news", Theme.BRAND_RED, "inbox alerts reports approvals notifications", false, false, Stage.BETA),
+        new Feature("mcp", "AI & Local Models", "AI और लोकल मॉडल", "External Tools (MCP)", "बाहरी टूल्स (MCP)",
+            "Opt-in HTTPS MCP servers with DNS pinning & Keystore auth", "ऑप्ट-इन HTTPS MCP सर्वर जोड़ें",
+            "plus", Theme.BRAND_CYAN, "mcp model context protocol external tools server", false, true, Stage.BETA),
+        new Feature("knowledge", "AI & Local Models", "AI और लोकल मॉडल", "Knowledge Library", "नॉलेज लाइब्रेरी",
+            "Search your saved articles, notes & research reports", "सहेजे लेख, नोट्स और रिपोर्ट खोजें",
+            "book", Theme.BRAND_CYAN, "knowledge notes articles fts search rag", false, true, Stage.LIVE),
 
         // Extensions & Hub
         new Feature("extensions", "Extensions & Hub", "एक्सटेंशन व हब", "Extensions", "एक्सटेंशन",
-            "Dark Mode, Reader Focus, Web Clipper, ZIP import & API matrix", "डार्क मोड, रीडर, क्लिपर और ZIP इंस्टॉल",
-            "plus", Theme.BRAND_RED, "extension addon dark mode reader clipper zip crx plugin", false, false),
+            "6 built-in declarative extensions, ZIP import & API matrix", "6 बिल्ट-इन एक्सटेंशन और ZIP इंस्टॉल",
+            "plus", Theme.BRAND_RED, "extension addon dark mode reader clipper zip crx plugin", false, false, Stage.LIVE),
         new Feature("hub", "Extensions & Hub", "एक्सटेंशन व हब", "browserOS Hub", "browserOS हब",
-            "Browse extensions, offline models, skills, agents & themes", "एक्सटेंशन, मॉडल, कौशल और थीम खोजें",
-            "globe", Theme.BRAND_CYAN, "hub marketplace catalog store discover", false, false),
-
-        // AI & Models
-        new Feature("local_models", "AI & Local Models", "AI और लोकल मॉडल", "Run AI on Phone (Qwen / Llama)", "फ़ोन पर AI चलाएँ",
-            "Download offline GGUF models & connect Termux llama-server", "ऑफ़लाइन मॉडल डाउनलोड और सेटअप करें",
-            "assistant", Theme.BRAND_RED, "qwen llama smollm gguf offline local model ai termux download", false, false),
-        new Feature("ai_hub", "AI & Local Models", "AI और लोकल मॉडल", "browserOS AI Workspace", "browserOS AI कार्यक्षेत्र",
-            "Pulse, Studio (8 agents), Skills (11), Dev Tools & Lab", "पल्स, स्टूडियो, कौशल और लैब",
-            "assistant", Theme.BRAND_ORANGE, "ai workspace pulse studio skills lab", false, false),
-        new Feature("agent", "AI & Local Models", "AI और लोकल मॉडल", "browserOS Agent", "browserOS एजेंट",
-            "AI that completes tasks with approval checks", "अनुमति-आधारित स्वायत्त शोध एजेंट",
-            "globe", Theme.BRAND_CYAN, "agent autonomous research task bot", false, false),
-        new Feature("classic_ai", "AI & Local Models", "AI और लोकल मॉडल", "Ask browserOS (Chat)", "browserOS से पूछें",
-            "Quick offline page search or connect your own AI key", "त्वरित खोज या अपनी कुंजी से चैट",
-            "assistant", 0xff006b51, "chat ask grok gemini openai claude byok api key", false, false),
-        new Feature("mcp", "AI & Local Models", "AI और लोकल मॉडल", "External Tools (MCP)", "बाहरी टूल्स (MCP)",
-            "Configure opt-in HTTPS MCP servers & inspect tools", "ऑप्ट-इन HTTPS MCP सर्वर जोड़ें",
-            "plus", Theme.BRAND_CYAN, "mcp model context protocol external tools server", false, true),
-        new Feature("workflow_studio", "AI & Local Models", "AI और लोकल मॉडल", "Automation Studio", "ऑटोमेशन स्टूडियो",
-            "Declarative workflow templates with dry-run simulation & approval gates", "ड्राई-रन सिमुलेशन व अनुमति जाँच वाले वर्कफ़्लो",
-            "plus", Theme.BRAND_ORANGE, "automation workflow flow schedule trigger template", false, false),
-        new Feature("agent_inbox", "AI & Local Models", "AI और लोकल मॉडल", "Agent Inbox", "एजेंट इनबॉक्स",
-            "Reports, alerts, briefings & pending approvals", "रिपोर्ट, अलर्ट व लंबित अनुमतियाँ",
-            "news", Theme.BRAND_RED, "inbox alerts reports approvals notifications", false, false),
-        new Feature("connectivity", "Browse & Files", "ब्राउज़ और फ़ाइलें", "Devices, Sync & Profiles", "डिवाइस, सिंक व प्रोफ़ाइल",
-            "Drop rules, WebDAV policy, Device Mesh & profile disclosure", "ड्रॉप, सिंक नीति व प्रोफ़ाइल अलगाव",
-            "globe", Theme.BRAND_CYAN, "drop localsend webdav sync backup mesh profiles isolation", false, false),
-        new Feature("knowledge", "AI & Local Models", "AI और लोकल मॉडल", "Knowledge Library", "नॉलेज लाइब्रेरी",
-            "Search your saved articles, notes & research reports", "सहेजे लेख, नोट्स और रिपोर्ट खोजें",
-            "book", Theme.BRAND_CYAN, "knowledge notes articles fts search rag", false, true),
-        new Feature("devtools", "AI & Local Models", "AI और लोकल मॉडल", "Developer Tools", "डेवलपर टूल्स",
+            "Unified local catalog for extensions, models, skills & themes", "एक्सटेंशन, मॉडल, कौशल और थीम",
+            "globe", Theme.BRAND_CYAN, "hub marketplace catalog store discover", false, false, Stage.BETA),
+        new Feature("devtools", "Extensions & Hub", "एक्सटेंशन व हब", "Developer Tools", "डेवलपर टूल्स",
             "Offline JSON formatter, SHA-256, Base64 & Regex tester", "ऑफ़लाइन डेवलपर उपयोगिताएँ",
-            "plus", 0xff708090, "dev tools json base64 sha256 hash regex", false, false),
+            "plus", 0xff708090, "dev tools json base64 sha256 hash regex", false, false, Stage.LIVE),
 
         // Browse & Files
         new Feature("search", "Browse & Files", "ब्राउज़ और फ़ाइलें", "browserOS Search", "browserOS खोज",
             "Unified search across tabs, history, notes & web", "टैब, इतिहास, नोट्स और वेब खोजें",
-            "search", Theme.BRAND_ORANGE, "search unified tabs history notes", false, false),
+            "search", Theme.BRAND_ORANGE, "search unified tabs history notes", false, false, Stage.BETA),
         new Feature("spaces", "Browse & Files", "ब्राउज़ और फ़ाइलें", "browserOS Spaces", "browserOS स्पेसेज़",
-            "Switch Personal, Work, Study, or Research context", "लॉजिकल कार्यक्षेत्र चुनें",
-            "globe", Theme.BRAND_CYAN, "spaces workspace personal work study research", false, false),
+            "Logical Personal, Work, Study, or Research context", "लॉजिकल कार्यक्षेत्र चुनें",
+            "globe", Theme.BRAND_CYAN, "spaces workspace personal work study research", false, false, Stage.ALPHA),
+        new Feature("connectivity", "Browse & Files", "ब्राउज़ और फ़ाइलें", "Devices, Sync & Profiles", "डिवाइस, सिंक व प्रोफ़ाइल",
+            "Drop/WebDAV rules & profile disclosure (live sync pending)", "ड्रॉप, सिंक नीति व प्रोफ़ाइल अलगाव",
+            "globe", Theme.BRAND_CYAN, "drop localsend webdav sync backup mesh profiles isolation", false, false, Stage.ALPHA),
         new Feature("history", "Browse & Files", "ब्राउज़ और फ़ाइलें", "History", "इतिहास",
             "Search or clear previously visited HTTPS pages", "देखे गए पेज देखें या साफ़ करें",
-            "reload", 0xff708090, "history recent visited", false, true),
+            "reload", 0xff708090, "history recent visited", false, true, Stage.LIVE),
         new Feature("bookmarks", "Browse & Files", "ब्राउज़ और फ़ाइलें", "Bookmarks", "बुकमार्क",
             "Open saved HTTPS links", "सहेजे गए लिंक खोलें",
-            "bookmark", Theme.BRAND_RED, "bookmarks saved favorites", false, true),
+            "bookmark", Theme.BRAND_RED, "bookmarks saved favorites", false, true, Stage.LIVE),
         new Feature("downloads", "Browse & Files", "ब्राउज़ और फ़ाइलें", "Downloads", "डाउनलोड",
             "Concurrent queue with pause/resume & HLS checkpointing", "सक्रिय और पूरे डाउनलोड",
-            "download", Theme.BRAND_ORANGE, "downloads queue hls resume offline", false, true),
+            "download", Theme.BRAND_ORANGE, "downloads queue hls resume offline", false, true, Stage.LIVE),
         new Feature("files", "Browse & Files", "ब्राउज़ और फ़ाइलें", "My Files", "मेरी फ़ाइलें",
             "Folders, rename, search & share saved offline videos", "फ़ोल्डर, नाम बदलें व शेयर करें",
-            "book", 0xff006b51, "files library folder rename share offline", false, true),
+            "book", 0xff10b981, "files library folder rename share offline", false, true, Stage.LIVE),
         new Feature("play_link", "Browse & Files", "ब्राउज़ और फ़ाइलें", "Play Video Link", "वीडियो लिंक चलाएँ",
             "Open a public MP4 or HLS .m3u8 URL directly", "सीधा वीडियो लिंक चलाएँ",
-            "play", Theme.BRAND_CYAN, "video link mp4 m3u8 hls stream", false, false),
+            "play", Theme.BRAND_CYAN, "video link mp4 m3u8 hls stream", false, false, Stage.LIVE),
 
         // Privacy & Settings
         new Feature("privacy", "Privacy & App", "गोपनीयता व सेटिंग्स", "Privacy Shield", "प्राइवेसी शील्ड",
-            "Ad, tracker, popup & redirect blocker dashboard", "विज्ञापन, ट्रैकर व पॉपअप ब्लॉकर",
-            "shield", 0xff006b51, "privacy ad blocker popup redirect filter hagezi shield", false, false),
+            "Brave-style ad, tracker, popup & custom domain blocker", "विज्ञापन, ट्रैकर व पॉपअप ब्लॉकर",
+            "shield", 0xff10b981, "privacy ad blocker popup redirect filter hagezi shield brave", false, false, Stage.LIVE),
         new Feature("private", "Privacy & App", "गोपनीयता व सेटिंग्स", "Private Browsing", "निजी ब्राउज़िंग",
-            "Isolated :private process & screenshot lock", "अलग प्रक्रिया व स्क्रीनशॉट लॉक",
-            "private_mode", Theme.BRAND_CYAN, "private incognito secret anonymous", false, false),
+            "Isolated :private process, disk wipe & screenshot lock", "अलग प्रक्रिया व स्क्रीनशॉट लॉक",
+            "private_mode", Theme.BRAND_CYAN, "private incognito secret anonymous", false, false, Stage.LIVE),
         new Feature("settings", "Privacy & App", "गोपनीयता व सेटिंग्स", "Settings & Themes", "सेटिंग्स और थीम",
-            "AMOLED / Dark / Light themes, search engine & AI keys", "थीम, सर्च इंजन और API कुंजियाँ",
-            "menu", Theme.BRAND_ORANGE, "settings theme amoled dark light accent search engine keys", false, false),
+            "Obsidian AMOLED / Dark / Light themes & AI keys", "थीम, सर्च इंजन और API कुंजियाँ",
+            "menu", Theme.BRAND_ORANGE, "settings theme amoled dark light accent search engine keys", false, false, Stage.LIVE),
         new Feature("language", "Privacy & App", "गोपनीयता व सेटिंग्स", "Language (English / हिन्दी)", "भाषा (English / हिन्दी)",
             "Switch browserOS display language anytime", "ऐप की भाषा बदलें",
-            "globe", 0xff708090, "language hindi english locale translate", false, false),
+            "globe", 0xff708090, "language hindi english locale translate", false, false, Stage.LIVE),
         new Feature("help", "Privacy & App", "गोपनीयता व सेटिंग्स", "Help & Getting Started", "सहायता व गाइड",
             "Plain-language guides & replay welcome tour", "कैसे उपयोग करें — गाइड",
-            "book", Theme.BRAND_CYAN, "help guide tutorial onboarding docs faq", false, false)
+            "book", Theme.BRAND_CYAN, "help guide tutorial onboarding docs faq", false, false, Stage.LIVE)
     ));
 }

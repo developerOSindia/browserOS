@@ -6,6 +6,7 @@
 | AndroidX Media3 ExoPlayer | `androidx.media3:media3-exoplayer:1.11.2` | Apache-2.0 | Native video playback engine |
 | AndroidX Media3 HLS | `androidx.media3:media3-exoplayer-hls:1.11.2` | Apache-2.0 | HLS `.m3u8` adaptive streaming |
 | AndroidX Media3 UI | `androidx.media3:media3-ui:1.11.2` | Apache-2.0 | `PlayerView` & `SubtitleView` |
+| KotlinLlamaCpp (`llama.cpp` AAR) | `io.github.ljcamargo:llamacpp-kotlin:0.5.3` | Apache-2.0 | Prebuilt ARM64 in-process GGUF inference (zero NDK) |
 | HaGeZi Multi LIGHT | `assets/light.txt` (snapshot `2026.1227.1509.36`) | GPLv3 (`assets/FILTER-LICENSE.txt`) | Static ad/tracker domain blocklist (100,899 entries) |
 | Original browserOS code | This repository | MIT (`LICENSE`) | Browser, AI, extensions, downloads, UI |
 

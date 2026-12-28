@@ -53,7 +53,7 @@ public final class LocalModelsScreen {
 
         LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(theme.bg);
+        root.setBackground(SpatialEffects.ambientBackdrop(theme.bg, theme.isDark(), false));
         root.setPadding(dp(14), dp(8), dp(14), dp(10));
 
         // Clean header with back, title/subtitle, and one-tap Download All button
@@ -156,13 +156,24 @@ public final class LocalModelsScreen {
             addModelCard(m, activeModel != null && activeModel.id.equals(m.id));
         }
 
-        // Honest footer explaining local server requirement
+        // Honest footer explaining plug-and-play + optional external server
         TextView foot = label(t(
-                "Tip: Tap 'Use Model' after any download to select it, configure localhost (127.0.0.1:8080), copy the start command, and open AI Chat if running. Built-in in-process llama.cpp requires Android NDK (not bundled yet).",
-                "सुझाव: डाउनलोड के बाद 'मॉडल उपयोग करें' दबाएँ — मॉडल सेट होगा, कमांड कॉपी होगी और सर्वर चालू होने पर चैट खुल जाएगी।"),
+                "Plug & Play: Tap '▶ Use Model' after downloading to load the GGUF directly inside browserOS (zero Termux, zero server, works in airplane mode). Powered by embedded llama.cpp (Apache-2.0, ARM64).",
+                "प्लग एंड प्ले: डाउनलोड के बाद '▶ मॉडल उपयोग करें' दबाएँ — मॉडल सीधे ऐप में लोड होगा (बिना Termux या सर्वर के, एयरप्लेन मोड में भी चलेगा)।"),
                 11, false, theme.textMuted);
-        foot.setPadding(dp(4), dp(6), dp(4), dp(4));
+        foot.setPadding(dp(4), dp(6), dp(4), dp(6));
         body.addView(foot);
+
+        Button extSrv = ghostPill(t("Optional: Connect External Ollama / Termux Server", "वैकल्पिक: Ollama / Termux सर्वर जोड़ें"), () -> {
+            String cmd = copyTermuxCmdSilent("qwen2.5-0.5b-instruct-q4_k_m.gguf");
+            new AlertDialog.Builder(activity)
+                .setTitle(t("External Server (Optional)", "बाहरी सर्वर (वैकल्पिक)"))
+                .setMessage(t("You only need this if you prefer running models outside browserOS.\nCommand copied:\n\n",
+                    "यदि आप बाहर सर्वर चलाना चाहें तो यह कमांड कॉपी हो गई है:\n\n") + cmd)
+                .setPositiveButton(t("OK", "ठीक है"), null)
+                .show();
+        });
+        body.addView(extSrv, -1, dp(38));
     }
 
     private void addModelCard(LocalModelManager.DownloadableModel m, boolean isActive) {
@@ -270,6 +281,7 @@ public final class LocalModelsScreen {
             actions.addView(dlBtn, -1, dp(42));
         }
         c.addView(actions, -1, -2);
+        SpatialEffects.attach3DTilt(c, 3.0f);
         addCard(c);
     }
 
@@ -301,27 +313,54 @@ public final class LocalModelsScreen {
         Toast.makeText(activity, t("Queued " + ids.size() + " model(s) in background", ids.size() + " मॉडल कतार में जोड़े गए"), Toast.LENGTH_SHORT).show();
     }
 
-    /** Single-click activation: sets active model, configures LOCAL provider, copies start cmd, checks health & opens chat if online. */
+    /** Plug-and-play activation: loads GGUF directly in-process via EmbeddedLlamaRuntime and opens AI Chat immediately! */
     private void useModelOneClick(LocalModelManager.DownloadableModel model) {
+        final java.io.File modelFile = manager.fileFor(model.filename);
+        if (!modelFile.isFile()) {
+            Toast.makeText(activity, t("Download the model first.", "पहले मॉडल डाउनलोड करें।"), Toast.LENGTH_SHORT).show();
+            return;
+        }
         manager.setActiveModelId(model.id);
         AiProvider p = new AiProvider(activity, false);
         p.setSelectedKind(AiProvider.Kind.LOCAL);
-        p.setEndpoint(AiProvider.Kind.LOCAL, "http://127.0.0.1:8080/v1/chat/completions");
-        p.setModel(AiProvider.Kind.LOCAL, model.filename);
-        String cmd = copyTermuxCmdSilent(model.filename);
+        p.setEndpoint(AiProvider.Kind.LOCAL, "embedded://" + model.id);
+        p.setModel(AiProvider.Kind.LOCAL, model.name);
         refresh();
 
-        Toast.makeText(activity, t("Activating ", "सक्रिय हो रहा है: ") + shortName(model.name) + "…", Toast.LENGTH_SHORT).show();
+        if (EmbeddedLlamaRuntime.get().isModelLoaded()
+                && modelFile.getAbsolutePath().equals(EmbeddedLlamaRuntime.get().loadedModelPath())) {
+            Toast.makeText(activity, t("Ready! Opening AI Chat…", "तैयार! चैट खुल रही है…"), Toast.LENGTH_SHORT).show();
+            dialog.dismiss();
+            if (onOpenChat != null) onOpenChat.run();
+            return;
+        }
+
+        ProgressDialog loading = new ProgressDialog(activity);
+        loading.setCancelable(false);
+        loading.setMessage(t("Loading " + shortName(model.name) + " into memory…\nNo Termux or server needed.",
+                shortName(model.name) + " मेमोरी में लोड हो रहा है…"));
+        loading.show();
+
         new Thread(() -> {
-            String status = LocalModelManager.testLocalServer("http://127.0.0.1:8080");
-            boolean online = status.startsWith("ONLINE");
+            int threads = Math.max(2, Math.min(4, Runtime.getRuntime().availableProcessors() - 1));
+            int ctxSize = device.availRamMb >= 2400 ? 2048 : 1024;
+            boolean ok = EmbeddedLlamaRuntime.get().loadModel(
+                    new NativeInferenceRuntime.ModelConfig(modelFile.getAbsolutePath(), ctxSize, threads, false));
             activity.runOnUiThread(() -> {
-                if (online) {
-                    Toast.makeText(activity, t("Connected! Opening AI Chat…", "जुड़ गया! चैट खुल रही है…"), Toast.LENGTH_SHORT).show();
+                try { if (loading.isShowing()) loading.dismiss(); } catch (Exception ignored) {}
+                if (ok) {
+                    Toast.makeText(activity, t("● " + shortName(model.name) + " Ready Offline!",
+                            "● " + shortName(model.name) + " ऑफ़लाइन तैयार!"), Toast.LENGTH_SHORT).show();
                     dialog.dismiss();
                     if (onOpenChat != null) onOpenChat.run();
                 } else {
-                    showReadyDialog(model, cmd);
+                    new AlertDialog.Builder(activity)
+                            .setTitle(t("Could Not Load Model", "मॉडल लोड नहीं हो सका"))
+                            .setMessage(t("Free RAM may be too low for " + model.name + " (" + device.availRamMb
+                                    + " MB free). Try closing background apps or picking SmolLM2 360M (270 MB).",
+                                    model.name + " के लिए RAM कम है। SmolLM2 360M आज़माएँ।"))
+                            .setPositiveButton(t("OK", "ठीक है"), null)
+                            .show();
                 }
             });
         }).start();

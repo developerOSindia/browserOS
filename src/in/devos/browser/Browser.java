@@ -79,6 +79,8 @@ public class Browser extends Activity {
     static final int REQ_FILE_UPLOAD = 4102;
     static final int REQ_EXT_ZIP = 4103;
     static final int REQ_SUBTITLE = 4104;
+    static final int REQ_COMPOSE_HOST = 4105;
+    String pendingShieldHost = "";
     ExtensionsScreen activeExtScreen;
     Theme theme;
     AtomicInteger blocked = new AtomicInteger();
@@ -1181,12 +1183,12 @@ public class Browser extends Activity {
 
     void files(){
         if(guest){say(t("Open Files from a regular tab","फ़ाइलें सामान्य टैब से खोलें"));return;}
-        new DownloadsScreen(this).showFiles();
+        startActivityForResult(in.devos.browser.ui.compose.ComposeHostActivity.downloadsIntent(this, hindi, true), REQ_COMPOSE_HOST);
     }
 
     void downloads(){
         if(guest){ say(t("Open Downloads from a regular tab","डाउनलोड सामान्य टैब से खोलें"));return; }
-        new DownloadsScreen(this).show();
+        startActivityForResult(in.devos.browser.ui.compose.ComposeHostActivity.downloadsIntent(this, hindi, false), REQ_COMPOSE_HOST);
     }
 
     void choose(List<String> labels, DialogInterface.OnClickListener action) {
@@ -1244,13 +1246,7 @@ public class Browser extends Activity {
     }
 
     void openSettings() {
-        new SettingsScreen(this, theme, hindi, guest, new SettingsScreen.Listener() {
-            @Override public void onThemeChanged() { recreate(); }
-            @Override public void onClearBrowsingData() {
-                CookieManager.getInstance().removeAllCookies(null);
-                CookieManager.getInstance().flush();
-            }
-        }).show();
+        startActivityForResult(in.devos.browser.ui.compose.ComposeHostActivity.settingsIntent(this, hindi, guest), REQ_COMPOSE_HOST);
     }
 
     void openAgent() {
@@ -1482,6 +1478,49 @@ public class Browser extends Activity {
             if (resultCode == RESULT_OK && data != null && data.getData() != null && player != null) {
                 player.attachExternalSubtitle(data.getData());
             }
+            return;
+        }
+        if (requestCode == REQ_COMPOSE_HOST) {
+            dataSaver = prefs.getBoolean("data_saver", false);
+            noHistoryTracking = prefs.getBoolean("no_history_tracking", true);
+            for (WebView w : tabs) w.getSettings().setBlockNetworkImage(dataSaver);
+            if (resultCode == RESULT_OK && data != null) {
+                if (data.getBooleanExtra(in.devos.browser.ui.compose.ComposeHostActivity.RESULT_CLEAR_DATA, false)) {
+                    CookieManager.getInstance().removeAllCookies(null);
+                    CookieManager.getInstance().flush();
+                }
+                if (data.getBooleanExtra(in.devos.browser.ui.compose.ComposeHostActivity.RESULT_RESET_STATS, false)) {
+                    blocked.set(0);
+                    popupsBlocked.set(0);
+                }
+                if (data.getBooleanExtra(in.devos.browser.ui.compose.ComposeHostActivity.RESULT_PRIVACY_APPLY, false)) {
+                    shield = data.getBooleanExtra(in.devos.browser.ui.compose.ComposeHostActivity.EXTRA_SHIELD, shield);
+                    popupBlock = data.getBooleanExtra(in.devos.browser.ui.compose.ComposeHostActivity.EXTRA_POPUP_BLOCK, popupBlock);
+                    strict = data.getBooleanExtra(in.devos.browser.ui.compose.ComposeHostActivity.EXTRA_STRICT, strict);
+                    boolean allowSite = data.getBooleanExtra(in.devos.browser.ui.compose.ComposeHostActivity.EXTRA_ALLOW_SITE, false);
+                    if (noHistoryTracking) wipeAllHistoryData();
+                    prefs.edit().putBoolean("shield", shield).putBoolean("popup_block", popupBlock).putBoolean("strict", strict).apply();
+                    if (!guest && !pendingShieldHost.isEmpty()) {
+                        DevOsDb.get(this).setSiteSettings(pendingShieldHost, allowSite, -1, desktopTabs.contains(current));
+                    }
+                    stage.removeView(saveVideo);
+                    for (WebView w : tabs) {
+                        w.getSettings().setJavaScriptEnabled(!strict);
+                        w.getSettings().setJavaScriptCanOpenWindowsAutomatically(!popupBlock);
+                        w.reload();
+                    }
+                }
+                String playPath = data.getStringExtra(in.devos.browser.ui.compose.ComposeHostActivity.RESULT_PLAY_PATH);
+                if (playPath != null && !playPath.isEmpty()) {
+                    String playTitle = data.getStringExtra(in.devos.browser.ui.compose.ComposeHostActivity.RESULT_PLAY_TITLE);
+                    offline(new java.io.File(playPath), playTitle == null ? "Offline Video" : playTitle);
+                }
+                if (data.getBooleanExtra(in.devos.browser.ui.compose.ComposeHostActivity.RESULT_THEME_CHANGED, false)) {
+                    recreate();
+                    return;
+                }
+            }
+            if (current == null) home();
             return;
         }
         super.onActivityResult(requestCode, resultCode, data);
@@ -1740,34 +1779,16 @@ public class Browser extends Activity {
     }
 
     void protections() {
-        String host = current == null || current.getUrl() == null ? "" : PrivacyEngine.hostOf(current.getUrl());
-        boolean siteAllowed = !guest && !host.isEmpty() && DevOsDb.get(this).isAdsAllowed(host);
-        new PrivacyShieldScreen(this, theme, hindi, host, blocked.get(), popupsBlocked.get(),
-            shield, popupBlock, strict, siteAllowed, guest, new PrivacyShieldScreen.Callback() {
-                @Override public void onApply(boolean nextShield, boolean nextPopup, boolean nextStrict, boolean allowSite) {
-                    shield = nextShield;
-                    popupBlock = nextPopup;
-                    strict = nextStrict;
-                    noHistoryTracking = prefs.getBoolean("no_history_tracking", true);
-                    if (noHistoryTracking) wipeAllHistoryData();
-                    prefs.edit().putBoolean("shield", shield).putBoolean("popup_block", popupBlock).putBoolean("strict", strict).apply();
-                    if (!guest && !host.isEmpty()) {
-                        DevOsDb.get(Browser.this).setSiteSettings(host, allowSite, -1, desktopTabs.contains(current));
-                    }
-                    stage.removeView(saveVideo);
-                    for (WebView w : tabs) {
-                        w.getSettings().setJavaScriptEnabled(!strict);
-                        w.getSettings().setJavaScriptCanOpenWindowsAutomatically(!popupBlock);
-                        w.reload();
-                    }
-                    if (current == null) home();
-                }
-                @Override public void onResetStats() {
-                    blocked.set(0);
-                    popupsBlocked.set(0);
-                    if (current == null) home();
-                }
-            }).show();
+        pendingShieldHost = current == null || current.getUrl() == null ? "" : PrivacyEngine.hostOf(current.getUrl());
+        boolean siteAllowed = !guest && !pendingShieldHost.isEmpty() && DevOsDb.get(this).isAdsAllowed(pendingShieldHost);
+        startActivityForResult(
+            in.devos.browser.ui.compose.ComposeHostActivity.privacyIntent(
+                this, hindi, guest, pendingShieldHost,
+                blocked.get(), popupsBlocked.get(),
+                shield, popupBlock, strict, siteAllowed
+            ),
+            REQ_COMPOSE_HOST
+        );
     }
 
     void menuSection(LinearLayout panel, String title) {

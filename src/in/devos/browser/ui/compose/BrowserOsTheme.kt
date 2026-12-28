@@ -1,0 +1,348 @@
+package `in`.devos.browser.ui.compose
+
+import androidx.annotation.DrawableRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import `in`.devos.browser.R
+import `in`.devos.browser.ui.Theme as LegacyTheme
+
+object BrandPalette {
+    val Red = Color(0xFFFF3030)
+    val Orange = Color(0xFFFF914D)
+    val Cyan = Color(0xFF00CBE5)
+    val Emerald = Color(0xFF10B981)
+    val Violet = Color(0xFFA78BFA)
+    val Obsidian = Color(0xFF05060A)
+    val DarkBg = Color(0xFF0D111A)
+    val LightBg = Color(0xFFF2F4F8)
+
+    val BrandGradient = Brush.horizontalGradient(listOf(Red, Orange))
+
+    val Accents = listOf(Red, Orange, Cyan, Color(0xFF008F6B))
+    val AccentNamesEn = listOf("Signal Red", "Flame Orange", "Electric Cyan", "Privacy Green")
+    val AccentNamesHi = listOf("लाल", "नारंगी", "सियान", "हरा")
+}
+
+data class BrowserOsColors(
+    val isDark: Boolean,
+    val bg: Color,
+    val surface: Color,
+    val surfaceElevated: Color,
+    val border: Color,
+    val text: Color,
+    val textMuted: Color,
+    val accent: Color,
+    val isPrivate: Boolean
+)
+
+val LocalBrowserOsColors = staticCompositionLocalOf {
+    BrowserOsColors(
+        isDark = true,
+        bg = BrandPalette.Obsidian,
+        surface = Color(0xFF131722),
+        surfaceElevated = Color(0xFF1D2231),
+        border = Color(0x1FFFFFFF),
+        text = Color.White,
+        textMuted = Color(0xFF9AA4B8),
+        accent = BrandPalette.Red,
+        isPrivate = false
+    )
+}
+
+@Composable
+fun BrowserOsTheme(
+    themeMode: Int,
+    accentIdx: Int,
+    isPrivate: Boolean = false,
+    content: @Composable () -> Unit
+) {
+    val accent = BrandPalette.Accents[accentIdx.coerceIn(0, BrandPalette.Accents.lastIndex)]
+    val isDark = themeMode != LegacyTheme.MODE_LIGHT
+    val colors = if (themeMode == LegacyTheme.MODE_AMOLED) {
+        BrowserOsColors(
+            isDark = true,
+            bg = BrandPalette.Obsidian,
+            surface = Color(0xCC141822),
+            surfaceElevated = Color(0xE61F2535),
+            border = Color(0x1FFFFFFF),
+            text = Color.White,
+            textMuted = Color(0xFF9AA4B8),
+            accent = accent,
+            isPrivate = isPrivate
+        )
+    } else if (themeMode == LegacyTheme.MODE_DARK) {
+        BrowserOsColors(
+            isDark = true,
+            bg = BrandPalette.DarkBg,
+            surface = Color(0xD8181D29),
+            surfaceElevated = Color(0xEB22293A),
+            border = Color(0x22FFFFFF),
+            text = Color.White,
+            textMuted = Color(0xFFA6B0C3),
+            accent = accent,
+            isPrivate = isPrivate
+        )
+    } else {
+        BrowserOsColors(
+            isDark = false,
+            bg = BrandPalette.LightBg,
+            surface = Color(0xF5FFFFFF),
+            surfaceElevated = Color(0xFFE9EDF5),
+            border = Color(0x1A000000),
+            text = Color(0xFF141720),
+            textMuted = Color(0xFF5A6275),
+            accent = accent,
+            isPrivate = isPrivate
+        )
+    }
+
+    val m3Scheme = if (isDark) {
+        darkColorScheme(
+            primary = accent,
+            onPrimary = Color.White,
+            secondary = BrandPalette.Cyan,
+            background = colors.bg,
+            surface = colors.surface,
+            surfaceVariant = colors.surfaceElevated,
+            onBackground = colors.text,
+            onSurface = colors.text,
+            onSurfaceVariant = colors.textMuted,
+            outline = colors.border
+        )
+    } else {
+        lightColorScheme(
+            primary = accent,
+            onPrimary = Color.White,
+            secondary = BrandPalette.Cyan,
+            background = colors.bg,
+            surface = colors.surface,
+            surfaceVariant = colors.surfaceElevated,
+            onBackground = colors.text,
+            onSurface = colors.text,
+            onSurfaceVariant = colors.textMuted,
+            outline = colors.border
+        )
+    }
+
+    CompositionLocalProvider(LocalBrowserOsColors provides colors) {
+        MaterialTheme(colorScheme = m3Scheme, content = content)
+    }
+}
+
+@Composable
+fun AmbientScaffold(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val c = LocalBrowserOsColors.current
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(c.bg)
+            .drawBehind {
+                val r = maxOf(size.width, size.height) * 0.55f
+                val orb1 = if (c.isPrivate) BrandPalette.Cyan else BrandPalette.Red
+                val orb2 = if (c.isPrivate) Color(0xFF3B82F6) else BrandPalette.Orange
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(orb1.copy(alpha = if (c.isDark) 0.17f else 0.08f), Color.Transparent),
+                        center = Offset(size.width * 0.15f, size.height * 0.05f),
+                        radius = r
+                    ),
+                    radius = r,
+                    center = Offset(size.width * 0.15f, size.height * 0.05f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(orb2.copy(alpha = if (c.isDark) 0.12f else 0.06f), Color.Transparent),
+                        center = Offset(size.width * 0.92f, size.height * 0.16f),
+                        radius = r * 0.85f
+                    ),
+                    radius = r * 0.85f,
+                    center = Offset(size.width * 0.92f, size.height * 0.16f)
+                )
+            },
+        content = content
+    )
+}
+
+@Composable
+fun ComposeTopBar(
+    title: String,
+    subtitle: String? = null,
+    onBack: () -> Unit,
+    trailing: @Composable RowScope.() -> Unit = {}
+) {
+    val c = LocalBrowserOsColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+            Icon(
+                painter = painterResource(R.drawable.back),
+                contentDescription = "Back",
+                tint = c.text,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+        Column(modifier = Modifier.weight(1f).padding(start = 2.dp)) {
+            Text(
+                text = title,
+                color = c.text,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.2).sp
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    color = c.textMuted,
+                    fontSize = 12.sp,
+                    maxLines = 1
+                )
+            }
+        }
+        trailing()
+    }
+}
+
+@Composable
+fun GlassCard(
+    modifier: Modifier = Modifier,
+    radius: Dp = 18.dp,
+    borderColor: Color? = null,
+    backgroundColor: Color? = null,
+    onClick: (() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val c = LocalBrowserOsColors.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed && onClick != null) 0.975f else 1f,
+        animationSpec = spring(stiffness = 700f),
+        label = "cardScale"
+    )
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .scale(scale)
+            .clip(RoundedCornerShape(radius))
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = interaction,
+                        indication = ripple(color = c.text.copy(alpha = 0.12f)),
+                        onClick = onClick
+                    )
+                } else Modifier
+            ),
+        shape = RoundedCornerShape(radius),
+        color = backgroundColor ?: c.surface,
+        border = BorderStroke(1.dp, borderColor ?: c.border)
+    ) {
+        Column(modifier = Modifier.padding(14.dp), content = content)
+    }
+}
+
+@Composable
+fun StatusPill(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(CircleShape)
+            .background(color.copy(alpha = 0.16f))
+            .padding(horizontal = 9.dp, vertical = 3.dp)
+    ) {
+        Text(
+            text = text.uppercase(),
+            color = color,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.5.sp
+        )
+    }
+}
+
+@Composable
+fun GradientActionButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, label = "btnScale")
+    Box(
+        modifier = modifier
+            .height(50.dp)
+            .scale(scale)
+            .clip(RoundedCornerShape(14.dp))
+            .background(BrandPalette.BrandGradient)
+            .clickable(
+                interactionSource = interaction,
+                indication = ripple(color = Color.White.copy(alpha = 0.25f)),
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = Color.White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+@Composable
+fun TintedIconBadge(
+    @DrawableRes iconRes: Int,
+    color: Color,
+    size: Dp = 38.dp
+) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(11.dp))
+            .background(color.copy(alpha = 0.16f)),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = color,
+            modifier = Modifier.size(size * 0.54f)
+        )
+    }
+}

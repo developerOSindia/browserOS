@@ -11,28 +11,28 @@ import java.util.*;
 import java.util.concurrent.*;
 import org.json.*;
 
-final class DownloadLibrary {
+public final class DownloadLibrary {
     private static DownloadLibrary instance;
-    static synchronized DownloadLibrary get(Context context){
+    public static synchronized DownloadLibrary get(Context context){
         if(instance==null)instance=new DownloadLibrary(context.getApplicationContext());
         return instance;
     }
 
-    static final class Job {
-        final File folder;
-        final String url,name,audio;
-        final boolean hls;
-        volatile boolean paused=true, running, failed, cancel;
-        volatile int percent;
-        volatile long downloadedBytes, totalBytes, speedBytesPerSec;
-        volatile int activeThreads = 1;
-        volatile String displayName, collection="";
+    public static final class Job {
+        public final File folder;
+        public final String url,name,audio;
+        public final boolean hls;
+        public volatile boolean paused=true, running, failed, cancel;
+        public volatile int percent;
+        public volatile long downloadedBytes, totalBytes, speedBytesPerSec;
+        public volatile int activeThreads = 1;
+        public volatile String displayName, collection="";
         Job(File folder,String url,String name,String audio,boolean hls){
             this.folder=folder;this.url=url;this.name=name;this.audio=audio;this.hls=hls;this.displayName=name;
         }
-        File file(){return new File(folder,name);}
-        boolean complete(){return file().isFile();}
-        boolean visible(){return !cancel;}
+        public File file(){return new File(folder,name);}
+        public boolean complete(){return file().isFile();}
+        public boolean visible(){return !cancel;}
     }
 
     final File base;
@@ -57,7 +57,7 @@ final class DownloadLibrary {
         }catch(Exception ignored){}
     }
 
-    synchronized List<Job> list(){return new ArrayList<>(jobs);}
+    public synchronized List<Job> list(){return new ArrayList<>(jobs);}
 
     synchronized Job add(String url,boolean hls,String fileName,URI audio)throws IOException {
         File folder=new File(base,UUID.randomUUID().toString());
@@ -88,7 +88,7 @@ final class DownloadLibrary {
         }catch(IOException error){atom.failWrite(stream);throw error;}
     }
 
-    synchronized void organize(Job job,String title,String collection)throws IOException {
+    public synchronized void organize(Job job,String title,String collection)throws IOException {
         if(!jobs.contains(job) || !job.complete() || job.cancel)throw new IOException("File unavailable");
         String cleaned=title.trim(),group=collection.trim();
         if(cleaned.isEmpty() || cleaned.length()>120 || group.length()>40 ||
@@ -101,7 +101,7 @@ final class DownloadLibrary {
         catch(IOException e){job.displayName=oldName;job.collection=oldGroup;throw e;}
     }
 
-    synchronized void resume(Job job){
+    public synchronized void resume(Job job){
         if(job.cancel || job.complete())return;
         job.failed=false;
         job.paused=false;
@@ -110,9 +110,9 @@ final class DownloadLibrary {
         workers.execute(()->work(job));
     }
 
-    synchronized void pause(Job job){job.paused=true;}
+    public synchronized void pause(Job job){job.paused=true;}
 
-    synchronized void delete(Job job)throws IOException {
+    public synchronized void delete(Job job)throws IOException {
         if(!new File(job.folder,"deleted").createNewFile())throw new IOException();
         job.cancel=true;
         jobs.remove(job);

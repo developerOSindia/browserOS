@@ -45,7 +45,7 @@ public final class DesignTokens {
     /** Translucent glassmorphic surface with native ripple feedback. */
     public static RippleDrawable interactiveCard(
             Context ctx, int fillColor, int borderColor, int rippleColor, float radiusDp) {
-        GradientDrawable content = SpatialEffects.glassCard(
+        android.graphics.drawable.Drawable content = SpatialEffects.glassCard(
             fillColor, borderColor, dp(ctx, radiusDp), Math.max(1, dp(ctx, 0.75f)));
         return new RippleDrawable(ColorStateList.valueOf(rippleColor), content, content);
     }

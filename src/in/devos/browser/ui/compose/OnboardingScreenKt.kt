@@ -1,8 +1,12 @@
 package `in`.devos.browser.ui.compose
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -108,9 +112,19 @@ fun OnboardingComposeScreen(
 
             Spacer(Modifier.weight(1f))
 
+            val reduceMotion = rememberReduceMotion()
             AnimatedContent(
                 targetState = step,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                transitionSpec = {
+                    if (reduceMotion) {
+                        fadeIn(tween(150)) togetherWith fadeOut(tween(120))
+                    } else {
+                        val forward = targetState >= initialState
+                        val dir = if (forward) 1 else -1
+                        (slideInHorizontally(tween(320)) { dir * it / 3 } + scaleIn(tween(320), initialScale = 0.94f) + fadeIn(tween(240))) togetherWith
+                            (slideOutHorizontally(tween(260)) { -dir * it / 4 } + fadeOut(tween(180)))
+                    }
+                },
                 label = "onboardStep"
             ) { idx ->
                 val item = steps[idx]

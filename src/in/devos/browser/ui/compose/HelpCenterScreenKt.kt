@@ -2,7 +2,7 @@ package `in`.devos.browser.ui.compose
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -98,8 +98,8 @@ fun HelpCenterComposeScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(topics) { topic ->
-                    GlassCard {
+                itemsIndexed(topics) { idx, topic ->
+                    GlassCard(modifier = Modifier.appleAppear(idx)) {
                         Row(verticalAlignment = Alignment.Top) {
                             TintedIconBadge(topic.icon, topic.color, size = 40.dp)
                             Spacer(Modifier.width(12.dp))

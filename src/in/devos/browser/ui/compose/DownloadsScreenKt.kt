@@ -96,28 +96,17 @@ fun DownloadsComposeScreen(
                 }
             )
 
-            // Segmented Tabs (All Downloads / My Files)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(c.surface)
-                    .padding(4.dp)
-            ) {
-                SegmentedTab(
-                    label = t("All Downloads (${allJobs.size})", "सभी (${allJobs.size})"),
-                    selected = !savedOnly,
-                    onClick = { savedOnly = false },
-                    modifier = Modifier.weight(1f)
-                )
-                SegmentedTab(
-                    label = t("My Files ($savedCount)", "मेरी फ़ाइलें ($savedCount)"),
-                    selected = savedOnly,
-                    onClick = { savedOnly = true },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            // Sliding Apple-style Segmented Tabs (All Downloads / My Files)
+            AppleSegmentedControl(
+                options = listOf(
+                    t("All Downloads (${allJobs.size})", "सभी (${allJobs.size})"),
+                    t("My Files ($savedCount)", "मेरी फ़ाइलें ($savedCount)")
+                ),
+                selectedIndex = if (savedOnly) 1 else 0,
+                onSelect = { savedOnly = (it == 1) },
+                modifier = Modifier.padding(horizontal = 16.dp),
+                height = 42.dp
+            )
 
             // Search + Folder Filter Chips
             OutlinedTextField(

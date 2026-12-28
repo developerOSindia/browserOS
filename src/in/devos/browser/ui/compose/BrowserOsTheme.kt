@@ -1,8 +1,7 @@
 package `in`.devos.browser.ui.compose
 
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -21,6 +20,8 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
@@ -207,31 +208,60 @@ fun AmbientScaffold(
     content: @Composable BoxScope.() -> Unit
 ) {
     val c = LocalBrowserOsColors.current
+    val reduce = rememberReduceMotion()
+    val drift = if (reduce) {
+        0f
+    } else {
+        val infinite = rememberInfiniteTransition(label = "liquidAura")
+        val phase by infinite.animateFloat(
+            initialValue = -1f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(14000, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "auraPhase"
+        )
+        phase
+    }
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(c.bg)
             .drawBehind {
-                val r = maxOf(size.width, size.height) * 0.55f
+                val r = maxOf(size.width, size.height) * 0.56f
                 val orb1 = if (c.isPrivate) BrandPalette.Cyan else BrandPalette.Red
                 val orb2 = if (c.isPrivate) Color(0xFF3B82F6) else BrandPalette.Orange
+                val orb3 = BrandPalette.Cyan
+                val c1 = Offset(size.width * (0.16f + drift * 0.05f), size.height * (0.06f - drift * 0.02f))
+                val c2 = Offset(size.width * (0.90f - drift * 0.06f), size.height * (0.17f + drift * 0.03f))
+                val c3 = Offset(size.width * (0.50f + drift * 0.04f), size.height * 0.88f)
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(orb1.copy(alpha = if (c.isDark) 0.17f else 0.08f), Color.Transparent),
-                        center = Offset(size.width * 0.15f, size.height * 0.05f),
+                        colors = listOf(orb1.copy(alpha = if (c.isDark) 0.19f else 0.09f), Color.Transparent),
+                        center = c1,
                         radius = r
                     ),
                     radius = r,
-                    center = Offset(size.width * 0.15f, size.height * 0.05f)
+                    center = c1
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(orb2.copy(alpha = if (c.isDark) 0.12f else 0.06f), Color.Transparent),
-                        center = Offset(size.width * 0.92f, size.height * 0.16f),
+                        colors = listOf(orb2.copy(alpha = if (c.isDark) 0.14f else 0.07f), Color.Transparent),
+                        center = c2,
                         radius = r * 0.85f
                     ),
                     radius = r * 0.85f,
-                    center = Offset(size.width * 0.92f, size.height * 0.16f)
+                    center = c2
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(orb3.copy(alpha = if (c.isDark) 0.07f else 0.04f), Color.Transparent),
+                        center = c3,
+                        radius = r * 0.78f
+                    ),
+                    radius = r * 0.78f,
+                    center = c3
                 )
             },
         content = content
@@ -285,18 +315,20 @@ fun ComposeTopBar(
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    radius: Dp = 18.dp,
+    radius: Dp = 20.dp,
     borderColor: Color? = null,
     backgroundColor: Color? = null,
     onClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val c = LocalBrowserOsColors.current
+    val haptic = LocalHapticFeedback.current
+    val reduce = rememberReduceMotion()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && onClick != null) 0.975f else 1f,
-        animationSpec = spring(stiffness = 700f),
+        targetValue = if (pressed && onClick != null) 0.968f else 1f,
+        animationSpec = if (reduce) snap() else AppleSprings.Detent,
         label = "cardScale"
     )
     Surface(
@@ -308,14 +340,19 @@ fun GlassCard(
                 if (onClick != null) {
                     Modifier.clickable(
                         interactionSource = interaction,
-                        indication = ripple(color = c.text.copy(alpha = 0.12f)),
-                        onClick = onClick
-                    )
+                        indication = ripple(color = c.text.copy(alpha = 0.10f))
+                    ) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClick()
+                    }
                 } else Modifier
             ),
         shape = RoundedCornerShape(radius),
         color = backgroundColor ?: c.surface,
-        border = BorderStroke(1.dp, borderColor ?: c.border)
+        border = BorderStroke(
+            width = 0.85.dp,
+            brush = appleSpecularBorder(c.isDark, borderColor)
+        )
     ) {
         Column(modifier = Modifier.padding(14.dp), content = content)
     }
@@ -349,20 +386,28 @@ fun GradientActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptic = LocalHapticFeedback.current
+    val reduce = rememberReduceMotion()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) 0.97f else 1f, label = "btnScale")
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.955f else 1f,
+        animationSpec = if (reduce) snap() else AppleSprings.Detent,
+        label = "btnScale"
+    )
     Box(
         modifier = modifier
             .height(50.dp)
             .scale(scale)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(15.dp))
             .background(BrandPalette.BrandGradient)
             .clickable(
                 interactionSource = interaction,
-                indication = ripple(color = Color.White.copy(alpha = 0.25f)),
-                onClick = onClick
-            ),
+                indication = ripple(color = Color.White.copy(alpha = 0.25f))
+            ) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
         contentAlignment = Alignment.Center
     ) {
         Text(

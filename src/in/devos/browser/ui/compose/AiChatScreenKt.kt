@@ -316,13 +316,8 @@ fun AiChatComposeScreen(
                         horizontalArrangement = Arrangement.Center
                     ) {
                         if (embeddedLoaded && selectedKind == AiProvider.Kind.LOCAL) {
-                            Box(
-                                modifier = Modifier
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(BrandPalette.Emerald)
-                            )
-                            Spacer(Modifier.width(7.dp))
+                            ApplePulseDot(color = BrandPalette.Emerald, size = 7.dp)
+                            Spacer(Modifier.width(5.dp))
                         }
                         Text(
                             text = "$loadedName ▾",
@@ -356,7 +351,7 @@ fun AiChatComposeScreen(
             ) {
                 if (messages.isEmpty()) {
                     item {
-                        GlassCard(radius = 22.dp) {
+                        GlassCard(modifier = Modifier.appleAppear(0), radius = 22.dp) {
                             val isOnDevice = embeddedLoaded && selectedKind == AiProvider.Kind.LOCAL
                             StatusPill(
                                 text = if (isOnDevice) t("OFFLINE · ON-DEVICE", "ऑफ़लाइन · ऑन-डिवाइस") else selectedKind.label(hindi),
@@ -419,10 +414,12 @@ fun AiChatComposeScreen(
                 }
 
                 items(messages, key = { it.id }) { msg ->
-                    ChatBubbleItem(
-                        msg = msg,
-                        onCopy = { copyText(msg.text) }
-                    )
+                    Box(modifier = Modifier.appleAppear(0)) {
+                        ChatBubbleItem(
+                            msg = msg,
+                            onCopy = { copyText(msg.text) }
+                        )
+                    }
                 }
             }
 
@@ -665,12 +662,16 @@ private fun ChatBubbleItem(msg: ChatMessage, onCopy: () -> Unit) {
                     )
                     .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
-                Text(
-                    text = msg.text,
-                    color = if (msg.isUser) Color.White else c.text,
-                    fontSize = 15.sp,
-                    lineHeight = 21.sp
-                )
+                if (!msg.isUser && (msg.text == "Thinking…" || msg.text == "सोच रहे हैं…" || msg.text.isEmpty())) {
+                    AppleTypingDots(color = BrandPalette.Cyan, modifier = Modifier.padding(vertical = 4.dp, horizontal = 2.dp))
+                } else {
+                    Text(
+                        text = msg.text,
+                        color = if (msg.isUser) Color.White else c.text,
+                        fontSize = 15.sp,
+                        lineHeight = 21.sp
+                    )
+                }
             }
             if (!msg.isUser && msg.text.isNotBlank() && msg.text != "Thinking…" && msg.text != "सोच रहे हैं…") {
                 Row(

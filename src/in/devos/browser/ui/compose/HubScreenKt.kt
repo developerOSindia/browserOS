@@ -3,7 +3,7 @@ package `in`.devos.browser.ui.compose
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -190,8 +190,10 @@ fun HubComposeScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(filtered) { item ->
-                    GlassCard(onClick = {
+                itemsIndexed(filtered) { idx, item ->
+                    GlassCard(
+                        modifier = Modifier.appleAppear(idx),
+                        onClick = {
                         when (item.route) {
                             "models" -> onOpenModels()
                             "settings" -> onOpenSettings()

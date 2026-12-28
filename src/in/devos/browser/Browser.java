@@ -46,6 +46,7 @@ public class Browser extends Activity {
     }
 
     void nav(Button b) {
+        SpatialEffects.attachSpringTap(b, true);
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0,dp(48),1);
         p.gravity = Gravity.CENTER_VERTICAL;
         bottom.addView(b,p);
@@ -221,6 +222,7 @@ public class Browser extends Activity {
         tabsButton.setTextSize(13);
         tabsButton.setTextColor(theme.text);
         tabSlot.addView(tabsButton,new FrameLayout.LayoutParams(dp(26),dp(26),Gravity.CENTER));
+        SpatialEffects.attachSpringTap(tabSlot, true);
         tabSlot.setOnClickListener(v->showTabs());
         bottom.addView(tabSlot,new LinearLayout.LayoutParams(0,-1,1));
         nav(action("home",theme.text,this::home));
@@ -330,6 +332,24 @@ public class Browser extends Activity {
         findBar.addView(close, dp(36), dp(40));
     }
 
+    @Override @SuppressWarnings("deprecation")
+    public void startActivity(Intent intent) {
+        super.startActivity(intent);
+        if (intent != null && intent.getComponent() != null
+            && intent.getComponent().getClassName().endsWith("ComposeHostActivity")) {
+            overridePendingTransition(R.anim.apple_push_in, R.anim.apple_push_out);
+        }
+    }
+
+    @Override @SuppressWarnings("deprecation")
+    public void startActivityForResult(Intent intent, int requestCode) {
+        super.startActivityForResult(intent, requestCode);
+        if (intent != null && intent.getComponent() != null
+            && intent.getComponent().getClassName().endsWith("ComposeHostActivity")) {
+            overridePendingTransition(R.anim.apple_push_in, R.anim.apple_push_out);
+        }
+    }
+
     void closeFindBar() {
         if (findBar == null) return;
         findBar.setVisibility(View.GONE);
@@ -408,11 +428,17 @@ public class Browser extends Activity {
         brand.addView(brandText, new LinearLayout.LayoutParams(0,-2,1));
         panel.addView(brand,-1,dp(62));
 
-        // Comet-style 3-mode Omnibar pill switcher (Search | Ask AI | Agent [BETA])
+        // Comet-style 3-mode Omnibar pill switcher with Apple sliding spring thumb
+        FrameLayout modeContainer = new FrameLayout(this);
+        modeContainer.setPadding(dp(4), dp(4), dp(4), dp(4));
+        modeContainer.setBackground(SpatialEffects.glassCard(theme.surface, theme.border, dp(16), dp(1)));
+        View modeThumb = new View(this);
+        modeThumb.setBackground(theme.brandGradient(dp(12)));
+        modeContainer.addView(modeThumb, new FrameLayout.LayoutParams(0, dp(34)));
+
         LinearLayout modeRow = new LinearLayout(this);
         modeRow.setGravity(Gravity.CENTER_VERTICAL);
-        modeRow.setPadding(dp(4), dp(4), dp(4), dp(4));
-        modeRow.setBackground(SpatialEffects.glassCard(theme.surface, theme.border, dp(16), dp(1)));
+        modeRow.setElevation(dp(2));
         EditText search = new EditText(this);
         String[] modeNames = {
             t("Search", "खोज"),
@@ -424,26 +450,45 @@ public class Browser extends Activity {
             for (int m = 0; m < 3; m++) {
                 boolean active = (omnibarMode == m);
                 modeBtns[m].setTextColor(active ? Color.WHITE : theme.textMuted);
-                modeBtns[m].setBackground(active ? theme.brandGradient(dp(12))
-                    : new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+                modeBtns[m].setBackgroundColor(Color.TRANSPARENT);
             }
+            modeContainer.post(() -> {
+                int innerW = modeRow.getWidth();
+                if (innerW > 0) {
+                    int segW = innerW / 3;
+                    ViewGroup.LayoutParams tlp = modeThumb.getLayoutParams();
+                    if (tlp.width != segW) {
+                        tlp.width = segW;
+                        modeThumb.setLayoutParams(tlp);
+                    }
+                    SpatialEffects.glidePill(modeThumb, omnibarMode * segW);
+                }
+            });
             search.setHint(omnibarMode == 0 ? address.getHint()
                 : (omnibarMode == 1 ? t("Ask on-device AI anything…", "ऑफ़लाइन AI से कुछ भी पूछें…")
                 : t("Give browserOS Agent a task…", "एजेंट को कार्य दें…")));
         };
         for (int m = 0; m < 3; m++) {
             final int idx = m;
-            Button mb = button(modeNames[m], () -> { omnibarMode = idx; syncMode.run(); });
+            Button mb = button(modeNames[m], () -> {
+                if (omnibarMode != idx) {
+                    modeContainer.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                    omnibarMode = idx;
+                    syncMode.run();
+                }
+            });
             mb.setTextSize(12);
-            mb.setTypeface(Typeface.DEFAULT_BOLD);
+            mb.setTypeface(Theme.font(this, true));
             mb.setMinHeight(0);
             mb.setMinimumHeight(0);
+            mb.setBackgroundColor(Color.TRANSPARENT);
             modeBtns[m] = mb;
             modeRow.addView(mb, new LinearLayout.LayoutParams(0, dp(34), 1));
         }
+        modeContainer.addView(modeRow, new FrameLayout.LayoutParams(-1, dp(34)));
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-1, -2);
         mlp.topMargin = dp(8);
-        panel.addView(modeRow, mlp);
+        panel.addView(modeContainer, mlp);
 
         search.setSingleLine();
         search.setTextSize(15);
@@ -686,6 +731,11 @@ public class Browser extends Activity {
         foot.setGravity(Gravity.CENTER);
         foot.setPadding(dp(12), dp(12), dp(12), dp(24));
         panel.addView(foot);
+
+        // Staggered Apple spring arrival for top hero blocks
+        for (int si = 0; si < Math.min(panel.getChildCount(), 7); si++) {
+            SpatialEffects.staggerEntrance(panel.getChildAt(si), si);
+        }
 
         bar.setVisibility(View.GONE);
         ScrollView scroll = new ScrollView(this);
@@ -1556,7 +1606,13 @@ public class Browser extends Activity {
 
     void findInPage() {
         if (current == null || findBar == null) return;
-        findBar.setVisibility(View.VISIBLE);
+        if (findBar.getVisibility() != View.VISIBLE) {
+            findBar.setAlpha(0f);
+            findBar.setTranslationY(-dp(16));
+            findBar.setVisibility(View.VISIBLE);
+            findBar.animate().alpha(1f).translationY(0f).setDuration(220)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(2.0f)).start();
+        }
         findInput.requestFocus();
         getSystemService(android.view.inputmethod.InputMethodManager.class)
             .showSoftInput(findInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);

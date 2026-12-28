@@ -116,40 +116,22 @@ fun SettingsComposeScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Spacer(Modifier.height(10.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                val themes = listOf(
-                                    LegacyTheme.MODE_AMOLED to t("AMOLED", "AMOLED"),
-                                    LegacyTheme.MODE_DARK to t("Dark", "डार्क"),
-                                    LegacyTheme.MODE_LIGHT to t("Light", "लाइट")
-                                )
-                                themes.forEach { (mode, label) ->
-                                    val selected = themeMode == mode
-                                    val bg by animateColorAsState(
-                                        if (selected) c.accent.copy(alpha = 0.18f) else c.surfaceElevated,
-                                        label = "themeChipBg"
-                                    )
-                                    val border = if (selected) c.accent else c.border
-                                    Surface(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(44.dp)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable { onThemeChanged(mode, accentIdx) },
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = bg,
-                                        border = BorderStroke(if (selected) 1.5.dp else 1.dp, border)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = label,
-                                                color = if (selected) c.accent else c.text,
-                                                fontSize = 13.sp,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                            val themeLabels = listOf(
+                                t("AMOLED", "AMOLED"),
+                                t("Dark", "डार्क"),
+                                t("Light", "लाइट")
+                            )
+                            val themeModes = listOf(
+                                LegacyTheme.MODE_AMOLED,
+                                LegacyTheme.MODE_DARK,
+                                LegacyTheme.MODE_LIGHT
+                            )
+                            AppleSegmentedControl(
+                                options = themeLabels,
+                                selectedIndex = themeModes.indexOf(themeMode).coerceAtLeast(0),
+                                onSelect = { idx -> onThemeChanged(themeModes[idx], accentIdx) },
+                                height = 44.dp
+                            )
 
                             Spacer(Modifier.height(16.dp))
                             Text(

@@ -116,28 +116,30 @@ fun PrivacyShieldComposeScreen(
                     }
                 }
 
-                // Preset Chips
+                // Sliding Apple-style Preset Control
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PresetChip(
-                            label = t("Standard", "सामान्य"),
-                            selected = shield && popupBlock && !strict,
-                            onClick = { shield = true; popupBlock = true; strict = false },
-                            modifier = Modifier.weight(1f)
-                        )
-                        PresetChip(
-                            label = t("Strict", "सख्त"),
-                            selected = shield && popupBlock && strict,
-                            onClick = { shield = true; popupBlock = true; strict = true },
-                            modifier = Modifier.weight(1f)
-                        )
-                        PresetChip(
-                            label = t("Off", "बंद"),
-                            selected = !shield && !popupBlock,
-                            onClick = { shield = false; popupBlock = false; strict = false },
-                            modifier = Modifier.weight(1f)
-                        )
+                    val presetIdx = when {
+                        shield && popupBlock && strict -> 1
+                        !shield && !popupBlock -> 2
+                        else -> 0
                     }
+                    AppleSegmentedControl(
+                        options = listOf(
+                            t("Standard", "सामान्य"),
+                            t("Strict", "सख्त"),
+                            t("Off", "बंद")
+                        ),
+                        selectedIndex = presetIdx,
+                        onSelect = { idx ->
+                            when (idx) {
+                                0 -> { shield = true; popupBlock = true; strict = false }
+                                1 -> { shield = true; popupBlock = true; strict = true }
+                                else -> { shield = false; popupBlock = false; strict = false }
+                            }
+                        },
+                        height = 42.dp,
+                        useBrandGradient = true
+                    )
                 }
 
                 item {

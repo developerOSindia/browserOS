@@ -10,8 +10,13 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.*
 import `in`.devos.browser.ui.Theme as LegacyTheme
@@ -199,10 +204,24 @@ class ComposeHostActivity : ComponentActivity() {
             var activeRoute by remember { mutableStateOf(initialRoute) }
 
             BrowserOsTheme(themeMode = themeMode, accentIdx = accentIdx, isPrivate = guest) {
+                val reduceMotion = rememberReduceMotion()
                 AnimatedContent(
                     targetState = activeRoute,
-                    transitionSpec = { fadeIn() togetherWith fadeOut() },
-                    label = "routeTransition"
+                    transitionSpec = {
+                        if (reduceMotion) {
+                            fadeIn(tween(160)) togetherWith fadeOut(tween(120))
+                        } else {
+                            val popping = targetState == initialRoute
+                            if (popping) {
+                                (slideInHorizontally(tween(280)) { -it / 6 } + scaleIn(tween(280), initialScale = 0.96f) + fadeIn(tween(220))) togetherWith
+                                    (slideOutHorizontally(tween(260)) { it / 4 } + fadeOut(tween(180)))
+                            } else {
+                                (slideInHorizontally(tween(300)) { it / 4 } + fadeIn(tween(220))) togetherWith
+                                    (slideOutHorizontally(tween(280)) { -it / 8 } + scaleOut(tween(280), targetScale = 0.96f) + fadeOut(tween(200)))
+                            }
+                        }
+                    },
+                    label = "appleRouteTransition"
                 ) { route ->
                     when (route) {
                         ROUTE_CHAT -> AiChatComposeScreen(
@@ -364,5 +383,11 @@ class ComposeHostActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun finish() {
+        super.finish()
+        overridePendingTransition(`in`.devos.browser.R.anim.apple_pop_in, `in`.devos.browser.R.anim.apple_pop_out)
     }
 }

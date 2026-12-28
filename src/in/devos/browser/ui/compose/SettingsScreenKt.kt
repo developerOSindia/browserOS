@@ -52,6 +52,7 @@ fun SettingsComposeScreen(
     var engineIdx by remember { mutableIntStateOf(bp.getInt("search_engine", 0)) }
     var customEngine by remember { mutableStateOf(bp.getString("custom_search_url", "") ?: "") }
     var bottomOmnibar by remember { mutableStateOf(bp.getBoolean("bottom_omnibar", false)) }
+    var simpleMode by remember { mutableStateOf(bp.getBoolean("simple_mode", false)) }
     var stripParams by remember { mutableStateOf(bp.getBoolean("strip_tracking", true)) }
     var persistTabs by remember { mutableStateOf(bp.getBoolean("persist_tabs", true)) }
     var noHistory by remember { mutableStateOf(appPrefs.getBoolean("no_history_tracking", true)) }
@@ -203,6 +204,22 @@ fun SettingsComposeScreen(
                             onCheckedChange = {
                                 bottomOmnibar = it
                                 bp.edit().putBoolean("bottom_omnibar", it).apply()
+                            }
+                        )
+                    }
+                }
+
+                if (matches("simple family parent mode easy safe beginner")) {
+                    item {
+                        ToggleRowCard(
+                            iconRes = R.drawable.shield,
+                            iconColor = BrandPalette.Emerald,
+                            title = t("Simple / Family Mode", "सरल / परिवार मोड"),
+                            subtitle = t("Calm 4-tile home screen with Check a Link & My Drive (ideal for parents)", "माता-पिता के लिए सरल 4-बटन होम स्क्रीन और लिंक जाँच"),
+                            checked = simpleMode,
+                            onCheckedChange = {
+                                simpleMode = it
+                                bp.edit().putBoolean("simple_mode", it).apply()
                             }
                         )
                     }

@@ -88,6 +88,51 @@ public final class LinkSafetyChecker {
 
     private LinkSafetyChecker() {}
 
+    /**
+     * Extracts the first http/https URL from pasted text or a shared WhatsApp/SMS message.
+     */
+    public static String extractFirstUrl(String rawMessage) {
+        if (rawMessage == null || rawMessage.trim().isEmpty()) return "";
+        java.util.regex.Matcher m = java.util.regex.Pattern
+            .compile("(https?://[^\\s<>\"'\\)]+)", java.util.regex.Pattern.CASE_INSENSITIVE)
+            .matcher(rawMessage);
+        if (m.find()) {
+            String candidate = m.group(1).replaceAll("[.,;:!?]+$", "");
+            return candidate;
+        }
+        return "";
+    }
+
+    /**
+     * Checks a pasted URL or an entire WhatsApp/SMS message for fishy links and urgent scam words.
+     */
+    public static Report checkMessage(String rawMessage, boolean isDomainBlocked) {
+        String extracted = extractFirstUrl(rawMessage);
+        String target = extracted.isEmpty() ? (rawMessage == null ? "" : rawMessage.trim()) : extracted;
+        Report base = check(target, isDomainBlocked);
+        if (rawMessage == null || extracted.isEmpty()) return base;
+        String lowerMsg = rawMessage.toLowerCase(Locale.ROOT);
+        int msgHits = 0;
+        for (String sw : SCAM_WORDS) {
+            if (lowerMsg.contains(sw)) {
+                msgHits++;
+                if (msgHits >= 2) break;
+            }
+        }
+        if (msgHits > 0 && base.level != Level.RED) {
+            List<String> en = new ArrayList<>(base.reasonsEn);
+            List<String> hi = new ArrayList<>(base.reasonsHi);
+            String msgWarnEn = "The message text contains urgent/KYC/OTP/prize wording common in scams";
+            String msgWarnHi = "संदेश में KYC, OTP, इनाम या तुरंत कार्रवाई जैसे संदिग्ध शब्द हैं";
+            if (!en.contains(msgWarnEn)) en.add(msgWarnEn);
+            if (!hi.contains(msgWarnHi)) hi.add(msgWarnHi);
+            int newScore = Math.min(100, base.score + 20 * msgHits);
+            Level newLevel = newScore >= 60 ? Level.RED : (newScore >= 25 ? Level.AMBER : Level.GREEN);
+            return new Report(base.url, base.host, newLevel, newScore, en, hi);
+        }
+        return base;
+    }
+
     public static Report check(String rawUrl) {
         return check(rawUrl, false);
     }

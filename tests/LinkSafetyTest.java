@@ -47,6 +47,12 @@ public final class LinkSafetyTest {
         assertTrue(!scam.advice(true).isEmpty(), "HI advice");
         assertTrue(!scam.reasons(true).isEmpty(), "HI reasons");
 
+        // Extract URL & check full WhatsApp/SMS scam message
+        String wa = "URGENT KYC! Your power will be cut tonight. Click https://bit.ly/power-kyc. Thank you!";
+        assertEq("https://bit.ly/power-kyc", LinkSafetyChecker.extractFirstUrl(wa), "extract URL from SMS");
+        LinkSafetyChecker.Report waReport = LinkSafetyChecker.checkMessage(wa, false);
+        assertEq(LinkSafetyChecker.Level.RED, waReport.level, "shortener + urgent KYC message should escalate to RED");
+
         System.out.println("LinkSafety checks passed");
     }
 

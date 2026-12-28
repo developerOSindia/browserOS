@@ -183,6 +183,9 @@ public final class FeatureRegistry {
             "play", Theme.BRAND_CYAN, "video link mp4 m3u8 hls stream", false, false, Stage.LIVE),
 
         // Privacy & Settings
+        new Feature("check_link", "Privacy & App", "गोपनीयता व सेटिंग्स", "Check a Link (Scam Guard)", "लिंक जाँचें (धोखाधड़ी सुरक्षा)",
+            "Check any WhatsApp/SMS link offline before opening it", "खोलने से पहले कोई भी संदिग्ध लिंक जाँचें",
+            "shield", 0xff10b981, "check link scam phishing fishy otp kyc whatsapp sms gate parent family safe", false, false, Stage.LIVE),
         new Feature("privacy", "Privacy & App", "गोपनीयता व सेटिंग्स", "Privacy Shield", "प्राइवेसी शील्ड",
             "Brave/UC-style ad, tracker, popup, overlay & custom domain shield", "विज्ञापन, ट्रैकर व पॉपअप ब्लॉकर",
             "shield", 0xff10b981, "privacy ad blocker popup redirect filter hagezi shield brave uc overlay", false, false, Stage.LIVE),

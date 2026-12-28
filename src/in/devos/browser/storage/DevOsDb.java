@@ -401,6 +401,32 @@ public final class DevOsDb extends SQLiteOpenHelper {
         getWritableDatabase().update("agent_tasks", v, "id=?", new String[]{String.valueOf(id)});
     }
 
+    public static final class AgentTaskItem {
+        public final long id, updatedAt;
+        public final String goal, mode, status, report;
+        public AgentTaskItem(long id, String goal, String mode, String status, String report, long updatedAt) {
+            this.id = id;
+            this.goal = goal == null ? "" : goal;
+            this.mode = mode == null ? "" : mode;
+            this.status = status == null ? "" : status;
+            this.report = report == null ? "" : report;
+            this.updatedAt = updatedAt;
+        }
+    }
+
+    public synchronized List<AgentTaskItem> listRecentAgentTasks(int limit) {
+        List<AgentTaskItem> out = new ArrayList<>();
+        try (Cursor c = getReadableDatabase().query("agent_tasks",
+            new String[]{"id", "goal", "mode", "status", "report", "updated_at"},
+            null, null, null, null, "updated_at DESC", String.valueOf(Math.max(1, limit)))) {
+            while (c.moveToNext()) {
+                out.add(new AgentTaskItem(c.getLong(0), c.getString(1), c.getString(2),
+                    c.getString(3), c.getString(4), c.getLong(5)));
+            }
+        }
+        return out;
+    }
+
     public synchronized void logAudit(long taskId, String tool, String risk, String decision, String detail) {
         ContentValues v = new ContentValues();
         v.put("task_id", taskId);

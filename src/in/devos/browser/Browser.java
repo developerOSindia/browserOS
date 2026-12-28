@@ -17,6 +17,7 @@ import in.devos.browser.ai.EmbeddedLlamaRuntime;
 import in.devos.browser.ai.NativeInferenceRuntime;
 import in.devos.browser.extensions.runtime.ExtensionManager;
 import in.devos.browser.privacy.FilterSubscriptionManager;
+import in.devos.browser.privacy.LinkSafetyChecker;
 import in.devos.browser.privacy.PrivacyEngine;
 import in.devos.browser.storage.DevOsDb;
 import in.devos.browser.ui.*;
@@ -80,6 +81,8 @@ public class Browser extends Activity {
     final java.util.Map<String, FilterSubscriptionManager.ProtectionLevel> sessionSiteLevels =
         new java.util.concurrent.ConcurrentHashMap<>();
     boolean bottomOmnibar = false;
+    boolean simpleMode = false;
+    final java.util.Set<String> sessionAllowedRiskyHosts = java.util.concurrent.ConcurrentHashMap.newKeySet();
     LinearLayout findBar;
     EditText findInput;
     TextView findCount;
@@ -150,6 +153,7 @@ public class Browser extends Activity {
         dataSaver = prefs.getBoolean("data_saver",false);
         noHistoryTracking = prefs.getBoolean("no_history_tracking",true);
         bottomOmnibar = getSharedPreferences("devos_browser_prefs", MODE_PRIVATE).getBoolean("bottom_omnibar", false);
+        simpleMode = getSharedPreferences("devos_browser_prefs", MODE_PRIVATE).getBoolean("simple_mode", false);
         textZoom = prefs.getInt("text_zoom",100);
         if (!guest && noHistoryTracking) {
             wipeAllHistoryData();
@@ -281,16 +285,27 @@ public class Browser extends Activity {
         videoSnifferBar.addView(snifferDlBtn, dlLp);
         localize();
         String incoming = getIntent().getDataString();
+        String sharedRawForCheck = null;
         if (incoming == null && Intent.ACTION_SEND.equals(getIntent().getAction())) {
             String shared = getIntent().getStringExtra(Intent.EXTRA_TEXT);
             if (shared != null && !shared.trim().isEmpty()) {
                 String trimmed = shared.trim();
-                String secureShared = Policy.secure(trimmed);
-                incoming = secureShared != null ? cleanUrl(secureShared) : searchUrl(trimmed);
+                String extracted = LinkSafetyChecker.extractFirstUrl(trimmed);
+                if (!extracted.isEmpty()) {
+                    sharedRawForCheck = trimmed;
+                } else {
+                    String secureShared = Policy.secure(trimmed);
+                    incoming = secureShared != null ? cleanUrl(secureShared) : searchUrl(trimmed);
+                }
             }
         }
         String url = Policy.secure(incoming == null ? "" : incoming);
-        if (url != null) {
+        if (sharedRawForCheck != null) {
+            restoreSessionIfEnabled();
+            home();
+            final String msgToCheck = sharedRawForCheck;
+            root.post(() -> showLinkCheckResultDialog(msgToCheck));
+        } else if (url != null) {
             if (media(url)) { home(); openMedia(url); }
             else open(url);
         } else {
@@ -477,6 +492,12 @@ public class Browser extends Activity {
         brandText.addView(tagline);
         brand.addView(brandText, new LinearLayout.LayoutParams(0,-2,1));
         panel.addView(brand,-1,dp(60));
+
+        // Simple / Family Mode: calm, large-text 4-card layout designed for parents & non-technical users
+        if (simpleMode) {
+            renderSimpleFamilyHome(panel);
+            return;
+        }
 
         // Minimal Comet/Grok-style 3-mode Omnibar pill switcher with Apple sliding spring thumb
         FrameLayout modeContainer = new FrameLayout(this);
@@ -1696,6 +1717,10 @@ public class Browser extends Activity {
     }
 
     void open(String url) {
+        open(url, false);
+    }
+
+    void open(String url, boolean bypassSafetyGate) {
         String checkedUrl = Policy.secure(url);
         if (checkedUrl == null) {
             say(t("Only HTTPS links are allowed","केवल HTTPS लिंक अनुमत हैं"));
@@ -1703,6 +1728,18 @@ public class Browser extends Activity {
         }
         url = checkedUrl;
         String initHost = PrivacyEngine.hostOf(url);
+        if (!bypassSafetyGate && !initHost.isEmpty() && !sessionAllowedRiskyHosts.contains(initHost)) {
+            boolean isBlockedHost = Policy.blocked(url);
+            LinkSafetyChecker.Report report = LinkSafetyChecker.check(url, isBlockedHost);
+            if (report.level != LinkSafetyChecker.Level.GREEN) {
+                final String targetToOpen = url;
+                showLinkGateDialog(report, () -> {
+                    sessionAllowedRiskyHosts.add(initHost);
+                    open(targetToOpen, true);
+                });
+                return;
+            }
+        }
         syncSiteProtection(initHost);
         if (current == null) {
             WebView w = new WebView(this);
@@ -2725,7 +2762,11 @@ public class Browser extends Activity {
             noHistoryTracking = prefs.getBoolean("no_history_tracking", true);
             if (!prevNoHistory && noHistoryTracking) wipeAllHistoryData();
             boolean nextBottom = getSharedPreferences("devos_browser_prefs", MODE_PRIVATE).getBoolean("bottom_omnibar", false);
+            boolean nextSimple = getSharedPreferences("devos_browser_prefs", MODE_PRIVATE).getBoolean("simple_mode", false);
+            boolean simpleChanged = nextSimple != simpleMode;
+            simpleMode = nextSimple;
             for (WebView w : tabs) w.getSettings().setBlockNetworkImage(dataSaver);
+            if (simpleChanged && current == null) home();
             if (resultCode == RESULT_OK && data != null) {
                 if (data.getBooleanExtra(in.devos.browser.ui.compose.ComposeHostActivity.RESULT_CLEAR_DATA, false)) {
                     CookieManager.getInstance().removeAllCookies(null);
@@ -3400,6 +3441,196 @@ public class Browser extends Activity {
 
     Set<String> saved() { return new TreeSet<>(prefs.getStringSet("saved",Collections.emptySet())); }
 
+    void renderSimpleFamilyHome(LinearLayout panel) {
+        TextView subtitle = new TextView(this);
+        subtitle.setText(t("Family Safe Mode · Protected & Simple", "परिवार सुरक्षा मोड · सुरक्षित और सरल"));
+        subtitle.setTextSize(13f);
+        subtitle.setTypeface(Theme.font(this, true));
+        subtitle.setTextColor(theme.adaptiveColor(0xff10b981));
+        subtitle.setPadding(dp(4), dp(4), dp(4), dp(12));
+        panel.addView(subtitle, -1, -2);
+
+        EditText box = new EditText(this);
+        box.setSingleLine();
+        box.setHint(t("Search or paste a link to check…", "खोजें या जाँचने के लिए लिंक पेस्ट करें…"));
+        box.setTextSize(15.5f);
+        box.setTypeface(Theme.font(this, false));
+        box.setTextColor(theme.text);
+        box.setHintTextColor(theme.textMuted);
+        box.setInputType(17);
+        box.setImeOptions(3);
+        box.setCompoundDrawables(icon("shield", 0xff10b981), null, null, null);
+        box.setCompoundDrawablePadding(dp(12));
+        box.setPadding(dp(16), 0, dp(14), 0);
+        box.setBackground(SpatialEffects.glassCard(theme.surface, 0x5510b981, dp(28), dp(2)));
+        box.setOnEditorActionListener((v, actId, ev) -> {
+            if (ev != null && ev.getAction() != KeyEvent.ACTION_DOWN) return true;
+            String q = v.getText().toString().trim();
+            if (q.isEmpty()) return true;
+            getSystemService(android.view.inputmethod.InputMethodManager.class)
+                .hideSoftInputFromWindow(v.getWindowToken(), 0);
+            if (!LinkSafetyChecker.extractFirstUrl(q).isEmpty() || q.contains(".")) {
+                showLinkCheckResultDialog(q);
+            } else {
+                open(searchUrl(q));
+            }
+            return true;
+        });
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, dp(56));
+        blp.bottomMargin = dp(18);
+        panel.addView(box, blp);
+
+        // 4 large unmistakable calm family cards
+        addSimpleCard(panel, "shield", 0xff10b981,
+            t("Check a Link", "लिंक जाँचें"),
+            t("Paste a WhatsApp or SMS message to check if it is safe before opening.", "WhatsApp या SMS का लिंक खोलने से पहले जाँचें कि वह सुरक्षित है या नहीं।"),
+            this::checkLinkDialog);
+        addSimpleCard(panel, "book", Theme.BRAND_ORANGE,
+            t("My Drive", "मेरी ड्राइव"),
+            t("Your private offline folder for bills, documents, IDs, and saved videos.", "बिल, दस्तावेज़ और सहेजे गए वीडियो के लिए आपका निजी फ़ोल्डर।"),
+            this::files);
+        addSimpleCard(panel, "assistant", Theme.BRAND_CYAN,
+            t("Safety Helper", "सुरक्षा सहायक"),
+            t("Ask in English or Hindi: 'Is this message a scam?' or explain a webpage.", "अंग्रेज़ी या हिन्दी में पूछें कि कोई संदेश या पेज सुरक्षित है या नहीं।"),
+            () -> startActivity(in.devos.browser.ui.compose.ComposeHostActivity.chatIntent(
+                this, hindi, guest, "", "")));
+        addSimpleCard(panel, "menu", 0xff708090,
+            t("Settings & Full Mode", "सेटिंग्स व पूरा मोड"),
+            t("Adjust text size, language, theme, or turn off Family Mode anytime.", "फ़ॉन्ट, भाषा, थीम बदलें या सामान्य मोड पर वापस जाएँ।"),
+            this::openSettings);
+
+        if (!guest) {
+            Set<String> quickBookmarks = saved();
+            if (!quickBookmarks.isEmpty()) {
+                TextView tHdr = new TextView(this);
+                tHdr.setText(t("TRUSTED SITES", "भरोसेमंद साइटें"));
+                tHdr.setTextSize(11.5f);
+                tHdr.setTypeface(Theme.font(this, true));
+                tHdr.setTextColor(theme.textMuted);
+                tHdr.setPadding(dp(4), dp(12), dp(4), dp(8));
+                panel.addView(tHdr, -1, -2);
+                android.widget.HorizontalScrollView qdScroll = new android.widget.HorizontalScrollView(this);
+                qdScroll.setHorizontalScrollBarEnabled(false);
+                LinearLayout qdRow = new LinearLayout(this);
+                for (String bUrl : quickBookmarks) {
+                    String bHost = PrivacyEngine.hostOf(bUrl);
+                    String label = bHost.isEmpty() ? bUrl : bHost.replaceFirst("^www\\.", "");
+                    addHomeChip(qdRow, "★ " + label, 0xff10b981, () -> open(cleanUrl(bUrl)));
+                }
+                qdScroll.addView(qdRow);
+                panel.addView(qdScroll, -1, -2);
+            }
+        }
+
+        bar.setVisibility(View.GONE);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(panel);
+        stage.addView(scroll);
+    }
+
+    void addSimpleCard(LinearLayout parent, String iconName, int accentColor,
+                       String titleText, String descText, Runnable onClick) {
+        LinearLayout card = new LinearLayout(this);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(16), dp(16), dp(16), dp(16));
+        card.setBackground(DesignTokens.interactiveCard(
+            this, theme.surface, (accentColor & 0x00ffffff) | 0x44000000,
+            (accentColor & 0x00ffffff) | 0x22000000, dp(20)));
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(icon(iconName, theme.adaptiveColor(accentColor)));
+        FrameLayout badge = new FrameLayout(this);
+        badge.setBackground(round((accentColor & 0x00ffffff) | 0x1e000000, 14));
+        badge.addView(iv, new FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER));
+        card.addView(badge, new LinearLayout.LayoutParams(dp(50), dp(50)));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(14), 0, 0, 0);
+        TextView tvTitle = new TextView(this);
+        tvTitle.setText(titleText);
+        tvTitle.setTextSize(17f);
+        tvTitle.setTypeface(Theme.font(this, true));
+        tvTitle.setTextColor(theme.text);
+        col.addView(tvTitle);
+        TextView tvDesc = new TextView(this);
+        tvDesc.setText(descText);
+        tvDesc.setTextSize(12.5f);
+        tvDesc.setTypeface(Theme.font(this, false));
+        tvDesc.setTextColor(theme.textMuted);
+        tvDesc.setPadding(0, dp(3), 0, 0);
+        col.addView(tvDesc);
+        card.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        card.setOnClickListener(v -> onClick.run());
+        SpatialEffects.attachSpringTap(card, true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.bottomMargin = dp(12);
+        parent.addView(card, lp);
+    }
+
+    void checkLinkDialog() {
+        EditText input = new EditText(this);
+        input.setHint(t("Paste link or WhatsApp/SMS message…", "लिंक या WhatsApp/SMS संदेश पेस्ट करें…"));
+        input.setTextColor(theme.text);
+        input.setHintTextColor(theme.textMuted);
+        input.setTypeface(Theme.font(this, false));
+        input.setBackgroundTintList(android.content.res.ColorStateList.valueOf(theme.accent));
+        int p = dp(18);
+        FrameLayout wrap = new FrameLayout(this);
+        wrap.setPadding(p, dp(8), p, dp(4));
+        wrap.addView(input, new FrameLayout.LayoutParams(-1, -2));
+        new AlertDialog.Builder(this, theme.dialogTheme())
+            .setTitle(t("Check a Link (Offline)", "लिंक जाँचें (ऑफ़लाइन)"))
+            .setMessage(t("Checked 100% locally on your phone. Nothing is opened or uploaded.", "पूरी तरह फ़ोन पर जाँच होती है। लिंक खोला नहीं जाता।"))
+            .setView(wrap)
+            .setNegativeButton(t("Cancel", "रद्द करें"), null)
+            .setPositiveButton(t("Check Now", "जाँचें"), (d, i) -> {
+                String text = input.getText().toString().trim();
+                if (!text.isEmpty()) showLinkCheckResultDialog(text);
+            }).show();
+    }
+
+    void showLinkCheckResultDialog(String rawInput) {
+        String extracted = LinkSafetyChecker.extractFirstUrl(rawInput);
+        String checkTarget = extracted.isEmpty()
+            ? (rawInput.startsWith("http") ? rawInput : "https://" + rawInput.trim())
+            : extracted;
+        boolean blockedMatch = Policy.blocked(checkTarget);
+        LinkSafetyChecker.Report report = extracted.isEmpty()
+            ? LinkSafetyChecker.check(checkTarget, blockedMatch)
+            : LinkSafetyChecker.checkMessage(rawInput, blockedMatch);
+        final String openUrl = Policy.secure(report.url);
+        showLinkGateDialog(report, openUrl == null ? null : () -> {
+            if (!report.host.isEmpty()) sessionAllowedRiskyHosts.add(report.host);
+            open(openUrl, true);
+        });
+    }
+
+    void showLinkGateDialog(LinkSafetyChecker.Report report, Runnable onOpenAnyway) {
+        String dot = report.level == LinkSafetyChecker.Level.RED ? "🔴 "
+            : (report.level == LinkSafetyChecker.Level.AMBER ? "🟡 " : "🟢 ");
+        StringBuilder body = new StringBuilder();
+        if (!report.host.isEmpty()) {
+            body.append(t("Website: ", "वेबसाइट: ")).append(report.host).append("\n\n");
+        }
+        body.append(report.advice(hindi)).append("\n");
+        List<String> reasons = report.reasons(hindi);
+        if (!reasons.isEmpty()) {
+            body.append("\n").append(t("What we noticed:", "हमने क्या देखा:")).append("\n");
+            for (String r : reasons) body.append("• ").append(r).append("\n");
+        }
+        AlertDialog.Builder dlg = new AlertDialog.Builder(this, theme.dialogTheme())
+            .setTitle(dot + report.headline(hindi))
+            .setMessage(body.toString().trim())
+            .setPositiveButton(t("Go Back Safely", "सुरक्षित वापस जाएँ"), null);
+        if (onOpenAnyway != null) {
+            String secondLabel = report.level == LinkSafetyChecker.Level.GREEN
+                ? t("Open Website", "वेबसाइट खोलें")
+                : t("Open anyway (risky)", "फिर भी खोलें");
+            dlg.setNegativeButton(secondLabel, (d, i) -> onOpenAnyway.run());
+        }
+        dlg.show();
+    }
+
     void exportBookmarksHtml() {
         Set<String> list = saved();
         if (list.isEmpty()) {
@@ -3763,6 +3994,7 @@ public class Browser extends Activity {
             case "downloads": downloads(); break;
             case "files": files(); break;
             case "play_link": mediaLink(); break;
+            case "check_link": checkLinkDialog(); break;
             case "privacy": protections(); break;
             case "private": privateMode(); break;
             case "settings": openSettings(); break;

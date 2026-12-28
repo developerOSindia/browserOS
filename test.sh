@@ -12,6 +12,7 @@ javac -d build/tests \
     src/in/devos/browser/agent/ToolRegistry.java \
     src/in/devos/browser/agent/AgentAction.java \
     src/in/devos/browser/agent/AgentActionParser.java \
+    src/in/devos/browser/agent/AgentPageGuard.java \
     src/in/devos/browser/agent/AgentCancellationToken.java \
     src/in/devos/browser/agent/AgentMemory.java \
     src/in/devos/browser/agent/AgentAuditLog.java \
@@ -50,3 +51,4 @@ java -ea -cp build/tests in.devos.browser.ExtensionTest
 java -ea -cp build/tests in.devos.browser.PlatformSuiteTest
 java -ea -cp build/tests in.devos.browser.SecurityAuditRegressionTest
 java -ea -cp build/tests in.devos.browser.LinkSafetyTest
+java -ea -cp build/tests in.devos.browser.AgentPageGuardTest

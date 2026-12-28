@@ -154,7 +154,9 @@ fun AgentComposeScreen(
     var showProfileDialog by remember { mutableStateOf(false) }
     var showTeachDialog by remember { mutableStateOf(false) }
     var showPlaybooksDialog by remember { mutableStateOf(false) }
+    var showRecentDialog by remember { mutableStateOf(false) }
     var showCronDialog by remember { mutableStateOf(false) }
+    var lastPageFingerprint by remember { mutableStateOf("") }
 
     val engineDisplayName = remember(embeddedLoaded, selectedKind, loadingModelName) {
         if (loadingModelName != null) {
@@ -624,6 +626,43 @@ fun AgentComposeScreen(
                     )
                 )
             }
+            val bridge = AgentHostBridge.get()
+            if (bridge != null && action.tool in setOf("open_url", "open_new_tab", "go_back", "click_element", "read_page")) {
+                if (action.tool != "read_page") {
+                    try { Thread.sleep(750L) } catch (_: InterruptedException) {}
+                }
+                val curUrl = bridge.currentUrl()
+                val curTitle = bridge.currentTitle()
+                val sample = if (action.tool == "read_page") out else bridge.readPageTextBlocking()
+                val guard = AgentPageGuard.detectBlocker(curUrl, curTitle, sample)
+                if (guard.shouldAutoPause()) {
+                    token.setPaused(true)
+                    mainHandler.post {
+                        paused = true
+                        pushItem(
+                            AgentFeedItem(
+                                kind = FeedKind.NOTICE,
+                                title = guard.blocker.name,
+                                body = guard.message(hindi),
+                                accent = BrandPalette.Orange
+                            )
+                        )
+                    }
+                    return@Executor out + "\n[PAUSED: " + guard.message(false) + "]"
+                }
+                if (guard.blocker == AgentPageGuard.Blocker.ERROR) {
+                    return@Executor out + "\n[ERROR PAGE: " + guard.message(false) + "]"
+                }
+                if (action.tool == "click_element") {
+                    val fp = AgentPageGuard.fingerprint(curUrl, sample)
+                    if (fp == lastPageFingerprint && lastPageFingerprint.isNotEmpty()) {
+                        return@Executor out + "\n[NOTE: Page content did not appear to change after click.]"
+                    }
+                    lastPageFingerprint = fp
+                } else {
+                    lastPageFingerprint = AgentPageGuard.fingerprint(curUrl, sample)
+                }
+            }
             out
         }
         val approval = AgentController.ApprovalCallback { tool, action, reason ->
@@ -787,6 +826,12 @@ fun AgentComposeScreen(
                             text = { Text(t("Playbooks", "प्लेबुक")) },
                             onClick = { showOverflowMenu = false; showPlaybooksDialog = true }
                         )
+                        if (!guest) {
+                            DropdownMenuItem(
+                                text = { Text(t("Recent Tasks", "पिछले कार्य")) },
+                                onClick = { showOverflowMenu = false; showRecentDialog = true }
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text(t("Cron Bot [BETA]", "क्रॉन बॉट [BETA]")) },
                             onClick = { showOverflowMenu = false; showCronDialog = true }
@@ -1496,6 +1541,52 @@ fun AgentComposeScreen(
                 }
             },
             confirmButton = { TextButton(onClick = { showPlaybooksDialog = false }) { Text(t("Close", "बंद करें"), color = c.accent) } }
+        )
+    }
+
+    if (showRecentDialog) {
+        val zeroHistory = remember(showRecentDialog) {
+            ctx.getSharedPreferences("Browser", Context.MODE_PRIVATE).getBoolean("no_history_tracking", true)
+        }
+        val itemsList = remember(showRecentDialog, guest, zeroHistory) {
+            if (guest || zeroHistory) emptyList() else DevOsDb.get(ctx).listRecentAgentTasks(10)
+        }
+        AlertDialog(
+            onDismissRequest = { showRecentDialog = false },
+            containerColor = c.surfaceElevated,
+            title = { Text(t("Recent Tasks", "पिछले कार्य"), color = c.text, fontWeight = FontWeight.Bold) },
+            text = {
+                ScrollableDialogBody {
+                    if (guest || zeroHistory) {
+                        Text(
+                            t("Task history is paused while Private Mode or Zero History Tracking is enabled.", "निजी मोड या ज़ीरो हिस्ट्री चालू होने पर कार्य इतिहास बंद है।"),
+                            color = c.textMuted, fontSize = 13.sp
+                        )
+                    } else if (itemsList.isEmpty()) {
+                        Text(t("No saved tasks yet.", "अभी कोई सहेजा गया कार्य नहीं है।"), color = c.textMuted, fontSize = 13.sp)
+                    } else {
+                        itemsList.forEach { task ->
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        goalInput = task.goal
+                                        showRecentDialog = false
+                                    },
+                                color = c.surface,
+                                border = BorderStroke(0.6.dp, c.border)
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    Text(task.goal, color = c.text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text("${task.mode} · ${task.status}", color = c.textMuted, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showRecentDialog = false }) { Text(t("Close", "बंद करें"), color = c.accent) } }
         )
     }
 

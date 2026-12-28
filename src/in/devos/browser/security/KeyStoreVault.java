@@ -29,7 +29,7 @@ public final class KeyStoreVault {
         this.prefs = context.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    private SecretKey getOrCreateKey() throws Exception {
+    private synchronized SecretKey getOrCreateKey() throws Exception {
         KeyStore ks = KeyStore.getInstance(ANDROID_KEYSTORE);
         ks.load(null);
         if (ks.containsAlias(KEY_ALIAS)) {
@@ -45,7 +45,7 @@ public final class KeyStoreVault {
         return gen.generateKey();
     }
 
-    public boolean putSecret(String name, String plaintext) {
+    public synchronized boolean putSecret(String name, String plaintext) {
         if (name == null || name.isEmpty()) return false;
         if (plaintext == null || plaintext.isEmpty()) {
             prefs.edit().remove(name).apply();
@@ -66,7 +66,7 @@ public final class KeyStoreVault {
         }
     }
 
-    public String getSecret(String name) {
+    public synchronized String getSecret(String name) {
         if (name == null || name.isEmpty()) return "";
         String raw = prefs.getString(name, null);
         if (raw == null || !raw.contains(":")) return "";
@@ -83,11 +83,11 @@ public final class KeyStoreVault {
         }
     }
 
-    public void remove(String name) {
+    public synchronized void remove(String name) {
         if (name != null) prefs.edit().remove(name).apply();
     }
 
-    public void clearAll() {
+    public synchronized void clearAll() {
         prefs.edit().clear().apply();
     }
 }

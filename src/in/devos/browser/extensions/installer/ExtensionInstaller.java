@@ -60,8 +60,15 @@ public final class ExtensionInstaller {
         erase(tmpDir);
         if (!tmpDir.mkdirs()) throw new IOException("Cannot create staging directory");
         try {
+            String rootCanonical = tmpDir.getCanonicalFile().toPath().toString();
             for (Map.Entry<String, byte[]> e : pkg.files.entrySet()) {
+                if (!in.devos.browser.extensions.sandbox.ExtensionSandbox.isSafeRelativePath(e.getKey())) {
+                    throw new SecurityException("Unsafe path in extension package: " + e.getKey());
+                }
                 File out = new File(tmpDir, e.getKey());
+                if (!out.getCanonicalFile().toPath().startsWith(rootCanonical)) {
+                    throw new SecurityException("Path escapes staging directory: " + e.getKey());
+                }
                 File parent = out.getParentFile();
                 if (parent != null && !parent.exists() && !parent.mkdirs()) {
                     throw new IOException("Cannot create directory for " + e.getKey());
@@ -81,6 +88,7 @@ public final class ExtensionInstaller {
     }
 
     public File findPreviousVersion(String extensionId, String currentVersion) {
+        if (extensionId == null || !extensionId.matches("^[a-z0-9][a-z0-9._-]{2,63}$")) return null;
         File extDir = new File(rootDir, extensionId);
         File[] versions = extDir.listFiles();
         if (versions == null) return null;

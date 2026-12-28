@@ -24,13 +24,19 @@ public final class AiHubScreen {
     private final Activity activity;
     private final Theme theme;
     private final boolean hindi;
+    private final boolean guest;
     private final Listener listener;
     private final Dialog dialog;
 
     public AiHubScreen(Activity activity, Theme theme, boolean hindi, Listener listener) {
+        this(activity, theme, hindi, false, listener);
+    }
+
+    public AiHubScreen(Activity activity, Theme theme, boolean hindi, boolean guest, Listener listener) {
         this.activity = activity;
         this.theme = theme;
         this.hindi = hindi;
+        this.guest = guest;
         this.listener = listener;
         this.dialog = new Dialog(activity, theme.isDark()
             ? android.R.style.Theme_Material_NoActionBar
@@ -65,7 +71,7 @@ public final class AiHubScreen {
             () -> { dialog.dismiss(); listener.onOpenClassicChat(); });
         addCard(list, t("External Tools (MCP Servers)", "बाहरी टूल्स (MCP सर्वर)"),
             t("Connect opt-in remote HTTPS tool servers & inspect discovered tools", "ऑप्ट-इन HTTPS MCP सर्वर जोड़ें और जाँचें"),
-            () -> new McpScreen(activity, theme, hindi, false).show());
+            () -> new McpScreen(activity, theme, hindi, guest).show());
         addCard(list, t("Automation Studio", "ऑटोमेशन स्टूडियो"),
             t("Declarative workflows with dry-run & approval gates (no scripts)", "ड्राई-रन व अनुमति वाले वर्कफ़्लो"),
             () -> new WorkflowStudioScreen(activity, theme, hindi).show());

@@ -55,7 +55,7 @@ final class Policy {
 
     static boolean blocked(String host) {
         if (host == null) return false;
-        String h = host.toLowerCase(Locale.ROOT).replaceFirst("\\.$", "");
+        String h = host.toLowerCase(Locale.ROOT).replaceFirst("\\.+$", "");
         for (String domain : BLOCKED)
             if (h.equals(domain) || h.endsWith("." + domain)) return true;
         synchronized (userBlocked) {

@@ -137,6 +137,8 @@ public final class McpScreen {
         url.setHint("https://mcp.example.com/rpc");
         EditText token = new EditText(activity);
         token.setInputType(129);
+        token.setSaveEnabled(false);
+        token.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         token.setHint(t("Optional Bearer token (Keystore encrypted)", "वैकल्पिक टोकन"));
         form.addView(name);
         form.addView(url);
@@ -157,7 +159,10 @@ public final class McpScreen {
                 return;
             }
             activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(n, u).apply();
-            if (vault != null && !tok.isEmpty()) vault.putSecret("mcp_" + n, tok);
+            if (vault != null) {
+                if (!tok.isEmpty()) vault.putSecret("mcp_" + n, tok);
+                else vault.remove("mcp_" + n);
+            }
             d.dismiss();
             refresh();
         });

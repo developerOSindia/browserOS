@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
 public final class ExtensionSandbox {
     public static final int MAX_CSS_BYTES = 128 * 1024;
     private static final Pattern UNSAFE_CSS = Pattern.compile(
-        "(?is)(@import\\b|javascript\\s*:|vbscript\\s*:|expression\\s*\\(|-moz-binding\\s*:|behavior\\s*:|<\\s*/?\\s*style|<\\s*script|url\\s*\\(\\s*['\"]?\\s*(?!data:image/(?:png|svg\\+xml|webp)))"
+        "(?is)(@import\\b|javascript\\s*:|vbscript\\s*:|expression\\s*\\(|-moz-binding\\s*:|behavior\\s*:|<\\s*/?\\s*style|<\\s*script|(?:-webkit-)?image-set\\s*\\(|url\\s*\\(\\s*['\"]?\\s*(?!data:image/(?:png|svg\\+xml|webp)))"
     );
 
     private ExtensionSandbox() {}
@@ -22,7 +22,7 @@ public final class ExtensionSandbox {
         if (path == null || path.isEmpty() || path.length() > 160) return false;
         if (path.startsWith("/") || path.startsWith("\\") || path.contains("\\")) return false;
         if (path.indexOf('\0') >= 0 || path.contains(":")) return false;
-        String[] segments = path.split("/");
+        String[] segments = path.split("/", -1);
         for (String seg : segments) {
             if (seg.isEmpty() || seg.equals(".") || seg.equals("..")) return false;
         }
@@ -88,6 +88,7 @@ public final class ExtensionSandbox {
         if (css == null) throw new IllegalArgumentException("CSS is null");
         if (css.length() > MAX_CSS_BYTES) throw new IllegalArgumentException("CSS exceeds 128 KB limit");
         if (css.indexOf('\0') >= 0) throw new IllegalArgumentException("CSS contains null byte");
+        if (css.indexOf('\\') >= 0) throw new IllegalArgumentException("CSS backslash escapes are disallowed");
         if (UNSAFE_CSS.matcher(css).find()) {
             throw new IllegalArgumentException("CSS contains disallowed construct (@import, javascript:, external url(), or script/style tag)");
         }

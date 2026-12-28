@@ -100,11 +100,18 @@ public final class PrivacyEngine {
         }
         if (h.equals("localhost") || h.endsWith(".localhost") || h.endsWith(".local") ||
             h.endsWith(".internal") || h.equals("0.0.0.0") || h.equals("::1") ||
-            h.equals("127.0.0.1") || h.startsWith("127.") || h.startsWith("10.") ||
-            h.startsWith("192.168.") || h.startsWith("169.254.") ||
-            h.equals("metadata.google.internal")) {
+            h.startsWith("0.") || h.equals("127.0.0.1") || h.startsWith("127.") ||
+            h.startsWith("10.") || h.startsWith("192.168.") || h.startsWith("169.254.") ||
+            h.equals("metadata.google.internal") || h.endsWith(".nip.io") ||
+            h.endsWith(".sslip.io") || h.equals("localtest.me") || h.endsWith(".localtest.me")) {
             return true;
         }
+        // Reject non-canonical numeric/hex/octal IPv4 forms (e.g. 2130706433, 0x7f000001, 127.1, 0177.0.0.1)
+        if (h.matches("^(0x[0-9a-f]+|\\d+)$") || h.matches("^\\d{1,3}(\\.\\d{1,3}){1,2}$")
+            || h.matches("^0\\d+\\..*")) {
+            return true;
+        }
+        if (h.matches("^100\\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\\..*")) return true;
         if (h.matches("^172\\.(1[6-9]|2[0-9]|3[0-1])\\..*")) return true;
         if (h.matches("^fe80:.*") || h.matches("^fc[0-9a-f]{2}:.*") || h.matches("^fd[0-9a-f]{2}:.*")) return true;
         try {

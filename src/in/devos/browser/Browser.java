@@ -549,14 +549,21 @@ public class Browser extends Activity {
                 }
                 public void onHideCustomView() { exitVideo(); }
                 public void onPermissionRequest(PermissionRequest request) {
+                    Uri origin = request.getOrigin();
+                    if (w != current || isFinishing() || origin == null || !"https".equalsIgnoreCase(origin.getScheme())) {
+                        request.deny();
+                        return;
+                    }
                     new AlertDialog.Builder(Browser.this)
                         .setTitle(t("Site permission request","वेबसाइट अनुमति"))
-                        .setMessage(request.getOrigin().getHost()+"\n"+Arrays.toString(request.getResources()))
+                        .setMessage(origin.getHost()+"\n"+Arrays.toString(request.getResources()))
                         .setNegativeButton(t("Deny","अस्वीकार"),(d,i)->request.deny())
+                        .setOnCancelListener(d->request.deny())
                         .setPositiveButton(t("Allow","अनुमति दें"),(d,i)->request.grant(request.getResources()))
                         .show();
                 }
                 public boolean onShowFileChooser(WebView webView, ValueCallback<Uri[]> cb, FileChooserParams params) {
+                    if (webView != current) return false;
                     if (fileUploadCallback != null) fileUploadCallback.onReceiveValue(null);
                     fileUploadCallback = cb;
                     try {
@@ -795,7 +802,7 @@ public class Browser extends Activity {
     }
 
     void openAiHub() {
-        new AiHubScreen(this, theme, hindi, new AiHubScreen.Listener() {
+        new AiHubScreen(this, theme, hindi, guest, new AiHubScreen.Listener() {
             @Override public void onOpenAgent() { openAgent(); }
             @Override public void onOpenKnowledge() { openKnowledge(); }
             @Override public void onOpenClassicChat() { ask(); }

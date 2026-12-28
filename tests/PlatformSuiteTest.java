@@ -30,7 +30,36 @@ public final class PlatformSuiteTest {
         testCatalogVerifier();
         testDropAndWebDavAndMesh();
         testProfilesAndWorkspaces();
+        testSecurityAuditRegressions();
         System.out.println("Platform v1.0-v2.0 checks passed");
+    }
+
+    private static void testSecurityAuditRegressions() {
+        // SSRF numeric/hex/octal/CGNAT/nip.io bypasses
+        String[] blockedUrls = {
+            "https://100.64.0.1/api",
+            "https://0.1.2.3/api",
+            "https://2130706433/api",
+            "https://0x7f000001/api",
+            "https://127.1/api",
+            "https://0177.0.0.1/api",
+            "https://127.0.0.1.nip.io/api",
+            "https://localtest.me/api"
+        };
+        for (String u : blockedUrls) {
+            check(!in.devos.browser.privacy.PrivacyEngine.isPublicHttpsUrl(u), "SSRF URL must be blocked: " + u);
+        }
+        // CSS backslash escapes and image-set()
+        boolean caughtEscape = false;
+        try {
+            in.devos.browser.extensions.sandbox.ExtensionSandbox.sanitizeCss("body{background:\\75rl(https://evil.test)}");
+        } catch (IllegalArgumentException e) { caughtEscape = true; }
+        check(caughtEscape, "CSS backslash escape must be rejected");
+        boolean caughtImgSet = false;
+        try {
+            in.devos.browser.extensions.sandbox.ExtensionSandbox.sanitizeCss("body{background:image-set(\"https://evil.test/a.png\" 1x)}");
+        } catch (IllegalArgumentException e) { caughtImgSet = true; }
+        check(caughtImgSet, "CSS image-set() must be rejected");
     }
 
     private static void testFilterSubscriptions() {

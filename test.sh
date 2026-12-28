@@ -49,3 +49,4 @@ java -ea -cp build/tests in.devos.browser.AgentPrivacyTest
 java -ea -cp build/tests in.devos.browser.ExtensionTest
 java -ea -cp build/tests in.devos.browser.PlatformSuiteTest
 java -ea -cp build/tests in.devos.browser.SecurityAuditRegressionTest
+java -ea -cp build/tests in.devos.browser.LinkSafetyTest

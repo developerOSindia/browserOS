@@ -1,0 +1,13 @@
+{
+  "manifest_version": 1,
+  "id": "browseros.url-cleaner",
+  "name": "URL Cleaner",
+  "version": "1.0.0",
+  "min_browser_version": "0.9.0",
+  "author": "developerOS",
+  "license": "MIT",
+  "description": "Strips utm_*, fbclid, gclid, and tracking query parameters.",
+  "permissions": ["declarativeNetRequest"],
+  "toolbar_title": "Clean",
+  "private_browsing": true
+}

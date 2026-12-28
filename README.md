@@ -11,13 +11,11 @@
 - **Bring Your Own AI** — connect local servers (Ollama, LM Studio, llama.cpp server) or your own API keys (xAI Grok, Gemini, OpenAI, Claude, Groq, OpenRouter, Cloudflare Workers AI, Custom HTTPS), encrypted via Android Keystore.
 - **Application ID preserved**: `in.devos.browser` (keeps installed upgrades & user data compatible).
 
-[![Android CI](https://github.com/developerOSindia/browserOS/actions/workflows/android-ci.yml/badge.svg)](https://github.com/developerOSindia/browserOS/actions/workflows/android-ci.yml)
-
 ## Download for Android
 
 [Download browserOS 1.0.0-alpha.1](https://github.com/developerOSindia/browserOS/releases/download/v1.0.0-alpha.1-build.251da1d/browserOS-1.0.0-alpha.1.apk) · [SHA-256 checksum](https://github.com/developerOSindia/browserOS/releases/download/v1.0.0-alpha.1-build.251da1d/SHA256SUMS)
 
-This ARM64 APK requires Android 10 or later. CI artifacts use a separate debug key.
+This ARM64 APK requires Android 10 or later.
 
 ## Implemented Features (`1.0.0-alpha.1`)
 

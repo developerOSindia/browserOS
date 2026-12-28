@@ -930,6 +930,22 @@ public class Browser extends Activity {
             w.setDownloadListener((fileUrl,ua,disposition,mime,size) -> {
                 if (w == current) { if(stream(fileUrl)) openMedia(fileUrl); else confirm(fileUrl,mime); }
             });
+            w.setOnLongClickListener(v -> {
+                WebView.HitTestResult hit = w.getHitTestResult();
+                if (hit == null || hit.getExtra() == null) return false;
+                int type = hit.getType();
+                String extra = hit.getExtra();
+                if (!extra.startsWith("https://")) return false;
+                if (type == WebView.HitTestResult.SRC_ANCHOR_TYPE || type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) {
+                    showLinkContextMenu(extra);
+                    return true;
+                }
+                if (type == WebView.HitTestResult.IMAGE_TYPE) {
+                    showImageContextMenu(extra);
+                    return true;
+                }
+                return false;
+            });
             select(w);
         }
         current.requestFocus();
@@ -1395,16 +1411,192 @@ public class Browser extends Activity {
     void showTabs() {
         List<String> names = new ArrayList<>();
         names.add(t("+ New tab","+ नया टैब"));
+        if (current != null && current.getUrl() != null && current.getUrl().startsWith("https://")) {
+            names.add(t("⧉ Duplicate current tab","⧉ टैब डुप्लिकेट करें"));
+            names.add(pinnedTabs.contains(current)
+                ? t("📍 Unpin current tab","📍 टैब अनपिन करें")
+                : t("📌 Pin current tab","📌 टैब पिन करें"));
+        }
         if (!recentlyClosed.isEmpty()) names.add(t("↺ Reopen: ","↺ फिर खोलें: ") + recentlyClosed.peekFirst());
+        int tabStart = names.size();
         for (WebView w : tabs) {
             String prefix = pinnedTabs.contains(w) ? "📌 " : "";
             names.add(prefix + (w.getUrl() == null ? t("Tab","टैब") : w.getUrl()));
         }
-        int offset = recentlyClosed.isEmpty() ? 1 : 2;
+        boolean hasUnpinned = false;
+        for (WebView w : tabs) if (!pinnedTabs.contains(w)) { hasUnpinned = true; break; }
+        int closeAllIdx = -1;
+        if (hasUnpinned && tabs.size() > 1) {
+            closeAllIdx = names.size();
+            names.add(t("✕ Close all unpinned tabs","✕ अनपिन किए सभी टैब बंद करें"));
+        }
+        final int fCloseAllIdx = closeAllIdx;
+        final boolean hasCurActions = current != null && current.getUrl() != null && current.getUrl().startsWith("https://");
+        final int reopenIdx = recentlyClosed.isEmpty() ? -1 : (hasCurActions ? 3 : 1);
         choose(names,(d,i)->{
-            if (i==0) home();
-            else if (offset == 2 && i == 1) open(recentlyClosed.removeFirst());
-            else select(tabs.get(i - offset));
+            if (i == 0) home();
+            else if (hasCurActions && i == 1) duplicateCurrentTab();
+            else if (hasCurActions && i == 2) togglePinCurrentTab();
+            else if (i == reopenIdx) open(recentlyClosed.removeFirst());
+            else if (fCloseAllIdx >= 0 && i == fCloseAllIdx) closeUnpinnedTabs();
+            else if (i >= tabStart && i - tabStart < tabs.size()) select(tabs.get(i - tabStart));
+        });
+    }
+
+    void duplicateCurrentTab() {
+        if (current == null || current.getUrl() == null || !current.getUrl().startsWith("https://")) return;
+        String url = current.getUrl();
+        home();
+        open(url);
+        say(t("Tab duplicated","टैब डुप्लिकेट किया गया"));
+    }
+
+    void togglePinCurrentTab() {
+        if (current == null) return;
+        if (!pinnedTabs.add(current)) {
+            pinnedTabs.remove(current);
+            say(t("Tab unpinned","टैब अनपिन किया गया"));
+        } else {
+            say(t("Tab pinned","टैब पिन किया गया"));
+        }
+    }
+
+    void closeUnpinnedTabs() {
+        List<WebView> toClose = new ArrayList<>();
+        for (WebView w : tabs) if (!pinnedTabs.contains(w)) toClose.add(w);
+        if (toClose.isEmpty()) return;
+        for (WebView w : toClose) {
+            if (w.getUrl() != null && w.getUrl().startsWith("https://")) {
+                recentlyClosed.addFirst(w.getUrl());
+                while (recentlyClosed.size() > 10) recentlyClosed.removeLast();
+            }
+            desktopTabs.remove(w);
+            tabHosts.remove(w);
+            tabs.remove(w);
+            if (w == current) current = null;
+            w.destroy();
+        }
+        tabsButton.setText(""+tabs.size());
+        if (current == null) {
+            if (!tabs.isEmpty()) select(tabs.get(0));
+            else home();
+        }
+        say(t("Closed " + toClose.size() + " tab(s)", toClose.size() + " टैब बंद किए गए"));
+    }
+
+    void showLinkContextMenu(String rawUrl) {
+        String clean = PrivacyEngine.stripTrackingParams(rawUrl);
+        List<String> opts = Arrays.asList(
+            t("Open in new tab","नए टैब में खोलें"),
+            t("Copy clean link","साफ़ लिंक कॉपी करें"),
+            t("Share clean link","साफ़ लिंक शेयर करें"),
+            t("Save bookmark","बुकमार्क सहेजें")
+        );
+        choose(opts, (d, i) -> {
+            if (i == 0) { home(); open(rawUrl); }
+            else if (i == 1) {
+                android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("url", clean));
+                say(t("Copied clean link","साफ़ लिंक कॉपी किया गया"));
+            } else if (i == 2) {
+                Intent sh = new Intent(Intent.ACTION_SEND);
+                sh.setType("text/plain");
+                sh.putExtra(Intent.EXTRA_TEXT, clean);
+                startActivity(Intent.createChooser(sh, t("Share link","लिंक शेयर करें")));
+            } else if (i == 3 && !guest) {
+                Set<String> set = saved();
+                set.add(clean);
+                prefs.edit().putStringSet("saved", set).apply();
+                say(t("Bookmark saved","बुकमार्क सहेजा गया"));
+            }
+        });
+    }
+
+    void showImageContextMenu(String rawUrl) {
+        List<String> opts = Arrays.asList(
+            t("Open image in new tab","इमेज नए टैब में खोलें"),
+            t("Download image","इमेज डाउनलोड करें"),
+            t("Copy image URL","इमेज URL कॉपी करें")
+        );
+        choose(opts, (d, i) -> {
+            if (i == 0) { home(); open(rawUrl); }
+            else if (i == 1 && !guest) confirm(rawUrl, "image/*");
+            else if (i == 2) {
+                android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("image_url", rawUrl));
+                say(t("Copied image URL","इमेज URL कॉपी किया गया"));
+            }
+        });
+    }
+
+    void openReaderMode() {
+        if (current == null) { say(t("Open a webpage first","पहले कोई वेबसाइट खोलें")); return; }
+        String js = "(function(){try{" +
+            "var root=document.querySelector('article')||document.querySelector('main')||document.body;" +
+            "var parts=[document.title||''];" +
+            "var nodes=root.querySelectorAll('h1,h2,h3,p,li,blockquote');" +
+            "var total=0;" +
+            "for(var i=0;i<nodes.length;i++){" +
+            "  var txt=(nodes[i].innerText||'').trim();" +
+            "  if(txt.length>25){parts.push(txt);total+=txt.length;if(total>18000)break;}" +
+            "}" +
+            "return parts.join('\\n\\n');" +
+            "}catch(e){return '';}})()";
+        current.evaluateJavascript(js, val -> {
+            String text = "";
+            try {
+                Object parsed = new org.json.JSONTokener(val).nextValue();
+                if (parsed instanceof String) text = (String) parsed;
+            } catch (Exception ignored) {}
+            if (text == null || text.trim().length() < 40) {
+                say(t("Not enough article text for Reader Mode","रीडर मोड के लिए पर्याप्त लेख नहीं मिला"));
+                return;
+            }
+            Dialog dlg = new Dialog(this, android.R.style.Theme_DeviceDefault_NoActionBar);
+            LinearLayout root = new LinearLayout(this);
+            root.setOrientation(LinearLayout.VERTICAL);
+            root.setBackgroundColor(theme.isDark() ? 0xff0d111a : 0xfffaf8f5);
+            root.setPadding(dp(16), dp(14), dp(16), dp(14));
+
+            LinearLayout hdr = new LinearLayout(this);
+            hdr.setGravity(Gravity.CENTER_VERTICAL);
+            TextView title = new TextView(this);
+            title.setText(t("Reader Mode","रीडर मोड"));
+            title.setTextColor(theme.text);
+            title.setTextSize(16);
+            title.setTypeface(Typeface.DEFAULT_BOLD);
+            hdr.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+
+            final float[] fontSize = {16.5f};
+            TextView body = new TextView(this);
+            body.setText(text.trim());
+            body.setTextColor(theme.isDark() ? 0xffe5e7eb : 0xff1f2937);
+            body.setTextSize(fontSize[0]);
+            body.setLineSpacing(dp(4), 1.32f);
+            body.setTextIsSelectable(true);
+
+            TextView minus = DesignTokens.secondaryButton(this, theme, "A-");
+            minus.setPadding(dp(10), 0, dp(10), 0);
+            minus.setOnClickListener(v -> { fontSize[0] = Math.max(12f, fontSize[0] - 1.5f); body.setTextSize(fontSize[0]); });
+            hdr.addView(minus, new LinearLayout.LayoutParams(-2, dp(36)));
+            View sp1 = new View(this); hdr.addView(sp1, new LinearLayout.LayoutParams(dp(6), 1));
+            TextView plus = DesignTokens.secondaryButton(this, theme, "A+");
+            plus.setPadding(dp(10), 0, dp(10), 0);
+            plus.setOnClickListener(v -> { fontSize[0] = Math.min(26f, fontSize[0] + 1.5f); body.setTextSize(fontSize[0]); });
+            hdr.addView(plus, new LinearLayout.LayoutParams(-2, dp(36)));
+            View sp2 = new View(this); hdr.addView(sp2, new LinearLayout.LayoutParams(dp(6), 1));
+            TextView close = DesignTokens.primaryButton(this, theme, "✕");
+            close.setPadding(dp(12), 0, dp(12), 0);
+            close.setOnClickListener(v -> dlg.dismiss());
+            hdr.addView(close, new LinearLayout.LayoutParams(-2, dp(36)));
+            root.addView(hdr, -1, -2);
+
+            ScrollView sv = new ScrollView(this);
+            sv.setPadding(0, dp(14), 0, dp(18));
+            sv.addView(body);
+            root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+            dlg.setContentView(root);
+            dlg.show();
         });
     }
 
@@ -1412,8 +1604,27 @@ public class Browser extends Activity {
 
     void bookmarks() {
         List<String> list = new ArrayList<>(saved());
-        if (list.isEmpty()) say(t("No bookmarks yet","कोई बुकमार्क नहीं"));
-        else choose(list,(d,i)->open(list.get(i)));
+        if (list.isEmpty()) { say(t("No bookmarks yet","कोई बुकमार्क नहीं")); return; }
+        choose(list, (d, i) -> {
+            String url = list.get(i);
+            choose(Arrays.asList(
+                t("Open bookmark","खोलें"),
+                t("Copy link","लिंक कॉपी करें"),
+                t("Delete bookmark","हटाएँ")
+            ), (d2, j) -> {
+                if (j == 0) open(url);
+                else if (j == 1) {
+                    android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("bookmark", url));
+                    say(t("Copied link","लिंक कॉपी किया गया"));
+                } else if (j == 2) {
+                    Set<String> set = saved();
+                    set.remove(url);
+                    prefs.edit().putStringSet("saved", set).apply();
+                    say(t("Bookmark deleted","बुकमार्क हटाया गया"));
+                }
+            });
+        });
     }
 
     static void deleteRecursive(java.io.File f) {
@@ -1540,6 +1751,9 @@ public class Browser extends Activity {
             case "chat_tabs": chatWithTabs(); break;
             case "page_player": video(); break;
             case "page_find": findInPage(); break;
+            case "page_reader": openReaderMode(); break;
+            case "page_duplicate": duplicateCurrentTab(); break;
+            case "page_pin": togglePinCurrentTab(); break;
             case "page_desktop": toggleDesktopMode(); break;
             case "page_clip": saveArticleOffline(); break;
             case "page_pdf": printPdf(); break;

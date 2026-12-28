@@ -8,8 +8,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -105,8 +107,21 @@ data class BrowserOsColors(
     val text: Color,
     val textMuted: Color,
     val accent: Color,
-    val isPrivate: Boolean
+    val isPrivate: Boolean,
+    val cyanText: Color,
+    val orangeText: Color,
+    val emeraldText: Color
 )
+
+fun adaptiveTextColor(base: Color, isDark: Boolean): Color {
+    if (isDark) return base
+    return when (base) {
+        BrandPalette.Cyan -> Color(0xFF006E7F)
+        BrandPalette.Orange -> Color(0xFFB84A00)
+        BrandPalette.Emerald -> Color(0xFF046C4E)
+        else -> base
+    }
+}
 
 val LocalBrowserOsColors = staticCompositionLocalOf {
     BrowserOsColors(
@@ -118,7 +133,10 @@ val LocalBrowserOsColors = staticCompositionLocalOf {
         text = Color.White,
         textMuted = Color(0xFF9AA4B8),
         accent = BrandPalette.Red,
-        isPrivate = false
+        isPrivate = false,
+        cyanText = BrandPalette.Cyan,
+        orangeText = BrandPalette.Orange,
+        emeraldText = BrandPalette.Emerald
     )
 }
 
@@ -141,7 +159,10 @@ fun BrowserOsTheme(
             text = Color.White,
             textMuted = Color(0xFF9AA4B8),
             accent = accent,
-            isPrivate = isPrivate
+            isPrivate = isPrivate,
+            cyanText = BrandPalette.Cyan,
+            orangeText = BrandPalette.Orange,
+            emeraldText = BrandPalette.Emerald
         )
     } else if (themeMode == LegacyTheme.MODE_DARK) {
         BrowserOsColors(
@@ -153,7 +174,10 @@ fun BrowserOsTheme(
             text = Color.White,
             textMuted = Color(0xFFA6B0C3),
             accent = accent,
-            isPrivate = isPrivate
+            isPrivate = isPrivate,
+            cyanText = BrandPalette.Cyan,
+            orangeText = BrandPalette.Orange,
+            emeraldText = BrandPalette.Emerald
         )
     } else {
         BrowserOsColors(
@@ -165,7 +189,10 @@ fun BrowserOsTheme(
             text = Color(0xFF141720),
             textMuted = Color(0xFF5A6275),
             accent = accent,
-            isPrivate = isPrivate
+            isPrivate = isPrivate,
+            cyanText = Color(0xFF006E7F),
+            orangeText = Color(0xFFB84A00),
+            emeraldText = Color(0xFF046C4E)
         )
     }
 
@@ -364,15 +391,17 @@ fun StatusPill(
     color: Color,
     modifier: Modifier = Modifier
 ) {
+    val c = LocalBrowserOsColors.current
+    val fg = adaptiveTextColor(color, c.isDark)
     Box(
         modifier = modifier
             .clip(CircleShape)
-            .background(color.copy(alpha = 0.16f))
+            .background(color.copy(alpha = if (c.isDark) 0.16f else 0.14f))
             .padding(horizontal = 9.dp, vertical = 3.dp)
     ) {
         Text(
             text = text.uppercase(),
-            color = color,
+            color = fg,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             letterSpacing = 0.5.sp,
@@ -380,6 +409,21 @@ fun StatusPill(
             softWrap = false
         )
     }
+}
+
+@Composable
+fun ScrollableDialogBody(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(max = 380.dp)
+            .verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        content = content
+    )
 }
 
 @Composable

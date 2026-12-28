@@ -68,11 +68,11 @@ public final class FeatureRegistry {
     public static final List<Feature> FEATURES = Collections.unmodifiableList(Arrays.asList(
         // This Page (Brave + UC + Comet)
         new Feature("page_summarize", "This Page", "यह पेज", "Summarize / Ask AI", "सारांश / AI से पूछें",
-            "Comet-style instant AI summary or Q&A about this page", "इस पेज का त्वरित AI सारांश या प्रश्नोत्तर",
-            "assistant", Theme.BRAND_ORANGE, "summarize comet ask ai page explain", true, false, Stage.BETA),
+            "Comet-style instant AI quick-sheet summary & Q&A about this page", "इस पेज का त्वरित AI सारांश या प्रश्नोत्तर",
+            "assistant", Theme.BRAND_ORANGE, "summarize comet ask ai page explain quick sheet", true, false, Stage.BETA),
         new Feature("page_player", "This Page", "यह पेज", "Video Player", "वीडियो प्लेयर",
-            "Play detected video with auto-rotate, gestures, PiP & save", "ऑटो-रोटेट, जेस्चर व डाउनलोड प्लेयर",
-            "play", Theme.BRAND_ORANGE, "video watch stream hls mp4 pip captions rotate", true, false, Stage.LIVE),
+            "Multi-source HLS/MP4 sniffer with gestures, PiP, subtitles & save", "ऑटो-रोटेट, जेस्चर व डाउनलोड प्लेयर",
+            "play", Theme.BRAND_ORANGE, "video watch stream hls mp4 webm pip captions rotate sniff", true, false, Stage.LIVE),
         new Feature("page_dark", "This Page", "यह पेज", "Dark Web Mode", "डार्क वेब मोड",
             "UC/Brave-style 1-tap dark reading CSS on HTTPS pages", "वेबसाइट के लिए 1-टैप डार्क मोड",
             "shield", Theme.BRAND_CYAN, "dark mode night reading css eye comfort", false, false, Stage.LIVE),
@@ -89,8 +89,8 @@ public final class FeatureRegistry {
             "Highlight matching text on the current webpage", "वर्तमान पेज पर शब्द खोजें",
             "search", Theme.BRAND_CYAN, "find search text ctrl+f", true, false, Stage.LIVE),
         new Feature("page_reader", "This Page", "यह पेज", "Reader Mode", "रीडर मोड",
-            "Clean distraction-free article view with A-/A+ text sizing", "बिना विज्ञापन व झंझट के साफ़ लेख पढ़ें",
-            "book", 0xff10b981, "reader mode article clean text read focus safari firefox", true, false, Stage.LIVE),
+            "Paper/Sepia/Dark/Obsidian themes, reading time, A-/A+ & AI summary", "बिना विज्ञापन व झंझट के साफ़ लेख पढ़ें",
+            "book", 0xff10b981, "reader mode article clean text read focus safari firefox sepia obsidian", true, false, Stage.LIVE),
         new Feature("page_duplicate", "This Page", "यह पेज", "Duplicate Tab", "टैब डुप्लिकेट करें",
             "Open a copy of the current tab in a new tab", "वर्तमान टैब की एक और कॉपी खोलें",
             "plus", Theme.BRAND_ORANGE, "duplicate clone copy tab", true, false, Stage.LIVE),
@@ -184,8 +184,8 @@ public final class FeatureRegistry {
 
         // Privacy & Settings
         new Feature("privacy", "Privacy & App", "गोपनीयता व सेटिंग्स", "Privacy Shield", "प्राइवेसी शील्ड",
-            "Brave-style ad, tracker, popup & custom domain blocker", "विज्ञापन, ट्रैकर व पॉपअप ब्लॉकर",
-            "shield", 0xff10b981, "privacy ad blocker popup redirect filter hagezi shield brave", false, false, Stage.LIVE),
+            "Brave/UC-style ad, tracker, popup, overlay & custom domain shield", "विज्ञापन, ट्रैकर व पॉपअप ब्लॉकर",
+            "shield", 0xff10b981, "privacy ad blocker popup redirect filter hagezi shield brave uc overlay", false, false, Stage.LIVE),
         new Feature("private", "Privacy & App", "गोपनीयता व सेटिंग्स", "Private Browsing", "निजी ब्राउज़िंग",
             "Isolated :private process, disk wipe & screenshot lock", "अलग प्रक्रिया व स्क्रीनशॉट लॉक",
             "private_mode", Theme.BRAND_CYAN, "private incognito secret anonymous", false, false, Stage.LIVE),

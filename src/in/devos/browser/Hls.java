@@ -1,25 +1,62 @@
 package in.devos.browser;
 
+import in.devos.browser.privacy.PrivacyEngine;
 import java.io.*;
 import java.net.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.regex.*;
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLSocketFactory;
 
 final class Hls {
+    private static final int CONNECT_TIMEOUT_MS = 12_000;
+    private static final int READ_TIMEOUT_MS = 20_000;
+    private static final int STREAM_BUFFER_BYTES = 65_536;
+    private static final long MAX_SEGMENT_BYTES = 33_554_432L;
+    private static final long MAX_TOTAL_BYTES = 2_147_483_648L;
+
     interface Source {
         InputStream open(URI url) throws IOException;
         default void discard(URI url){}
     }
     interface Progress { void update(int n,int total) throws IOException; }
+
     static final Source HTTPS = url -> {
-        HttpURLConnection c = (HttpURLConnection)url.toURL().openConnection();
+        if (url == null || !"https".equalsIgnoreCase(url.getScheme()) || url.getRawUserInfo() != null) {
+            throw new IOException("HTTPS URL required");
+        }
+        String host = url.getHost();
+        if (host == null || host.isEmpty() || PrivacyEngine.isPrivateOrLocalHost(host)) {
+            throw new IOException("Blocked non-public HLS host");
+        }
+        URL targetUrl = url.toURL();
+        if (!host.equalsIgnoreCase(targetUrl.getHost())) {
+            throw new IOException("HLS host validation mismatch");
+        }
+        InetAddress[] resolved = InetAddress.getAllByName(host);
+        if (resolved == null || resolved.length == 0) {
+            throw new IOException("Unable to resolve HLS host");
+        }
+        for (InetAddress addr : resolved) {
+            if (addr.isAnyLocalAddress() || addr.isLoopbackAddress() || addr.isLinkLocalAddress()
+                    || addr.isSiteLocalAddress() || addr.isMulticastAddress()
+                    || PrivacyEngine.isPrivateOrLocalHost(addr.getHostAddress())) {
+                throw new IOException("HLS host resolves to non-public address");
+            }
+        }
+        InetAddress pinned = resolved[0];
+        HttpsURLConnection c = (HttpsURLConnection) targetUrl.openConnection(Proxy.NO_PROXY);
+        SSLSocketFactory baseFactory = HttpsURLConnection.getDefaultSSLSocketFactory();
+        c.setSSLSocketFactory(new PinnedHlsSocketFactory(baseFactory, host, pinned));
         c.setInstanceFollowRedirects(false);
-        c.setConnectTimeout(12000);
-        c.setReadTimeout(20000);
+        c.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        c.setReadTimeout(READ_TIMEOUT_MS);
         c.setUseCaches(false);
-        if (c.getResponseCode()!=200) {
+        if (c.getResponseCode() != 200) {
             c.disconnect();
-            throw new IOException();
+            throw new IOException("HLS HTTP " + c.getResponseCode());
         }
         return new FilterInputStream(c.getInputStream()) {
             @Override public void close() throws IOException {
@@ -27,6 +64,59 @@ final class Hls {
             }
         };
     };
+
+    private static final class PinnedHlsSocketFactory extends SSLSocketFactory {
+        private final SSLSocketFactory delegate;
+        private final String expectedHost;
+        private final InetAddress pinnedAddress;
+
+        PinnedHlsSocketFactory(SSLSocketFactory delegate, String expectedHost, InetAddress pinnedAddress) {
+            this.delegate = delegate;
+            this.expectedHost = expectedHost;
+            this.pinnedAddress = pinnedAddress;
+        }
+
+        @Override public String[] getDefaultCipherSuites() { return delegate.getDefaultCipherSuites(); }
+        @Override public String[] getSupportedCipherSuites() { return delegate.getSupportedCipherSuites(); }
+
+        @Override
+        public Socket createSocket(Socket s, String host, int port, boolean autoClose) throws IOException {
+            if (!expectedHost.equalsIgnoreCase(host)) throw new IOException("Unexpected HLS host: " + host);
+            return delegate.createSocket(s, expectedHost, port, autoClose);
+        }
+
+        @Override
+        public Socket createSocket(String host, int port) throws IOException {
+            if (!expectedHost.equalsIgnoreCase(host)) throw new IOException("Unexpected HLS host: " + host);
+            Socket raw = new Socket();
+            raw.connect(new InetSocketAddress(pinnedAddress, port), CONNECT_TIMEOUT_MS);
+            return delegate.createSocket(raw, expectedHost, port, true);
+        }
+
+        @Override
+        public Socket createSocket(String host, int port, InetAddress localHost, int localPort) throws IOException {
+            if (!expectedHost.equalsIgnoreCase(host)) throw new IOException("Unexpected HLS host: " + host);
+            Socket raw = new Socket();
+            raw.bind(new InetSocketAddress(localHost, localPort));
+            raw.connect(new InetSocketAddress(pinnedAddress, port), CONNECT_TIMEOUT_MS);
+            return delegate.createSocket(raw, expectedHost, port, true);
+        }
+
+        @Override
+        public Socket createSocket(InetAddress address, int port) throws IOException {
+            Socket raw = new Socket();
+            raw.connect(new InetSocketAddress(pinnedAddress, port), CONNECT_TIMEOUT_MS);
+            return delegate.createSocket(raw, expectedHost, port, true);
+        }
+
+        @Override
+        public Socket createSocket(InetAddress address, int port, InetAddress localAddress, int localPort) throws IOException {
+            Socket raw = new Socket();
+            raw.bind(new InetSocketAddress(localAddress, localPort));
+            raw.connect(new InetSocketAddress(pinnedAddress, port), CONNECT_TIMEOUT_MS);
+            return delegate.createSocket(raw, expectedHost, port, true);
+        }
+    }
 
     static final class Variant {
         final String label;
@@ -134,50 +224,112 @@ final class Hls {
             return;
         }
         if (!end || segments.isEmpty() || duration || variant!=null) throw new IOException();
-        long total=0;
-        int count=0;
-        for (URI u:segments) {
-            progress.update(count++,segments.size());
-            boolean aac=u.getPath().endsWith(".aac");
-            byte[] bytes=segment(u,source,aac);
-            if((total+=bytes.length)>2147483648L)throw new IOException();
-            out.write(bytes);
+        long total = 0;
+        int count = 0;
+        for (URI u : segments) {
+            progress.update(count++, segments.size());
+            String path = u.getPath();
+            boolean aac = path != null && path.endsWith(".aac");
+            long written = streamSegment(u, source, out, aac);
+            if ((total += written) > MAX_TOTAL_BYTES) throw new IOException("HLS output exceeds 2 GB limit");
         }
     }
 
-    static byte[] segment(URI uri,Source source,boolean aac)throws IOException {
-        IOException failure=null;
-        for(int attempt=0;attempt<3;attempt++){
-            if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
-            try(InputStream in=source.open(uri)){
-                ByteArrayOutputStream bytes=new ByteArrayOutputStream();
-                byte[] buf=new byte[32768];
-                for(int n;(n=in.read(buf))!=-1;){
-                    if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
-                    if(bytes.size()+n>33554432)throw new IOException();
-                    bytes.write(buf,0,n);
-                }
-                byte[] data=bytes.toByteArray();
-                if(aac){
-                    int p=0;
-                    while(data.length-p>=10 && data[p]=='I' && data[p+1]=='D' && data[p+2]=='3'){
-                        int length=0;
-                        for(int j=6;j<10;j++)length=(length<<7)|(data[p+j]&127);
-                        p+=length+10;
+    static byte[] segment(URI uri, Source source, boolean aac) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        streamSegment(uri, source, out, aac);
+        return out.toByteArray();
+    }
+
+    static long streamSegment(URI uri, Source source, OutputStream out, boolean aac) throws IOException {
+        IOException failure = null;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
+            Path tempFile = Files.createTempFile("hls-seg-", ".part");
+            try {
+                byte[] buf = new byte[STREAM_BUFFER_BYTES];
+                long downloaded = 0;
+                try (InputStream in = source.open(uri);
+                     OutputStream tmpOut = Files.newOutputStream(tempFile)) {
+                    for (int n; (n = in.read(buf)) != -1;) {
+                        if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
+                        if (downloaded + n > MAX_SEGMENT_BYTES) throw new IOException("HLS segment exceeds 32 MB limit");
+                        if (!aac) {
+                            int idx = (int) ((188L - (downloaded % 188L)) % 188L);
+                            while (idx < n) {
+                                if (buf[idx] != 0x47) throw new IOException("Invalid TS sync byte");
+                                idx += 188;
+                            }
+                        }
+                        tmpOut.write(buf, 0, n);
+                        downloaded += n;
                     }
-                    if(p+2>data.length || (data[p]&255)!=255 || (data[p+1]&240)!=240)throw new IOException();
-                    return Arrays.copyOfRange(data,p,data.length);
                 }
-                if(data.length==0 || data.length%188!=0)throw new IOException();
-                for(int i=0;i<data.length;i+=188)if(data[i]!=0x47)throw new IOException();
-                return data;
-            }catch(IOException e){
-                if(e instanceof InterruptedIOException && Thread.currentThread().isInterrupted())throw e;
-                if(!(e instanceof InterruptedIOException))source.discard(uri);
-                failure=e;
+                if (!aac && (downloaded == 0 || downloaded % 188L != 0)) {
+                    throw new IOException("Invalid TS segment length");
+                }
+                long written = 0;
+                try (InputStream tmpIn = Files.newInputStream(tempFile)) {
+                    if (aac) {
+                        byte[] head = new byte[10];
+                        int headLen;
+                        while (true) {
+                            headLen = readUpTo(tmpIn, head, 10);
+                            if (headLen == 10 && head[0] == 'I' && head[1] == 'D' && head[2] == '3') {
+                                int id3Len = ((head[6] & 0x7F) << 21)
+                                    | ((head[7] & 0x7F) << 14)
+                                    | ((head[8] & 0x7F) << 7)
+                                    | (head[9] & 0x7F);
+                                skipExact(tmpIn, id3Len);
+                            } else {
+                                break;
+                            }
+                        }
+                        if (headLen < 2 || (head[0] & 0xFF) != 0xFF || (head[1] & 0xF0) != 0xF0) {
+                            throw new IOException("Invalid ADTS header");
+                        }
+                        out.write(head, 0, headLen);
+                        written += headLen;
+                    }
+                    for (int n; (n = tmpIn.read(buf)) != -1;) {
+                        if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
+                        out.write(buf, 0, n);
+                        written += n;
+                    }
+                }
+                return written;
+            } catch (IOException e) {
+                if (e instanceof InterruptedIOException && Thread.currentThread().isInterrupted()) throw e;
+                if (!(e instanceof InterruptedIOException)) source.discard(uri);
+                failure = e;
+            } finally {
+                try {
+                    Files.deleteIfExists(tempFile);
+                } catch (IOException ignored) {
+                }
             }
         }
         throw failure;
+    }
+
+    private static int readUpTo(InputStream in, byte[] dst, int len) throws IOException {
+        int total = 0;
+        while (total < len) {
+            int n = in.read(dst, total, len - total);
+            if (n < 0) break;
+            total += n;
+        }
+        return total;
+    }
+
+    private static void skipExact(InputStream in, long bytes) throws IOException {
+        long remaining = bytes;
+        byte[] discard = new byte[4096];
+        while (remaining > 0) {
+            int n = in.read(discard, 0, (int) Math.min(discard.length, remaining));
+            if (n < 0) throw new IOException("Truncated ID3 tag");
+            remaining -= n;
+        }
     }
 }
 

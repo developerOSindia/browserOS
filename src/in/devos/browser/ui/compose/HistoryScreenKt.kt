@@ -36,7 +36,7 @@ fun HistoryComposeScreen(
     val entries = remember(query, refreshTick) { db.searchHistory(query.trim(), 120) }
 
     AmbientScaffold {
-        Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             ComposeTopBar(
                 title = t("History", "इतिहास"),
                 subtitle = if (noHistory) t("Zero History Tracking ON", "ज़ीरो लॉग चालू है") else "${entries.size} saved",

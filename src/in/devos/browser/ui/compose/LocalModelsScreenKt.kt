@@ -116,7 +116,7 @@ fun LocalModelsComposeScreen(
     }
 
     AmbientScaffold {
-        Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             ComposeTopBar(
                 title = t("Local AI Models", "लोकल AI मॉडल"),
                 subtitle = t("Offline · Background · 1-tap use", "ऑफ़लाइन · बैकग्राउंड · 1-टैप"),
@@ -137,7 +137,7 @@ fun LocalModelsComposeScreen(
                     }) {
                         Text(
                             if (activeCount > 0) t("Pause All", "सभी रोकें") else t("Get All", "सभी लें"),
-                            color = BrandPalette.Cyan,
+                            color = c.cyanText,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -211,7 +211,7 @@ fun LocalModelsComposeScreen(
                         ) {
                             Text(
                                 "⬇ $activeCount download(s) running in background — safe to minimize browserOS",
-                                color = BrandPalette.Emerald,
+                                color = c.emeraldText,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -250,7 +250,7 @@ fun LocalModelsComposeScreen(
                             Spacer(Modifier.weight(1f))
                             Text(
                                 "${m.sizeMb} MB" + if (!fits && !done) " · Low RAM" else "",
-                                color = if (!fits && !done) BrandPalette.Orange else c.textMuted,
+                                color = if (!fits && !done) c.orangeText else c.textMuted,
                                 fontSize = 11.5.sp
                             )
                         }
@@ -347,7 +347,7 @@ fun LocalModelsComposeScreen(
                                         border = BorderStroke(1.dp, BrandPalette.Orange.copy(alpha = 0.6f))
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
-                                            Text(t("▶ Resume", "▶ जारी रखें"), color = BrandPalette.Orange, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                            Text(t("▶ Resume", "▶ जारी रखें"), color = c.orangeText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                     Surface(
@@ -397,9 +397,11 @@ fun LocalModelsComposeScreen(
             containerColor = c.surfaceElevated,
             title = { Text(t("Loading Model…", "मॉडल लोड हो रहा है…"), color = c.text, fontWeight = FontWeight.Bold) },
             text = {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    CircularProgressIndicator(color = BrandPalette.Orange, modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
-                    Text(nm, color = c.textMuted, fontSize = 13.sp)
+                ScrollableDialogBody {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        CircularProgressIndicator(color = BrandPalette.Orange, modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
+                        Text(nm, color = c.textMuted, fontSize = 13.sp)
+                    }
                 }
             },
             confirmButton = {}
@@ -411,7 +413,11 @@ fun LocalModelsComposeScreen(
             onDismissRequest = { deleteTarget = null },
             containerColor = c.surfaceElevated,
             title = { Text(t("Delete ${m.name}?", "मॉडल हटाएँ?"), color = c.text) },
-            text = { Text(t("Removes downloaded weights from local storage.", "फ़ोन से मॉडल फ़ाइल हटाई जाएगी।"), color = c.textMuted) },
+            text = {
+                ScrollableDialogBody {
+                    Text(t("Removes downloaded weights from local storage.", "फ़ोन से मॉडल फ़ाइल हटाई जाएगी।"), color = c.textMuted)
+                }
+            },
             dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text(t("Cancel", "रद्द करें"), color = c.textMuted) } },
             confirmButton = {
                 TextButton(onClick = {
@@ -434,7 +440,7 @@ private fun DeviceStatPill(value: String, label: String, color: Color, modifier:
         border = BorderStroke(1.dp, c.border)
     ) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-            Text(value, color = color, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(value, color = adaptiveTextColor(color, c.isDark), fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(label, color = c.textMuted, fontSize = 10.5.sp, maxLines = 1)
         }
     }

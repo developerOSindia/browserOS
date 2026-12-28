@@ -3,14 +3,17 @@ package in.devos.browser;
 import android.app.*;
 import android.content.*;
 import android.content.pm.ActivityInfo;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.media.AudioManager;
 import android.net.Uri;
 import android.os.*;
+import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.*;
 import android.widget.*;
+import in.devos.browser.ui.SpatialEffects;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -28,8 +31,8 @@ final class Player {
     private static final long MIN_RESUME_DURATION_MS = 20_000L;
     private static final long MIN_RESUME_POS_MS = 3_000L;
     private static final long SEEK_STEP_MS = 10_000L;
-    private static final float[] SPEED_RATES = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f};
-    private static final String[] SPEED_LABELS = {"0.5×", "0.75×", "1×", "1.25×", "1.5×", "1.75×", "2×"};
+    private static final float[] SPEED_RATES = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f};
+    private static final String[] SPEED_LABELS = {"0.5×", "0.75×", "1×", "1.25×", "1.5×", "1.75×", "2×", "2.5×", "3×"};
 
     final Browser b;
     final Dialog dialog;
@@ -40,7 +43,10 @@ final class Player {
     final Button toggle, quality, speed, save, lockBtn, tracksBtn, unlockBtn, backSkip, fwdSkip, rotateBtn;
     final ImageButton aspectBtn;
     final SeekBar seek;
-    final TextView clock, hint, titleView, liveBadge, errorText;
+    final TextView clock, hint, hudTitle, titleView, liveBadge, errorText;
+    final LinearLayout hudBox;
+    final FrameLayout hudTrack;
+    final View hudFill;
     final ProgressBar spinner;
     final LinearLayout top, footer, errorBox;
     final AudioManager audioManager;
@@ -71,6 +77,8 @@ final class Player {
     boolean loopEnabled;
     boolean muted;
     boolean bgAudioEnabled;
+    boolean handedOffToService;
+    boolean hasExternalSubtitle;
     boolean sleepAtEnd;
     long sleepDeadlineMs;
     long abStartMs = -1, abEndMs = -1;
@@ -78,17 +86,48 @@ final class Player {
     final MediaPlaybackService.Controller bgController = new MediaPlaybackService.Controller() {
         @Override public void onMediaToggle() {
             b.runOnUiThread(() -> {
+                if (handedOffToService) return;
                 toggle();
-                if (bgAudioEnabled) MediaPlaybackService.update(b, resolveTitle(), playing);
+                if (bgAudioEnabled && !b.guest) {
+                    MediaPlaybackService.update(
+                        b.getApplicationContext(), resolveTitle(), playing,
+                        Math.max(0L, engine.getCurrentPosition()), validDuration(), rate);
+                }
             });
         }
         @Override public void onMediaStop() {
             b.runOnUiThread(() -> {
                 bgAudioEnabled = false;
-                dialog.dismiss();
+                if (!handedOffToService) dialog.dismiss();
+            });
+        }
+        @Override public void onMediaSeekTo(long positionMs) {
+            b.runOnUiThread(() -> {
+                if (handedOffToService || !engine.isCurrentMediaItemSeekable()) return;
+                long dur = validDuration();
+                long target = Math.max(0L, positionMs);
+                if (dur > 0) target = Math.min(dur, target);
+                engine.seekTo(target);
+                if (bgAudioEnabled && !b.guest) {
+                    MediaPlaybackService.update(
+                        b.getApplicationContext(), resolveTitle(), playing,
+                        target, dur, rate);
+                }
+            });
+        }
+        @Override public void onMediaSeekBy(long deltaMs) {
+            b.runOnUiThread(() -> {
+                if (handedOffToService) return;
+                jump(deltaMs, false);
+                if (bgAudioEnabled && !b.guest) {
+                    MediaPlaybackService.update(
+                        b.getApplicationContext(), resolveTitle(), playing,
+                        Math.max(0L, engine.getCurrentPosition()), validDuration(), rate);
+                }
             });
         }
     };
+    androidx.media3.common.Player.Listener engineListener;
 
     long pendingSeekTarget = -1;
     int pendingSeekDelta;
@@ -123,6 +162,7 @@ final class Player {
         this.maxStreamVolume = audioManager != null ? audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC) : 0;
         this.touchSlop = ViewConfiguration.get(b).getScaledTouchSlop();
 
+        MediaPlaybackService.releaseDetachedEngine();
         this.engine = buildEngine();
 
         dialog = new Dialog(b, android.R.style.Theme_Material_NoActionBar) {
@@ -165,11 +205,35 @@ final class Player {
         hint = new TextView(b);
         hint.setTextColor(Color.WHITE);
         hint.setTextSize(15);
-        hint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        hint.setBackground(b.round(0xd9111927, 18));
+        hint.setTypeface(in.devos.browser.ui.Theme.font(b, true));
+        hint.setBackground(SpatialEffects.glassCard(0xd9111927, 0x33ffffff, b.dp(18), b.dp(1)));
+        hint.setElevation(b.dp(6));
         hint.setPadding(b.dp(18), b.dp(10), b.dp(18), b.dp(10));
         hint.setVisibility(View.GONE);
         stage.addView(hint, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+
+        hudBox = new LinearLayout(b);
+        hudBox.setOrientation(LinearLayout.VERTICAL);
+        hudBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        hudBox.setBackground(SpatialEffects.glassCard(0xe00e1522, 0x3dffffff, b.dp(20), b.dp(1)));
+        hudBox.setElevation(b.dp(8));
+        hudBox.setPadding(b.dp(18), b.dp(12), b.dp(18), b.dp(13));
+        hudBox.setVisibility(View.GONE);
+        hudTitle = new TextView(b);
+        hudTitle.setTextColor(Color.WHITE);
+        hudTitle.setTextSize(13.5f);
+        hudTitle.setTypeface(in.devos.browser.ui.Theme.font(b, true));
+        hudTitle.setGravity(Gravity.CENTER);
+        hudBox.addView(hudTitle, new LinearLayout.LayoutParams(-2, -2));
+        hudTrack = new FrameLayout(b);
+        hudTrack.setBackground(b.round(0x38ffffff, 4));
+        hudFill = new View(b);
+        hudFill.setBackground(b.round(0xffff914d, 4));
+        hudTrack.addView(hudFill, new FrameLayout.LayoutParams(0, -1, Gravity.START | Gravity.CENTER_VERTICAL));
+        LinearLayout.LayoutParams trackLp = new LinearLayout.LayoutParams(b.dp(168), b.dp(6));
+        trackLp.topMargin = b.dp(9);
+        hudBox.addView(hudTrack, trackLp);
+        stage.addView(hudBox, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
 
         errorBox = new LinearLayout(b);
         errorBox.setOrientation(LinearLayout.VERTICAL);
@@ -350,7 +414,10 @@ final class Player {
             this.pendingSeekTarget = -1;
             this.pendingSeekDelta = 0;
             this.lastSeekSide = 0;
-            if (!this.dragging && !this.speedBoost) this.hint.setVisibility(View.GONE);
+            if (!this.dragging && !this.speedBoost) {
+                this.hint.setVisibility(View.GONE);
+                this.hudBox.setVisibility(View.GONE);
+            }
         };
         gestures(touch);
         dialog.setContentView(stage);
@@ -359,7 +426,7 @@ final class Player {
         dialog.setOnKeyListener((d, k, event) -> {
             if (k != KeyEvent.KEYCODE_BACK) return false;
             if (event.getAction() != KeyEvent.ACTION_UP) return true;
-            if (orientMode == ORIENT_LAND) {
+            if (orientMode != ORIENT_AUTO) {
                 orientMode = ORIENT_AUTO;
                 applyOrientationMode(true);
                 return true;
@@ -369,20 +436,23 @@ final class Player {
         });
 
         dialog.setOnDismissListener(d -> {
-            savePosition();
-            MediaPlaybackService.detach(bgController);
-            if (bgAudioEnabled) {
-                bgAudioEnabled = false;
-                MediaPlaybackService.stop(b);
-            }
             video.removeCallbacks(tick);
             video.removeCallbacks(hide);
             video.removeCallbacks(hideUnlock);
             video.removeCallbacks(clearPendingSeek);
             setKeepScreenOn(false);
             b.setRequestedOrientation(originalOrientation);
-            video.setPlayer(null);
-            engine.release();
+            if (!handedOffToService) {
+                savePosition();
+                MediaPlaybackService.detach(bgController);
+                if (bgAudioEnabled) {
+                    bgAudioEnabled = false;
+                    MediaPlaybackService.stop(b.getApplicationContext());
+                }
+                video.setPlayer(null);
+                if (engineListener != null) engine.removeListener(engineListener);
+                engine.release();
+            }
             if (b.player == this) b.player = null;
         });
 
@@ -394,7 +464,8 @@ final class Player {
                 long target = p;
                 long delta = target - seekDragStartMs;
                 clock.setText(time(target) + " / " + time(dur));
-                showHint(formatDelta(delta) + "   " + time(target) + " / " + time(dur), false);
+                float frac = Math.max(0f, Math.min(1f, target / (float) dur));
+                showHud(formatDelta(delta) + "   " + time(target) + " / " + time(dur), frac, 0xffff7a26, false);
             }
             @Override public void onStartTrackingTouch(SeekBar s) {
                 dragging = true;
@@ -405,6 +476,7 @@ final class Player {
             @Override public void onStopTrackingTouch(SeekBar s) {
                 dragging = false;
                 hint.setVisibility(View.GONE);
+                hudBox.setVisibility(View.GONE);
                 engine.setSeekParameters(SeekParameters.EXACT);
                 if (validDuration() > 0 && engine.isCurrentMediaItemSeekable()) {
                     engine.seekTo(s.getProgress());
@@ -413,7 +485,7 @@ final class Player {
             }
         });
 
-        engine.addListener(new androidx.media3.common.Player.Listener() {
+        engineListener = new androidx.media3.common.Player.Listener() {
             @Override public void onPlaybackStateChanged(int state) {
                 ready = state == androidx.media3.common.Player.STATE_READY;
                 spinner.setVisibility(state == androidx.media3.common.Player.STATE_BUFFERING && !errorVisible ? View.VISIBLE : View.GONE);
@@ -439,7 +511,11 @@ final class Player {
                 playing = isPlaying || (engine.getPlayWhenReady() && engine.getPlaybackState() == androidx.media3.common.Player.STATE_BUFFERING);
                 updateToggleIcon();
                 updateKeepScreenOn();
-                if (bgAudioEnabled) MediaPlaybackService.update(b, resolveTitle(), playing);
+                if (bgAudioEnabled && !b.guest && !handedOffToService) {
+                    MediaPlaybackService.update(
+                        b.getApplicationContext(), resolveTitle(), playing,
+                        Math.max(0L, engine.getCurrentPosition()), validDuration(), rate);
+                }
             }
             @Override public void onPlayerError(PlaybackException error) {
                 ready = false;
@@ -464,11 +540,13 @@ final class Player {
                 durationMs = engine.getDuration();
                 updateLiveState();
             }
-        });
+        };
+        engine.addListener(engineListener);
     }
 
     ExoPlayer buildEngine() {
-        DefaultRenderersFactory renderers = new DefaultRenderersFactory(b)
+        Context appCtx = b.getApplicationContext();
+        DefaultRenderersFactory renderers = new DefaultRenderersFactory(appCtx)
             .setEnableDecoderFallback(true);
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
             .setBufferDurationsMs(15_000, 45_000, 1_500, 3_000)
@@ -481,18 +559,47 @@ final class Player {
         if (referer != null && !referer.isEmpty()) {
             http.setDefaultRequestProperties(Collections.singletonMap("Referer", referer));
         }
-        DefaultDataSource.Factory dataSource = new DefaultDataSource.Factory(b, http);
+        DefaultDataSource.Factory dataSource = new DefaultDataSource.Factory(appCtx, http);
         DefaultMediaSourceFactory mediaSource = new DefaultMediaSourceFactory(dataSource);
         AudioAttributes audioAttrs = new AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build();
-        return new ExoPlayer.Builder(b, renderers)
+        return new ExoPlayer.Builder(appCtx, renderers)
             .setMediaSourceFactory(mediaSource)
             .setLoadControl(loadControl)
             .setAudioAttributes(audioAttrs, true)
             .setHandleAudioBecomingNoisy(true)
             .build();
+    }
+
+    public boolean isBackgroundAudioActive() {
+        return !b.guest && bgAudioEnabled && !handedOffToService;
+    }
+
+    public void handoffToBackgroundService() {
+        if (b.guest || !bgAudioEnabled || handedOffToService) {
+            dialog.dismiss();
+            return;
+        }
+        handedOffToService = true;
+        savePosition();
+        MediaPlaybackService.detach(bgController);
+        if (engineListener != null) engine.removeListener(engineListener);
+        video.removeCallbacks(tick);
+        video.removeCallbacks(hide);
+        video.removeCallbacks(hideUnlock);
+        video.removeCallbacks(clearPendingSeek);
+        setKeepScreenOn(false);
+        b.setRequestedOrientation(originalOrientation);
+        video.setPlayer(null);
+        MediaPlaybackService.handoffEngine(
+            b.getApplicationContext(),
+            engine,
+            resolveTitle(),
+            validDuration()
+        );
+        dialog.dismiss();
     }
 
     boolean isLocal() {
@@ -844,7 +951,7 @@ final class Player {
                 else if (g.getType() == C.TRACK_TYPE_TEXT) textCount++;
             }
         }
-        return audioCount > 1 || textCount > 0;
+        return audioCount > 1 || textCount > 0 || hasExternalSubtitle;
     }
 
     String trackLabel(Format f, int fallbackIndex) {
@@ -995,7 +1102,7 @@ final class Player {
     }
 
     void pause() {
-        if (bgAudioEnabled) return; // Keep playing in UC-style Background Audio mode
+        if (isBackgroundAudioActive() || handedOffToService) return; // Keep playing in UC-style Background Audio mode
         if (!playing) return;
         playing = false;
         engine.setPlayWhenReady(false);
@@ -1075,68 +1182,73 @@ final class Player {
             : (sleepDeadlineMs > System.currentTimeMillis()
                 ? b.t("Sleep timer: ", "स्लीप टाइमर: ") + time(sleepDeadlineMs - System.currentTimeMillis())
                 : b.t("Sleep timer: Off", "स्लीप टाइमर: बंद"));
-        String[] opts = {
-            (loopEnabled ? "✓ " : "") + b.t("Repeat / Loop video", "वीडियो लूप करें"),
-            (muted ? "✓ " : "") + b.t("Mute audio", "आवाज़ म्यूट करें"),
-            (bgAudioEnabled ? "✓ " : "") + b.t("Background audio (screen off)", "बैकग्राउंड ऑडियो (स्क्रीन बंद)"),
-            sleepLabel,
-            abLabel,
-            b.t("Aspect ratio mode", "स्क्रीन अनुपात"),
-            b.t("Load external subtitle (.srt / .vtt)", "बाहरी उपशीर्षक चुनें (.srt / .vtt)")
-        };
+        ArrayList<String> opts = new ArrayList<>();
+        ArrayList<Runnable> actions = new ArrayList<>();
+
+        opts.add((loopEnabled ? "✓ " : "") + b.t("Repeat / Loop video", "वीडियो लूप करें"));
+        actions.add(() -> {
+            loopEnabled = !loopEnabled;
+            engine.setRepeatMode(loopEnabled
+                ? androidx.media3.common.Player.REPEAT_MODE_ONE
+                : androidx.media3.common.Player.REPEAT_MODE_OFF);
+            showHint(loopEnabled ? b.t("Loop ON", "लूप चालू") : b.t("Loop OFF", "लूप बंद"), true);
+        });
+
+        opts.add((muted ? "✓ " : "") + b.t("Mute audio", "आवाज़ म्यूट करें"));
+        actions.add(() -> {
+            muted = !muted;
+            engine.setVolume(muted ? 0f : 1f);
+            showHint(muted ? b.t("Muted", "म्यूट") : b.t("Unmuted", "अनम्यूट"), true);
+        });
+
+        if (!b.guest) {
+            opts.add((bgAudioEnabled ? "✓ " : "") + b.t("Background audio (screen off)", "बैकग्राउंड ऑडियो (स्क्रीन बंद)"));
+            actions.add(() -> {
+                bgAudioEnabled = !bgAudioEnabled;
+                if (bgAudioEnabled) {
+                    MediaPlaybackService.attach(bgController);
+                    MediaPlaybackService.update(
+                        b.getApplicationContext(), resolveTitle(), playing,
+                        Math.max(0L, engine.getCurrentPosition()), validDuration(), rate);
+                    showHint(b.t("Background audio ON", "बैकग्राउंड ऑडियो चालू"), true);
+                } else {
+                    MediaPlaybackService.detach(bgController);
+                    MediaPlaybackService.stop(b.getApplicationContext());
+                    showHint(b.t("Background audio OFF", "बैकग्राउंड ऑडियो बंद"), true);
+                }
+            });
+        }
+
+        opts.add(sleepLabel);
+        actions.add(this::showSleepTimerMenu);
+
+        opts.add(abLabel);
+        actions.add(() -> {
+            long cur = Math.max(0, engine.getCurrentPosition());
+            if (abStartMs < 0) {
+                abStartMs = cur;
+                abEndMs = -1;
+                showHint("A = " + time(abStartMs), true);
+            } else if (abEndMs < 0 && cur > abStartMs + 500) {
+                abEndMs = cur;
+                showHint("A–B Loop: " + time(abStartMs) + " → " + time(abEndMs), true);
+            } else {
+                abStartMs = -1;
+                abEndMs = -1;
+                showHint(b.t("A–B Loop cleared", "A–B लूप हटाया गया"), true);
+            }
+        });
+
+        opts.add(b.t("Aspect ratio mode", "स्क्रीन अनुपात"));
+        actions.add(this::toggleZoom);
+
+        opts.add(b.t("Load external subtitle (.srt / .vtt)", "बाहरी उपशीर्षक चुनें (.srt / .vtt)"));
+        actions.add(this::pickExternalSubtitle);
+
         new AlertDialog.Builder(b, b.theme.dialogTheme())
             .setTitle(b.t("Player Controls (UC Mode)", "प्लेयर नियंत्रण"))
-            .setItems(opts, (d, i) -> {
-                switch (i) {
-                    case 0:
-                        loopEnabled = !loopEnabled;
-                        engine.setRepeatMode(loopEnabled
-                            ? androidx.media3.common.Player.REPEAT_MODE_ONE
-                            : androidx.media3.common.Player.REPEAT_MODE_OFF);
-                        showHint(loopEnabled ? b.t("Loop ON", "लूप चालू") : b.t("Loop OFF", "लूप बंद"), true);
-                        break;
-                    case 1:
-                        muted = !muted;
-                        engine.setVolume(muted ? 0f : 1f);
-                        showHint(muted ? b.t("Muted", "म्यूट") : b.t("Unmuted", "अनम्यूट"), true);
-                        break;
-                    case 2:
-                        bgAudioEnabled = !bgAudioEnabled;
-                        if (bgAudioEnabled) {
-                            MediaPlaybackService.attach(bgController);
-                            MediaPlaybackService.update(b, resolveTitle(), playing);
-                            showHint(b.t("Background audio ON", "बैकग्राउंड ऑडियो चालू"), true);
-                        } else {
-                            MediaPlaybackService.detach(bgController);
-                            MediaPlaybackService.stop(b);
-                            showHint(b.t("Background audio OFF", "बैकग्राउंड ऑडियो बंद"), true);
-                        }
-                        break;
-                    case 3:
-                        showSleepTimerMenu();
-                        break;
-                    case 4:
-                        long cur = Math.max(0, engine.getCurrentPosition());
-                        if (abStartMs < 0) {
-                            abStartMs = cur;
-                            abEndMs = -1;
-                            showHint("A = " + time(abStartMs), true);
-                        } else if (abEndMs < 0 && cur > abStartMs + 500) {
-                            abEndMs = cur;
-                            showHint("A–B Loop: " + time(abStartMs) + " → " + time(abEndMs), true);
-                        } else {
-                            abStartMs = -1;
-                            abEndMs = -1;
-                            showHint(b.t("A–B Loop cleared", "A–B लूप हटाया गया"), true);
-                        }
-                        break;
-                    case 5:
-                        toggleZoom();
-                        break;
-                    case 6:
-                        pickExternalSubtitle();
-                        break;
-                }
+            .setItems(opts.toArray(new String[0]), (d, i) -> {
+                if (i >= 0 && i < actions.size()) actions.get(i).run();
                 controls(true);
             }).setNegativeButton(b.t("Close", "बंद करें"), null).show();
     }
@@ -1178,11 +1290,40 @@ final class Player {
         }
     }
 
+    String detectSubtitleMime(Uri subUri) {
+        ContentResolver cr = b.getContentResolver();
+        String type = null;
+        try { type = cr.getType(subUri); } catch (Exception ignored) {}
+        String lowType = type == null ? "" : type.toLowerCase(Locale.ROOT);
+        if (lowType.contains("vtt")) return MimeTypes.TEXT_VTT;
+        if (lowType.contains("subrip") || lowType.contains("srt")) return MimeTypes.APPLICATION_SUBRIP;
+        if (lowType.contains("ssa") || lowType.contains("ass")) return MimeTypes.TEXT_SSA;
+        if (lowType.contains("ttml")) return MimeTypes.APPLICATION_TTML;
+
+        String name = "";
+        try (Cursor cursor = cr.query(subUri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (idx >= 0) name = cursor.getString(idx);
+            }
+        } catch (Exception ignored) {}
+        String candidate = (name + " " + subUri.getLastPathSegment() + " " + subUri).toLowerCase(Locale.ROOT);
+        if (candidate.contains(".vtt")) return MimeTypes.TEXT_VTT;
+        if (candidate.contains(".ass") || candidate.contains(".ssa")) return MimeTypes.TEXT_SSA;
+        if (candidate.contains(".ttml") || candidate.contains(".xml")) return MimeTypes.APPLICATION_TTML;
+        if (candidate.contains(".srt")) return MimeTypes.APPLICATION_SUBRIP;
+        return MimeTypes.APPLICATION_SUBRIP;
+    }
+
     void attachExternalSubtitle(Uri subUri) {
+        if (subUri == null) return;
         try {
-            String path = String.valueOf(subUri.getLastPathSegment()).toLowerCase(Locale.ROOT);
-            String mime = path.endsWith(".vtt") ? MimeTypes.TEXT_VTT : MimeTypes.APPLICATION_SUBRIP;
+            try {
+                b.getContentResolver().takePersistableUriPermission(subUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (Exception ignored) {}
+            String mime = detectSubtitleMime(subUri);
             long pos = Math.max(0, engine.getCurrentPosition());
+            boolean keepPlaying = playing;
             MediaItem.SubtitleConfiguration sub = new MediaItem.SubtitleConfiguration.Builder(subUri)
                 .setMimeType(mime)
                 .setLanguage("und")
@@ -1190,14 +1331,27 @@ final class Player {
                 .build();
             MediaItem currentItem = engine.getCurrentMediaItem();
             if (currentItem == null) return;
+            engine.setTrackSelectionParameters(
+                engine.getTrackSelectionParameters().buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                    .build()
+            );
             MediaItem updated = currentItem.buildUpon()
                 .setSubtitleConfigurations(Collections.singletonList(sub))
                 .build();
+            hasExternalSubtitle = true;
+            ready = false;
+            errorVisible = false;
+            errorBox.setVisibility(View.GONE);
+            spinner.setVisibility(View.VISIBLE);
             engine.setMediaItem(updated, pos);
             engine.prepare();
-            engine.setPlayWhenReady(playing);
+            engine.setPlayWhenReady(keepPlaying);
+            tracksBtn.setVisibility(View.VISIBLE);
             showHint(b.t("Subtitle loaded", "उपशीर्षक जोड़ा गया"), true);
         } catch (Exception e) {
+            spinner.setVisibility(View.GONE);
             b.say(b.t("Could not load subtitle file", "उपशीर्षक लोड नहीं हो सका"));
         }
     }
@@ -1286,8 +1440,22 @@ final class Player {
     }
 
     void showHint(String message, boolean autoClear) {
+        hudBox.setVisibility(View.GONE);
         hint.setText(message);
         hint.setVisibility(View.VISIBLE);
+        video.removeCallbacks(clearPendingSeek);
+        if (autoClear) video.postDelayed(clearPendingSeek, 750);
+    }
+
+    void showHud(String title, float fraction, int accentColor, boolean autoClear) {
+        hint.setVisibility(View.GONE);
+        hudTitle.setText(title);
+        float clamped = Math.max(0f, Math.min(1f, fraction));
+        ViewGroup.LayoutParams lp = hudFill.getLayoutParams();
+        lp.width = clamped <= 0f ? 0 : Math.max(b.dp(6), Math.round(b.dp(168) * clamped));
+        hudFill.setLayoutParams(lp);
+        hudFill.setBackground(b.round(accentColor, 4));
+        hudBox.setVisibility(View.VISIBLE);
         video.removeCallbacks(clearPendingSeek);
         if (autoClear) video.postDelayed(clearPendingSeek, 750);
     }
@@ -1450,7 +1618,8 @@ final class Player {
                             long span = Math.min(duration, 120_000L);
                             long delta = (long) (dx / Math.max(1, view.getWidth()) * span);
                             targetPos = Math.min(duration, Math.max(0, startPos + delta));
-                            showHint(formatDelta(targetPos - startPos) + "   " + time(targetPos) + " / " + time(duration), false);
+                            float frac = targetPos / (float) duration;
+                            showHud(formatDelta(targetPos - startPos) + "   " + time(targetPos) + " / " + time(duration), frac, 0xffff7a26, false);
                         } else {
                             float value = Math.min(1f, Math.max(0f, startLevel + dy / Math.max(1f, view.getHeight() * 0.8f)));
                             if (axis == 2) {
@@ -1460,7 +1629,7 @@ final class Player {
                                     p.screenBrightness = Math.max(0.02f, value);
                                     w.setAttributes(p);
                                 }
-                                showHint(b.t("Brightness ", "चमक ") + Math.round(value * 100) + "%", false);
+                                showHud("☀ " + b.t("Brightness ", "चमक ") + Math.round(value * 100) + "%", value, 0xffff914d, false);
                             } else {
                                 if (audioManager != null && maxStreamVolume > 0) {
                                     int idx = Math.round(value * maxStreamVolume);
@@ -1469,10 +1638,10 @@ final class Player {
                                         audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, idx, 0);
                                     }
                                     int pct = Math.round(idx * 100f / maxStreamVolume);
-                                    showHint(pct == 0 ? b.t("Muted", "म्यूट") : b.t("Volume ", "आवाज़ ") + pct + "%", false);
+                                    showHud(pct == 0 ? "🔇 " + b.t("Muted", "म्यूट") : "🔊 " + b.t("Volume ", "आवाज़ ") + pct + "%", pct / 100f, 0xff00cbe5, false);
                                 } else {
                                     engine.setVolume(value);
-                                    showHint(b.t("Volume ", "आवाज़ ") + Math.round(value * 100) + "%", false);
+                                    showHud("🔊 " + b.t("Volume ", "आवाज़ ") + Math.round(value * 100) + "%", value, 0xff00cbe5, false);
                                 }
                             }
                         }
@@ -1485,6 +1654,7 @@ final class Player {
                         if (speedBoost) endSpeedBoost();
                         if (axis != 0) {
                             hint.setVisibility(View.GONE);
+                            hudBox.setVisibility(View.GONE);
                             controls(true);
                         }
                         axis = 0;
@@ -1573,7 +1743,7 @@ final class Player {
 
     final Runnable tick = new Runnable() {
         @Override public void run() {
-            if (!dialog.isShowing()) return;
+            if (handedOffToService || !dialog.isShowing()) return;
             if (!dragging) updateClock();
             long cur = Math.max(0, engine.getCurrentPosition());
             // A-B clip loop

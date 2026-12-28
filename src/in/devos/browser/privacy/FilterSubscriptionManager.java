@@ -91,6 +91,7 @@ public final class FilterSubscriptionManager {
                 rejected++;
                 continue;
             }
+            trimmed = normalizeHost(trimmed);
             if (isValidDomain(trimmed)) {
                 domains.add(trimmed);
                 if (domains.size() > MAX_DOMAINS) {
@@ -131,9 +132,18 @@ public final class FilterSubscriptionManager {
         return active.get(subscriptionId);
     }
 
-    public synchronized boolean isBlockedDomain(String host) {
-        if (host == null || host.trim().isEmpty()) return false;
+    public static String normalizeHost(String host) {
+        if (host == null) return "";
         String clean = host.trim().toLowerCase(Locale.ROOT);
+        while (clean.endsWith(".")) {
+            clean = clean.substring(0, clean.length() - 1);
+        }
+        return clean;
+    }
+
+    public synchronized boolean isBlockedDomain(String host) {
+        String clean = normalizeHost(host);
+        if (clean.isEmpty()) return false;
         for (Snapshot snap : active.values()) {
             if (matchesDomainBoundary(clean, snap.domains)) return true;
         }
@@ -141,13 +151,15 @@ public final class FilterSubscriptionManager {
     }
 
     public synchronized void setSiteProtection(String host, ProtectionLevel level) {
-        if (host == null || host.trim().isEmpty() || level == null) return;
-        siteLevels.put(host.trim().toLowerCase(Locale.ROOT), level);
+        String clean = normalizeHost(host);
+        if (clean.isEmpty() || level == null) return;
+        siteLevels.put(clean, level);
     }
 
     public synchronized ProtectionLevel getSiteProtection(String host) {
-        if (host == null || host.trim().isEmpty()) return ProtectionLevel.BALANCED;
-        ProtectionLevel level = siteLevels.get(host.trim().toLowerCase(Locale.ROOT));
+        String clean = normalizeHost(host);
+        if (clean.isEmpty()) return ProtectionLevel.BALANCED;
+        ProtectionLevel level = siteLevels.get(clean);
         return level == null ? ProtectionLevel.BALANCED : level;
     }
 
@@ -156,7 +168,8 @@ public final class FilterSubscriptionManager {
     }
 
     public static boolean matchesDomainBoundary(String host, Set<String> blocked) {
-        String candidate = host;
+        String candidate = normalizeHost(host);
+        if (candidate.isEmpty() || blocked == null || blocked.isEmpty()) return false;
         while (true) {
             if (blocked.contains(candidate)) return true;
             int dot = candidate.indexOf('.');
@@ -166,10 +179,11 @@ public final class FilterSubscriptionManager {
     }
 
     public static boolean isValidDomain(String d) {
-        if (d == null || d.length() < 3 || d.length() > 253 || !d.contains(".")) return false;
-        if (d.startsWith(".") || d.endsWith(".") || d.contains("..")) return false;
-        for (int i = 0; i < d.length(); i++) {
-            char c = d.charAt(i);
+        String clean = normalizeHost(d);
+        if (clean.length() < 3 || clean.length() > 253 || !clean.contains(".")) return false;
+        if (clean.startsWith(".") || clean.contains("..")) return false;
+        for (int i = 0; i < clean.length(); i++) {
+            char c = clean.charAt(i);
             boolean ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.';
             if (!ok) return false;
         }

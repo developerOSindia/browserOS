@@ -49,7 +49,7 @@ fun ExtensionsComposeScreen(
     }
 
     AmbientScaffold {
-        Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             ComposeTopBar(
                 title = t("Extensions", "एक्सटेंशन"),
                 subtitle = if (host.isNotEmpty())
@@ -59,7 +59,7 @@ fun ExtensionsComposeScreen(
                 trailing = {
                     if (!guest) {
                         TextButton(onClick = onImportZip) {
-                            Text(t("+ ZIP", "+ ZIP"), color = BrandPalette.Orange, fontWeight = FontWeight.Bold)
+                            Text(t("+ ZIP", "+ ZIP"), color = c.orangeText, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -181,7 +181,11 @@ fun ExtensionsComposeScreen(
             onDismissRequest = { detailRecord = null },
             containerColor = c.surfaceElevated,
             title = { Text(rec.manifest.name, color = c.text, fontWeight = FontWeight.Bold) },
-            text = { Text(sb.toString().trim(), color = c.textMuted, fontSize = 13.sp, lineHeight = 19.sp) },
+            text = {
+                ScrollableDialogBody {
+                    Text(sb.toString().trim(), color = c.textMuted, fontSize = 13.sp, lineHeight = 19.sp)
+                }
+            },
             dismissButton = if (!rec.builtIn) {
                 {
                     TextButton(onClick = {
@@ -205,7 +209,11 @@ fun ExtensionsComposeScreen(
             onDismissRequest = { infoDialog = null },
             containerColor = c.surfaceElevated,
             title = { Text(title, color = c.text, fontWeight = FontWeight.Bold) },
-            text = { Text(body, color = c.textMuted, fontSize = 12.5.sp, lineHeight = 18.sp) },
+            text = {
+                ScrollableDialogBody {
+                    Text(body, color = c.textMuted, fontSize = 12.5.sp, lineHeight = 18.sp)
+                }
+            },
             confirmButton = {
                 TextButton(onClick = { infoDialog = null }) {
                     Text(t("OK", "ठीक है"), color = c.accent, fontWeight = FontWeight.Bold)

@@ -86,7 +86,7 @@ fun HelpCenterComposeScreen(
     )
 
     AmbientScaffold {
-        Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             ComposeTopBar(
                 title = t("Help & Getting Started", "सहायता व गाइड"),
                 subtitle = t("Plain-language guide to browserOS", "browserOS की सरल मार्गदर्शिका"),

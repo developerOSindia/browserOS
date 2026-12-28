@@ -68,7 +68,7 @@ fun McpComposeScreen(
     }
 
     AmbientScaffold {
-        Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             ComposeTopBar(
                 title = t("MCP Servers", "MCP सर्वर"),
                 subtitle = t("Opt-in HTTPS tool servers · Keystore auth", "ऑप्ट-इन HTTPS टूल सर्वर"),
@@ -76,7 +76,7 @@ fun McpComposeScreen(
                 trailing = {
                     if (!guest) {
                         TextButton(onClick = { showAdd = true }) {
-                            Text(t("+ Add", "+ जोड़ें"), color = BrandPalette.Orange, fontWeight = FontWeight.Bold)
+                            Text(t("+ Add", "+ जोड़ें"), color = c.orangeText, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -114,7 +114,7 @@ fun McpComposeScreen(
                                 StatusPill("HTTPS", BrandPalette.Cyan)
                             }
                             Spacer(Modifier.height(4.dp))
-                            Text(url, color = BrandPalette.Cyan, fontSize = 12.sp)
+                            Text(url, color = c.cyanText, fontSize = 12.sp)
                             Spacer(Modifier.height(10.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
@@ -147,7 +147,7 @@ fun McpComposeScreen(
             containerColor = c.surfaceElevated,
             title = { Text(t("Add Remote MCP Server", "MCP सर्वर जोड़ें"), color = c.text, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ScrollableDialogBody {
                     OutlinedTextField(value = name, onValueChange = { name = it; error = "" }, singleLine = true, label = { Text(t("Server name", "सर्वर नाम")) })
                     OutlinedTextField(value = url, onValueChange = { url = it; error = "" }, singleLine = true, label = { Text("https://mcp.example.com/rpc") })
                     OutlinedTextField(
@@ -181,7 +181,11 @@ fun McpComposeScreen(
             onDismissRequest = { testResult = null },
             containerColor = c.surfaceElevated,
             title = { Text(title, color = c.text, fontWeight = FontWeight.Bold) },
-            text = { Text(body, color = c.textMuted, fontSize = 13.sp, lineHeight = 19.sp) },
+            text = {
+                ScrollableDialogBody {
+                    Text(body, color = c.textMuted, fontSize = 13.sp, lineHeight = 19.sp)
+                }
+            },
             confirmButton = {
                 TextButton(onClick = { testResult = null }) {
                     Text(t("OK", "ठीक है"), color = c.accent, fontWeight = FontWeight.Bold)

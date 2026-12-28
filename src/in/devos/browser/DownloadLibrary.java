@@ -59,7 +59,7 @@ public final class DownloadLibrary {
 
     public synchronized List<Job> list(){return new ArrayList<>(jobs);}
 
-    synchronized Job add(String url,boolean hls,String fileName,URI audio)throws IOException {
+    Job add(String url,boolean hls,String fileName,URI audio)throws IOException {
         File folder=new File(base,UUID.randomUUID().toString());
         if(!folder.mkdir())throw new IOException("Cannot create job directory");
         String safe=fileName.replaceAll("[^A-Za-z0-9._-]","_");
@@ -68,8 +68,10 @@ public final class DownloadLibrary {
         Job job=new Job(folder,url,safe,audio==null?"":audio.toString(),hls);
         try{write(job);}
         catch(IOException error){erase(folder);throw error;}
-        jobs.add(0,job);
-        resume(job);
+        synchronized(this){
+            jobs.add(0,job);
+            resume(job);
+        }
         return job;
     }
 
@@ -114,13 +116,49 @@ public final class DownloadLibrary {
         workers.execute(()->work(job));
     }
 
-    public synchronized void pause(Job job){job.paused=true;}
+    public synchronized void pause(Job job){
+        job.paused=true;
+        job.speedBytesPerSec=0;
+    }
 
-    public synchronized void delete(Job job)throws IOException {
-        if(!new File(job.folder,"deleted").createNewFile())throw new IOException();
-        job.cancel=true;
-        jobs.remove(job);
-        if(!job.running)erase(job.folder);
+    public synchronized void pauseAll(){
+        for(Job job : jobs){
+            if(!job.complete() && !job.cancel){
+                job.paused=true;
+                job.speedBytesPerSec=0;
+            }
+        }
+    }
+
+    public synchronized void resumeAll(){
+        for(Job job : jobs){
+            if(!job.complete() && !job.cancel && (job.paused || job.failed)){
+                resume(job);
+            }
+        }
+    }
+
+    public synchronized long totalSpeedBytesPerSec(){
+        long total=0L;
+        for(Job job : jobs){
+            if(!job.complete() && !job.paused && !job.cancel && !job.failed){
+                total+=Math.max(0L, job.speedBytesPerSec);
+            }
+        }
+        return total;
+    }
+
+    public void delete(Job job)throws IOException {
+        boolean eraseNow;
+        File folderToErase=job.folder;
+        synchronized(this){
+            File marker=new File(folderToErase,"deleted");
+            if(!marker.exists() && !marker.createNewFile())throw new IOException();
+            job.cancel=true;
+            jobs.remove(job);
+            eraseNow=!job.running;
+        }
+        if(eraseNow)erase(folderToErase);
     }
 
     static void erase(File file){
@@ -162,11 +200,21 @@ public final class DownloadLibrary {
             }else downloadFileFast(job,part);
             job.speedBytesPerSec = 0;
             job.activeThreads = 1;
+            File trashSegments=null;
+            boolean renamedTrash=false;
+            boolean hasSegments=false;
             synchronized(this){
                 check(job);
                 if(!part.renameTo(job.file()))throw new IOException("Cannot publish video");
                 job.percent=100;
-                erase(segments);
+                if(segments.exists()){
+                    hasSegments=true;
+                    trashSegments=new File(job.folder,"segments.trash");
+                    renamedTrash=segments.renameTo(trashSegments);
+                }
+            }
+            if(hasSegments){
+                erase(renamedTrash ? trashSegments : segments);
             }
         }catch(InterruptedIOException paused){
             if(!job.paused && !job.cancel)job.failed=true;
@@ -174,12 +222,16 @@ public final class DownloadLibrary {
             if(!job.cancel && !job.paused)job.failed=true;
             android.util.Log.w("browserOSDownloads","Transfer stopped",error);
         }finally{
+            boolean eraseFolder;
+            boolean deletePart;
             synchronized(this){
                 job.running=false;
-                if(job.cancel)erase(job.folder);
-                else if(job.hls)part.delete();
+                eraseFolder=job.cancel;
+                deletePart=!job.cancel && job.hls;
                 if(!job.paused && !job.failed && !job.cancel && !job.complete())resume(job);
             }
+            if(eraseFolder)erase(job.folder);
+            else if(deletePart)part.delete();
         }
     }
 

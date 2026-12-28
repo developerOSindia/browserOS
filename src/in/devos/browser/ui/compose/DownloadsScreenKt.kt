@@ -5,9 +5,7 @@ import android.content.ClipData
 import android.content.Intent
 import android.text.format.Formatter
 import android.widget.Toast
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -72,10 +70,12 @@ fun DownloadsComposeScreen(
     }
 
     val activeCount = allJobs.count { !it.complete() && !it.paused && !it.failed }
+    val pausedCount = allJobs.count { !it.complete() && (it.paused || it.failed) }
     val savedCount = allJobs.count { it.complete() }
+    val totalSpeed = remember(tick) { library.totalSpeedBytesPerSec() }
 
     AmbientScaffold {
-        Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             ComposeTopBar(
                 title = if (savedOnly) t("My Files", "मेरी फ़ाइलें") else t("Downloads", "डाउनलोड"),
                 subtitle = t(
@@ -91,7 +91,7 @@ fun DownloadsComposeScreen(
                             Toast.makeText(ctx, t("System downloads unavailable", "सिस्टम डाउनलोड उपलब्ध नहीं"), Toast.LENGTH_SHORT).show()
                         }
                     }) {
-                        Text(t("System", "सिस्टम"), color = BrandPalette.Cyan, fontSize = 12.sp)
+                        Text(t("System", "सिस्टम"), color = c.cyanText, fontSize = 12.sp)
                     }
                 }
             )
@@ -107,6 +107,45 @@ fun DownloadsComposeScreen(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 height = 42.dp
             )
+
+            if (!savedOnly && (activeCount > 0 || pausedCount > 0)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val speedText = if (totalSpeed > 0L) {
+                        "⚡ 6T · ${Formatter.formatShortFileSize(ctx, totalSpeed)}/s"
+                    } else {
+                        "⚡ 6T · ${t("Ready", "तैयार")}"
+                    }
+                    StatusPill(speedText, if (totalSpeed > 0L) BrandPalette.Emerald else BrandPalette.Cyan)
+                    Spacer(Modifier.weight(1f))
+                    if (activeCount > 0) {
+                        OutlinedButton(
+                            onClick = { library.pauseAll(); tick++ },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.height(34.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(t("Pause All", "सभी रोकें"), color = c.orangeText, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    if (pausedCount > 0) {
+                        OutlinedButton(
+                            onClick = { library.resumeAll(); tick++ },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.height(34.dp),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(t("Resume All", "सभी चलाएँ"), color = c.emeraldText, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
 
             // Search + Folder Filter Chips
             OutlinedTextField(
@@ -215,7 +254,7 @@ fun DownloadsComposeScreen(
             containerColor = c.surfaceElevated,
             title = { Text(job.displayName, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                ScrollableDialogBody {
                     if (job.complete()) {
                         ActionMenuRow(t("Rename / Set Folder", "नाम बदलें / फ़ोल्डर")) {
                             renameJob = job
@@ -260,7 +299,7 @@ fun DownloadsComposeScreen(
             containerColor = c.surfaceElevated,
             title = { Text(t("Organize File", "फ़ाइल व्यवस्थित करें"), color = c.text) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ScrollableDialogBody {
                     OutlinedTextField(value = newName, onValueChange = { newName = it }, singleLine = true, label = { Text(t("Display name", "नाम")) })
                     OutlinedTextField(value = newFolder, onValueChange = { newFolder = it }, singleLine = true, label = { Text(t("Folder (optional)", "फ़ोल्डर")) })
                 }
@@ -278,30 +317,6 @@ fun DownloadsComposeScreen(
                 }) { Text(t("Save", "सहेजें"), color = c.accent, fontWeight = FontWeight.Bold) }
             }
         )
-    }
-}
-
-@Composable
-private fun SegmentedTab(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val c = LocalBrowserOsColors.current
-    val bg by animateColorAsState(if (selected) c.accent.copy(alpha = 0.22f) else Color.Transparent, label = "segBg")
-    Surface(
-        modifier = modifier
-            .height(40.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(10.dp),
-        color = bg,
-        border = if (selected) BorderStroke(1.dp, c.accent.copy(alpha = 0.6f)) else null
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = label,
-                color = if (selected) c.accent else c.textMuted,
-                fontSize = 13.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-            )
-        }
     }
 }
 
@@ -383,7 +398,7 @@ private fun DownloadItemCard(
                 Box(modifier = Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
                     Text(
                         text = actionLabel,
-                        color = if (done) BrandPalette.Emerald else c.text,
+                        color = if (done) c.emeraldText else c.text,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold
                     )

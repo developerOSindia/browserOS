@@ -3,7 +3,6 @@ package `in`.devos.browser.ui.compose
 import android.content.Context
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -11,7 +10,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -19,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import `in`.devos.browser.Policy
 import `in`.devos.browser.R
+import `in`.devos.browser.privacy.FilterSubscriptionManager
 import `in`.devos.browser.storage.DevOsDb
 
 @Composable
@@ -50,6 +49,15 @@ fun PrivacyShieldComposeScreen(
     var noHistory by remember { mutableStateOf(appPrefs.getBoolean("no_history_tracking", true)) }
     var showDomainsDialog by remember { mutableStateOf(false) }
     var customDomains by remember { mutableStateOf(Policy.userBlockDomains().sorted()) }
+    val subscriptions = remember { Policy.subscriptions() }
+    val activeSubs = remember(showDomainsDialog) { subscriptions.allActive() }
+    val subRulesCount = remember(activeSubs) { activeSubs.values.sumOf { it.domains.size } }
+    val siteLevel = remember(currentHost, shield, strict, allowSite) {
+        if (currentHost.isBlank()) null
+        else if (allowSite || !shield) FilterSubscriptionManager.ProtectionLevel.OFF
+        else if (strict) FilterSubscriptionManager.ProtectionLevel.STRICT
+        else subscriptions.getSiteProtection(currentHost)
+    }
 
     val heroColor by animateColorAsState(
         if (shield) BrandPalette.Emerald else BrandPalette.Orange,
@@ -57,7 +65,7 @@ fun PrivacyShieldComposeScreen(
     )
 
     AmbientScaffold {
-        Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             ComposeTopBar(
                 title = t("Privacy Shield", "प्राइवेसी शील्ड"),
                 subtitle = if (currentHost.isNotBlank()) currentHost else t("HaGeZi + Popup Guard + Zero History", "विज्ञापन, पॉपअप और ज़ीरो हिस्ट्री"),
@@ -90,7 +98,17 @@ fun PrivacyShieldComposeScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = t("100,899+ domains · Zero telemetry", "100,899+ डोमेन · ज़ीरो ट्रैकिंग"),
+                                    text = if (siteLevel != null) {
+                                        t(
+                                            "100,899+ domains · Site: ${siteLevel.name} · ${activeSubs.size} sub(s)",
+                                            "100,899+ डोमेन · साइट: ${siteLevel.name}"
+                                        )
+                                    } else {
+                                        t(
+                                            "100,899+ domains · ${activeSubs.size} filter sub(s) · Zero telemetry",
+                                            "100,899+ डोमेन · ज़ीरो ट्रैकिंग"
+                                        )
+                                    },
                                     color = c.textMuted,
                                     fontSize = 11.5.sp,
                                     maxLines = 1
@@ -205,8 +223,15 @@ fun PrivacyShieldComposeScreen(
                             TintedIconBadge(R.drawable.plus, BrandPalette.Cyan)
                             Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(t("Custom Blocked Domains", "कस्टम ब्लॉक डोमेन"), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                                Text(t("${customDomains.size} custom domain rule(s) active", "${customDomains.size} नियम सक्रिय"), color = c.textMuted, fontSize = 12.sp)
+                                Text(t("Custom Blocked Domains & Lists", "कस्टम ब्लॉक डोमेन व सूचियाँ"), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    t(
+                                        "${customDomains.size} custom rule(s) · ${activeSubs.size} sub(s) ($subRulesCount rules)",
+                                        "${customDomains.size} नियम सक्रिय · ${activeSubs.size} सूची"
+                                    ),
+                                    color = c.textMuted,
+                                    fontSize = 12.sp
+                                )
                             }
                             StatusPill(t("Manage", "प्रबंधित"), BrandPalette.Cyan)
                         }
@@ -224,6 +249,14 @@ fun PrivacyShieldComposeScreen(
                             DevOsDb.get(ctx).replaceTabs(emptyList())
                             ctx.getSharedPreferences("player_positions", Context.MODE_PRIVATE).edit().clear().apply()
                         }
+                        if (currentHost.isNotBlank()) {
+                            val nextLevel = when {
+                                allowSite || !shield -> FilterSubscriptionManager.ProtectionLevel.OFF
+                                strict -> FilterSubscriptionManager.ProtectionLevel.STRICT
+                                else -> FilterSubscriptionManager.ProtectionLevel.BALANCED
+                            }
+                            subscriptions.setSiteProtection(currentHost, nextLevel)
+                        }
                         onApply(shield, popupBlock, strict, allowSite)
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -239,7 +272,23 @@ fun PrivacyShieldComposeScreen(
             containerColor = c.surfaceElevated,
             title = { Text(t("Custom Blocked Domains", "कस्टम ब्लॉक डोमेन"), color = c.text, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ScrollableDialogBody {
+                    if (activeSubs.isNotEmpty()) {
+                        Text(
+                            t("Active Filter Subscriptions (${activeSubs.size})", "सक्रिय फ़िल्टर सूचियाँ (${activeSubs.size})"),
+                            color = c.cyanText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        activeSubs.values.forEach { snap ->
+                            Text(
+                                "• ${snap.subscriptionId} (v${snap.version}) · ${snap.domains.size} domains",
+                                color = c.textMuted,
+                                fontSize = 11.5.sp
+                            )
+                        }
+                        HorizontalDivider(color = c.border, modifier = Modifier.padding(vertical = 4.dp))
+                    }
                     OutlinedTextField(
                         value = newDomain,
                         onValueChange = { newDomain = it },
@@ -262,7 +311,7 @@ fun PrivacyShieldComposeScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) { Text(t("Add Domain", "डोमेन जोड़ें")) }
 
-                    customDomains.take(8).forEach { dom ->
+                    customDomains.forEach { dom ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
@@ -298,31 +347,8 @@ private fun StatTile(value: String, label: String, color: Color, modifier: Modif
         border = BorderStroke(1.dp, c.border)
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            Text(value, color = color, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text(value, color = adaptiveTextColor(color, c.isDark), fontSize = 26.sp, fontWeight = FontWeight.Bold)
             Text(label, color = c.textMuted, fontSize = 11.5.sp)
-        }
-    }
-}
-
-@Composable
-private fun PresetChip(label: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val c = LocalBrowserOsColors.current
-    Surface(
-        modifier = modifier
-            .height(40.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        color = if (selected) c.accent.copy(alpha = 0.2f) else c.surface,
-        border = BorderStroke(1.dp, if (selected) c.accent else c.border)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = label,
-                color = if (selected) c.accent else c.textMuted,
-                fontSize = 13.sp,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-            )
         }
     }
 }

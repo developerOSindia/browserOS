@@ -1,10 +1,33 @@
 package in.devos.browser.agent;
 
+import java.util.*;
+import java.util.regex.Pattern;
+
 /**
  * Orchestrates: Goal -> Planner -> PermissionGateway -> Approval -> Executor -> Memory -> Report.
  * Fully decoupled from Android UI so it can be unit-tested deterministically on JVM.
  */
 public final class AgentController {
+    private static final Set<String> OBSERVATION_TOOLS = new HashSet<>(Arrays.asList(
+        "read_page", "extract_links", "extract_table", "open_url", "search_web"
+    ));
+
+    private static final Set<String> SAFE_RESEARCH_LOCAL_TOOLS = new HashSet<>(Arrays.asList(
+        "export_report", "create_note", "save_article"
+    ));
+
+    private static final List<String> INJECTION_MARKERS = Arrays.asList(
+        "<<<", ">>>", "<system>", "</system>", "[inst]", "<<sys>>",
+        "ignore previous", "disregard previous", "override instructions"
+    );
+
+    private static final Pattern WHITESPACE_RUN = Pattern.compile("\\s+");
+    private static final Pattern WS_LT = Pattern.compile("\\s*<\\s*");
+    private static final Pattern WS_LT_SLASH = Pattern.compile("</\\s*");
+    private static final Pattern WS_GT = Pattern.compile("\\s*>\\s*");
+    private static final Pattern WS_LBRACK = Pattern.compile("\\s*\\[\\s*");
+    private static final Pattern WS_LBRACK_SLASH = Pattern.compile("\\[/\\s*");
+    private static final Pattern WS_RBRACK = Pattern.compile("\\s*\\]\\s*");
     public interface Planner {
         AgentAction nextAction(String goal, AgentMode mode, ToolRegistry registry, AgentMemory memory) throws Exception;
     }
@@ -99,16 +122,24 @@ public final class AgentController {
                     continue;
                 }
 
-                if (decision.verdict == PermissionGateway.Verdict.REQUIRE_APPROVAL) {
+                String taintReason = taintGuardReason(mode, tool, action, memory);
+                boolean requireApproval = decision.verdict == PermissionGateway.Verdict.REQUIRE_APPROVAL || taintReason != null;
+                String approvalReason = taintReason != null ? taintReason : decision.reason;
+
+                if (taintReason != null) {
+                    audit.record(action.tool, riskName, "TAINT_GUARD", taintReason);
+                }
+
+                if (requireApproval) {
                     notifyStep(step + 1, "Awaiting approval for " + action.tool);
-                    boolean ok = approval != null && approval.requestApproval(tool, action, decision.reason);
+                    boolean ok = approval != null && approval.requestApproval(tool, action, approvalReason);
                     if (!ok) {
                         audit.record(action.tool, riskName, "REJECTED", "User denied approval");
                         memory.recordAction(action, "REJECTED BY USER");
                         step++;
                         continue;
                     }
-                    audit.record(action.tool, riskName, "APPROVED", decision.reason);
+                    audit.record(action.tool, riskName, "APPROVED", approvalReason);
                 } else {
                     audit.record(action.tool, riskName, "ALLOW", decision.reason);
                 }
@@ -118,7 +149,12 @@ public final class AgentController {
                 }
                 notifyStep(step + 1, "Running " + action.tool + "…");
                 String output = executor.execute(action, memory);
-                memory.recordAction(action, output);
+                if (mode == AgentMode.RESEARCH && OBSERVATION_TOOLS.contains(action.tool)) {
+                    String sourceUrl = action.args.get("url");
+                    memory.recordUntrustedObservation(action, sourceUrl, output);
+                } else {
+                    memory.recordAction(action, output);
+                }
                 step++;
             }
 
@@ -132,6 +168,53 @@ public final class AgentController {
             audit.record("agent", "LOW", "ERROR", msg);
             return new Result("failed", "Agent error: " + msg, step, memory);
         }
+    }
+
+    private static String taintGuardReason(AgentMode mode, AgentTool tool, AgentAction action, AgentMemory memory) {
+        if (mode != AgentMode.RESEARCH || !memory.hasUntrustedData() || tool == null) {
+            return null;
+        }
+        if (tool.riskLevel == RiskLevel.MEDIUM && !SAFE_RESEARCH_LOCAL_TOOLS.contains(tool.name)) {
+            return "Taint guard requires approval for medium-risk tool " + tool.name + " after reading untrusted webpage data";
+        }
+        if (("open_url".equals(tool.name) || "request_download".equals(tool.name)) && containsInjectionMarker(action)) {
+            return "Taint guard detected prompt-injection or delimiter marker in " + tool.name;
+        }
+        return null;
+    }
+
+    private static boolean containsInjectionMarker(AgentAction action) {
+        if (hasMarker(action.thought)) return true;
+        for (Map.Entry<String, String> entry : action.args.entrySet()) {
+            if (hasMarker(entry.getKey()) || hasMarker(entry.getValue())) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasMarker(String raw) {
+        if (raw == null || raw.isEmpty()) return false;
+        StringBuilder cleaned = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c == '\t' || c == '\n' || c == '\r' || c == '\f') {
+                cleaned.append(' ');
+            } else if (c < 0x20 || c == 0x7F) {
+                continue;
+            } else {
+                cleaned.append(c);
+            }
+        }
+        String normalized = WHITESPACE_RUN.matcher(cleaned.toString().toLowerCase(Locale.ROOT)).replaceAll(" ");
+        String collapsed = WS_LT.matcher(normalized).replaceAll("<");
+        collapsed = WS_LT_SLASH.matcher(collapsed).replaceAll("</");
+        collapsed = WS_GT.matcher(collapsed).replaceAll(">");
+        collapsed = WS_LBRACK.matcher(collapsed).replaceAll("[");
+        collapsed = WS_LBRACK_SLASH.matcher(collapsed).replaceAll("[/");
+        collapsed = WS_RBRACK.matcher(collapsed).replaceAll("]");
+        for (String marker : INJECTION_MARKERS) {
+            if (normalized.contains(marker) || collapsed.contains(marker)) return true;
+        }
+        return false;
     }
 
     private void notifyStep(int step, String msg) {

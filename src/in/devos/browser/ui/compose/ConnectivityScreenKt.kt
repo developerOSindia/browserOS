@@ -94,7 +94,7 @@ fun ConnectivityComposeScreen(
     )
 
     AmbientScaffold {
-        Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             ComposeTopBar(
                 title = t("Devices, Sync & Profiles", "डिवाइस, सिंक व प्रोफ़ाइल"),
                 subtitle = t("Honest status for Drop, WebDAV, Mesh & isolation", "ड्रॉप, सिंक और अलगाव की स्पष्ट स्थिति"),
@@ -138,7 +138,11 @@ fun ConnectivityComposeScreen(
             onDismissRequest = { selected = null },
             containerColor = c.surfaceElevated,
             title = { Text(entry.title, color = c.text, fontWeight = FontWeight.Bold) },
-            text = { Text(entry.detail, color = c.textMuted, fontSize = 13.5.sp, lineHeight = 20.sp) },
+            text = {
+                ScrollableDialogBody {
+                    Text(entry.detail, color = c.textMuted, fontSize = 13.5.sp, lineHeight = 20.sp)
+                }
+            },
             confirmButton = {
                 TextButton(onClick = { selected = null }) {
                     Text(t("OK", "ठीक है"), color = c.accent, fontWeight = FontWeight.SemiBold)

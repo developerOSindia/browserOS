@@ -65,7 +65,7 @@ fun SettingsComposeScreen(
     fun matches(text: String) = q.isEmpty() || text.lowercase(Locale.ROOT).contains(q)
 
     AmbientScaffold {
-        Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             ComposeTopBar(
                 title = t("Settings", "सेटिंग्स"),
                 subtitle = t("Themes, privacy, search & storage", "थीम, गोपनीयता, सर्च व स्टोरेज"),
@@ -353,7 +353,7 @@ fun SettingsComposeScreen(
             containerColor = c.surfaceElevated,
             title = { Text(t("Search Engine", "सर्च इंजन"), color = c.text, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                ScrollableDialogBody {
                     PrivacyEngine.SEARCH_ENGINES.forEachIndexed { idx, row ->
                         Row(
                             modifier = Modifier
@@ -398,7 +398,7 @@ fun SettingsComposeScreen(
                             customError = t("Must be public HTTPS URL containing {query}", "सार्वजनिक HTTPS URL जिसमें {query} हो")
                         }
                     }) {
-                        Text(t("Use Custom URL", "कस्टम URL चुनें"), color = BrandPalette.Cyan, fontWeight = FontWeight.SemiBold)
+                        Text(t("Use Custom URL", "कस्टम URL चुनें"), color = c.cyanText, fontWeight = FontWeight.SemiBold)
                     }
                 }
             },
@@ -415,7 +415,11 @@ fun SettingsComposeScreen(
             onDismissRequest = { confirmClearKeys = false },
             containerColor = c.surfaceElevated,
             title = { Text(t("Clear AI API keys?", "AI कुंजियाँ हटाएँ?"), color = c.text) },
-            text = { Text(t("Removes all Keystore-encrypted API keys from this device.", "सभी एन्क्रिप्टेड कुंजियाँ हटा दी जाएँगी।"), color = c.textMuted) },
+            text = {
+                ScrollableDialogBody {
+                    Text(t("Removes all Keystore-encrypted API keys from this device.", "सभी एन्क्रिप्टेड कुंजियाँ हटा दी जाएँगी।"), color = c.textMuted)
+                }
+            },
             dismissButton = { TextButton(onClick = { confirmClearKeys = false }) { Text(t("Cancel", "रद्द करें"), color = c.textMuted) } },
             confirmButton = {
                 TextButton(onClick = {
@@ -432,7 +436,11 @@ fun SettingsComposeScreen(
             onDismissRequest = { confirmClearData = false },
             containerColor = c.surfaceElevated,
             title = { Text(t("Clear browsing data?", "डेटा साफ़ करें?"), color = c.text) },
-            text = { Text(t("Clears history, saved tabs, cookies, and watch positions.", "इतिहास, टैब, कुकीज़ और वॉच पोजीशन मिट जाएँगी।"), color = c.textMuted) },
+            text = {
+                ScrollableDialogBody {
+                    Text(t("Clears history, saved tabs, cookies, and watch positions.", "इतिहास, टैब, कुकीज़ और वॉच पोजीशन मिट जाएँगी।"), color = c.textMuted)
+                }
+            },
             dismissButton = { TextButton(onClick = { confirmClearData = false }) { Text(t("Cancel", "रद्द करें"), color = c.textMuted) } },
             confirmButton = {
                 TextButton(onClick = {

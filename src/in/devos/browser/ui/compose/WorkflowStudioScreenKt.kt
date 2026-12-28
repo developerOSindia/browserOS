@@ -43,7 +43,7 @@ fun WorkflowStudioComposeScreen(
     }
 
     AmbientScaffold {
-        Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             ComposeTopBar(
                 title = t("Automation Studio", "ऑटोमेशन स्टूडियो"),
                 subtitle = t("Declarative workflows · Dry-run simulation", "ड्राई-रन सिमुलेशन व अनुमति जाँच"),
@@ -78,7 +78,7 @@ fun WorkflowStudioComposeScreen(
                         Spacer(Modifier.height(3.dp))
                         Text(
                             t("Trigger: ${wf.trigger.name} · max interval ${wf.intervalMinutes}m", "ट्रिगर: ${wf.trigger.name} · ${wf.intervalMinutes}m"),
-                            color = BrandPalette.Cyan,
+                            color = c.cyanText,
                             fontSize = 11.5.sp
                         )
                         Spacer(Modifier.height(8.dp))
@@ -113,7 +113,11 @@ fun WorkflowStudioComposeScreen(
             onDismissRequest = { dialogResult = null },
             containerColor = c.surfaceElevated,
             title = { Text(title, color = c.text, fontWeight = FontWeight.Bold) },
-            text = { Text(body, color = c.textMuted, fontSize = 13.sp, lineHeight = 19.sp) },
+            text = {
+                ScrollableDialogBody {
+                    Text(body, color = c.textMuted, fontSize = 13.sp, lineHeight = 19.sp)
+                }
+            },
             dismissButton = { TextButton(onClick = { dialogResult = null }) { Text(t("Close", "बंद करें"), color = c.textMuted) } },
             confirmButton = {
                 TextButton(onClick = {

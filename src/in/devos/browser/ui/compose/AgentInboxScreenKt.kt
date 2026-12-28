@@ -33,7 +33,7 @@ fun AgentInboxComposeScreen(
     val unread = remember(refreshTick) { inbox.unreadCount() }
 
     AmbientScaffold {
-        Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             ComposeTopBar(
                 title = t("Agent Inbox", "एजेंट इनबॉक्स"),
                 subtitle = "$unread ${t("unread", "अपठित")}",

@@ -406,7 +406,7 @@ fun AiChatComposeScreen(
                             if (!embeddedLoaded) {
                                 Spacer(Modifier.height(12.dp))
                                 TextButton(onClick = onOpenModels) {
-                                    Text(t("Open Local AI Models (11 GGUF) →", "लोकल AI मॉडल खोलें →"), color = BrandPalette.Orange, fontWeight = FontWeight.Bold)
+                                    Text(t("Open Local AI Models (11 GGUF) →", "लोकल AI मॉडल खोलें →"), color = c.orangeText, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -601,7 +601,7 @@ fun AiChatComposeScreen(
             containerColor = c.surfaceElevated,
             title = { Text(kind.label(hindi), color = c.text, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ScrollableDialogBody {
                     if (kind == AiProvider.Kind.CLOUDFLARE) {
                         OutlinedTextField(value = accountText, onValueChange = { accountText = it }, singleLine = true, label = { Text("Account ID") })
                     }
@@ -684,7 +684,7 @@ private fun ChatBubbleItem(msg: ChatMessage, onCopy: () -> Unit) {
                     }
                     Text(
                         text = "Copy",
-                        color = BrandPalette.Cyan,
+                        color = c.cyanText,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clickable(onClick = onCopy)

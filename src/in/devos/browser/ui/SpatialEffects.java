@@ -153,15 +153,6 @@ public final class SpatialEffects {
         return layers;
     }
 
-    /** Backward-compatible helper when a GradientDrawable type is required explicitly. */
-    public static GradientDrawable glassShape(int fillColor, int borderColor, float radiusPx, int strokePx) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(fillColor);
-        d.setCornerRadius(radiusPx);
-        d.setStroke(strokePx, borderColor);
-        return d;
-    }
-
     /**
      * Deep obsidian/frosted spatial backdrop with soft ambient radial glow orbs
      * (Signal Red, Flame Orange, Electric Cyan) giving layered 3D depth.

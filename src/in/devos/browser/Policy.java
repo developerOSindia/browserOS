@@ -1,5 +1,6 @@
 package in.devos.browser;
 
+import in.devos.browser.privacy.FilterSubscriptionManager;
 import java.net.URI;
 import java.util.Locale;
 
@@ -22,6 +23,11 @@ public final class Policy {
 
     private static volatile java.util.Set<String> domains;
     private static final java.util.Set<String> userBlocked = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+    private static final FilterSubscriptionManager SUBSCRIPTIONS = new FilterSubscriptionManager();
+
+    public static FilterSubscriptionManager subscriptions() {
+        return SUBSCRIPTIONS;
+    }
 
     public static boolean isValidBlockDomain(String domain) {
         if (domain == null) return false;
@@ -84,6 +90,7 @@ public final class Policy {
                 }
             }
         }
+        if (SUBSCRIPTIONS.isBlockedDomain(h)) return true;
         if (domains != null) {
             while (true) {
                 if (domains.contains(h)) return true;
@@ -93,6 +100,16 @@ public final class Policy {
             }
         }
         return false;
+    }
+
+    public static boolean blockedForSite(String targetHost, String pageHost) {
+        FilterSubscriptionManager.ProtectionLevel level = SUBSCRIPTIONS.getSiteProtection(pageHost);
+        if (level == FilterSubscriptionManager.ProtectionLevel.OFF) return false;
+        return blocked(targetHost);
+    }
+
+    public static boolean isStrictForSite(String pageHost) {
+        return SUBSCRIPTIONS.getSiteProtection(pageHost) == FilterSubscriptionManager.ProtectionLevel.STRICT;
     }
 
     static String secure(String raw) {

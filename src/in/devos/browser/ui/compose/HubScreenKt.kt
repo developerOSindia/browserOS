@@ -140,7 +140,7 @@ fun HubComposeScreen(
     }
 
     AmbientScaffold {
-        Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             ComposeTopBar(
                 title = t("browserOS Hub", "browserOS हब"),
                 subtitle = t("Free · No account · Real metadata only", "निःशुल्क · कोई खाता नहीं · वास्तविक मेटाडेटा"),

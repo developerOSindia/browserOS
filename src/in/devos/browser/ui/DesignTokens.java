@@ -1,14 +1,11 @@
 package in.devos.browser.ui;
 
 import android.content.Context;
-import android.graphics.Typeface;
+import android.content.res.ColorStateList;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.content.res.ColorStateList;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.View;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
@@ -97,22 +94,5 @@ public final class DesignTokens {
         btn.setBackground(interactiveCard(
             ctx, theme.surface, theme.border, theme.isDark() ? 0x26ffffff : 0x18000000, RADIUS_MD));
         return btn;
-    }
-
-    /** Creates a clean vertical card container using M3 spacing tokens. */
-    public static LinearLayout glassSection(Context ctx, Theme theme, float radiusDp) {
-        LinearLayout box = new LinearLayout(ctx);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(ctx, SPACE_LG), dp(ctx, SPACE_LG), dp(ctx, SPACE_LG), dp(ctx, SPACE_LG));
-        box.setBackground(SpatialEffects.glassCard(
-            theme.surface, theme.border, dp(ctx, radiusDp), Math.max(1, dp(ctx, 0.75f))));
-        return box;
-    }
-
-    /** Ensures any view meets the accessible 48dp minimum tap target. */
-    public static void ensureTouchTarget(Context ctx, View view) {
-        int min = dp(ctx, MIN_TOUCH_DP);
-        view.setMinimumWidth(min);
-        view.setMinimumHeight(min);
     }
 }

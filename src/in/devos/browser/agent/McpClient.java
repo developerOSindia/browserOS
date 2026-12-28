@@ -13,22 +13,46 @@ import org.json.*;
  * - Never executes stdio/shell commands on Android.
  */
 public final class McpClient {
+    private static final int CONNECT_TIMEOUT_MS = 10_000;
+    private static final int READ_TIMEOUT_MS = 20_000;
+
     public static final class ServerConfig {
         public final String name;
         public final String endpointUrl;
         public final String bearerToken;
+        final boolean invalidHeaderChars;
 
         public ServerConfig(String name, String endpointUrl, String bearerToken) {
+            this.invalidHeaderChars = containsCrLfOrNull(name) || containsCrLfOrNull(bearerToken);
             this.name = name == null ? "" : name.trim();
             this.endpointUrl = endpointUrl == null ? "" : endpointUrl.trim();
             this.bearerToken = bearerToken == null ? "" : bearerToken.trim();
         }
     }
 
-    public static JSONArray listTools(ServerConfig server) throws Exception {
+    private static boolean containsCrLfOrNull(String s) {
+        if (s == null) return false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\r' || c == '\n' || c == '\0') return true;
+        }
+        return false;
+    }
+
+    private static void validateServerConfig(ServerConfig server) throws IOException {
+        if (server == null) {
+            throw new IOException("MCP server config is required");
+        }
+        if (server.invalidHeaderChars || containsCrLfOrNull(server.bearerToken) || containsCrLfOrNull(server.name)) {
+            throw new IOException("Invalid MCP bearer token");
+        }
         if (!PrivacyEngine.isPublicHttpsUrl(server.endpointUrl)) {
             throw new IOException("MCP endpoint must be a public HTTPS URL");
         }
+    }
+
+    public static JSONArray listTools(ServerConfig server) throws Exception {
+        validateServerConfig(server);
         JSONObject req = new JSONObject()
             .put("jsonrpc", "2.0")
             .put("id", 1)
@@ -40,9 +64,7 @@ public final class McpClient {
     }
 
     public static JSONObject callTool(ServerConfig server, String toolName, JSONObject arguments) throws Exception {
-        if (!PrivacyEngine.isPublicHttpsUrl(server.endpointUrl)) {
-            throw new IOException("MCP endpoint must be a public HTTPS URL");
-        }
+        validateServerConfig(server);
         JSONObject req = new JSONObject()
             .put("jsonrpc", "2.0")
             .put("id", 2)
@@ -54,6 +76,7 @@ public final class McpClient {
     }
 
     private static JSONObject postJsonRpc(ServerConfig server, JSONObject payload) throws Exception {
+        validateServerConfig(server);
         URI uri = URI.create(server.endpointUrl);
         URL url = uri.toURL();
         if (uri.getHost() == null || !uri.getHost().equalsIgnoreCase(url.getHost())) {
@@ -75,14 +98,17 @@ public final class McpClient {
         javax.net.ssl.HttpsURLConnection c = (javax.net.ssl.HttpsURLConnection) url.openConnection(Proxy.NO_PROXY);
         final javax.net.ssl.SSLSocketFactory baseFactory = javax.net.ssl.HttpsURLConnection.getDefaultSSLSocketFactory();
         c.setSSLSocketFactory(new PinnedHostSocketFactory(baseFactory, host, pinned));
-        c.setConnectTimeout(10_000);
-        c.setReadTimeout(20_000);
+        c.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        c.setReadTimeout(READ_TIMEOUT_MS);
         c.setInstanceFollowRedirects(false);
         c.setDoOutput(true);
         c.setRequestMethod("POST");
         c.setRequestProperty("Content-Type", "application/json");
         c.setRequestProperty("Accept", "application/json");
         if (!server.bearerToken.isEmpty()) {
+            if (containsCrLfOrNull(server.bearerToken)) {
+                throw new IOException("Invalid MCP bearer token");
+            }
             c.setRequestProperty("Authorization", "Bearer " + server.bearerToken);
         }
         try {
@@ -125,6 +151,7 @@ public final class McpClient {
 
         @Override
         public Socket createSocket(Socket s, String host, int port, boolean autoClose) throws IOException {
+            if (!expectedHost.equalsIgnoreCase(host)) throw new IOException("Unexpected TLS host: " + host);
             return delegate.createSocket(s, host, port, autoClose);
         }
 
@@ -132,8 +159,8 @@ public final class McpClient {
         public Socket createSocket(String host, int port) throws IOException {
             if (!expectedHost.equalsIgnoreCase(host)) throw new IOException("Unexpected redirect host: " + host);
             Socket raw = new Socket();
-            raw.connect(new InetSocketAddress(pinnedAddress, port), 10_000);
-            return delegate.createSocket(raw, host, port, true);
+            raw.connect(new InetSocketAddress(pinnedAddress, port), CONNECT_TIMEOUT_MS);
+            return delegate.createSocket(raw, expectedHost, port, true);
         }
 
         @Override
@@ -141,18 +168,23 @@ public final class McpClient {
             if (!expectedHost.equalsIgnoreCase(host)) throw new IOException("Unexpected redirect host: " + host);
             Socket raw = new Socket();
             raw.bind(new InetSocketAddress(localHost, localPort));
-            raw.connect(new InetSocketAddress(pinnedAddress, port), 10_000);
-            return delegate.createSocket(raw, host, port, true);
+            raw.connect(new InetSocketAddress(pinnedAddress, port), CONNECT_TIMEOUT_MS);
+            return delegate.createSocket(raw, expectedHost, port, true);
         }
 
         @Override
         public Socket createSocket(InetAddress address, int port) throws IOException {
-            return delegate.createSocket(pinnedAddress, port);
+            Socket raw = new Socket();
+            raw.connect(new InetSocketAddress(pinnedAddress, port), CONNECT_TIMEOUT_MS);
+            return delegate.createSocket(raw, expectedHost, port, true);
         }
 
         @Override
         public Socket createSocket(InetAddress address, int port, InetAddress localAddress, int localPort) throws IOException {
-            return delegate.createSocket(pinnedAddress, port, localAddress, localPort);
+            Socket raw = new Socket();
+            raw.bind(new InetSocketAddress(localAddress, localPort));
+            raw.connect(new InetSocketAddress(pinnedAddress, port), CONNECT_TIMEOUT_MS);
+            return delegate.createSocket(raw, expectedHost, port, true);
         }
     }
 }

@@ -47,7 +47,6 @@ public final class Theme {
     public final int textMuted;
     public final int border;
     public final int homeTop;
-    public final int homeTopPrivate;
 
     private Theme(int mode, int accentIdx) {
         this.mode = mode;
@@ -60,7 +59,6 @@ public final class Theme {
             textMuted = 0xff9aa4b8;
             border = 0x33ffffff;
             homeTop = 0xff1f0b0b;
-            homeTopPrivate = 0xff061a20;
         } else if (mode == MODE_DARK) {
             bg = 0xff0d111a;
             surface = 0xd8181d29;
@@ -69,7 +67,6 @@ public final class Theme {
             textMuted = 0xffa6b0c3;
             border = 0x2effffff;
             homeTop = 0xff2a110d;
-            homeTopPrivate = 0xff08222a;
         } else {
             bg = 0xfff2f4f8;
             surface = 0xe8ffffff;
@@ -78,12 +75,19 @@ public final class Theme {
             textMuted = 0xff5a6275;
             border = 0x1a000000;
             homeTop = 0xffffe8e0;
-            homeTopPrivate = 0xffe0f7fb;
         }
     }
 
     public boolean isDark() {
         return mode != MODE_LIGHT;
+    }
+
+    public int adaptiveColor(int color) {
+        if (isDark()) return color;
+        if (color == BRAND_CYAN) return 0xff006e7f;
+        if (color == BRAND_ORANGE) return 0xffb84a00;
+        if (color == 0xff10b981) return 0xff046c4e;
+        return color;
     }
 
     public int dialogTheme() {

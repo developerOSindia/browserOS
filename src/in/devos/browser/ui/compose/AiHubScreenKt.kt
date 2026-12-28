@@ -196,7 +196,7 @@ fun AiHubComposeScreen(
     )
 
     AmbientScaffold {
-        Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             ComposeTopBar(
                 title = t("AI Workspace", "AI वर्कस्पेस"),
                 subtitle = t("On-device AI, agents, MCP, skills & pulse", "ऑफ़लाइन AI, एजेंट, MCP व टूल्स"),
@@ -243,7 +243,11 @@ fun AiHubComposeScreen(
             onDismissRequest = { dialogTitle = null },
             containerColor = c.surfaceElevated,
             title = { Text(title, color = c.text, fontWeight = FontWeight.Bold) },
-            text = { Text(dialogBody, color = c.textMuted, fontSize = 13.sp, lineHeight = 19.sp) },
+            text = {
+                ScrollableDialogBody {
+                    Text(dialogBody, color = c.textMuted, fontSize = 13.sp, lineHeight = 19.sp)
+                }
+            },
             dismissButton = if (dialogActionLabel != null) {
                 { TextButton(onClick = { dialogTitle = null }) { Text(t("Close", "बंद करें"), color = c.textMuted) } }
             } else null,
@@ -271,7 +275,7 @@ fun AiHubComposeScreen(
             containerColor = c.surfaceElevated,
             title = { Text(t("browserOS Lab", "browserOS लैब"), color = c.text, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ScrollableDialogBody {
                     flags.forEach { (key, label) ->
                         val enabled = remember(refresh) { LabFlags.isEnabled(ctx, key) }
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {

@@ -71,7 +71,7 @@ fun DevToolsComposeScreen(
                             val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                             cm?.setPrimaryClip(ClipData.newPlainText("browserOS DevTools", output))
                             Toast.makeText(ctx, t("Copied", "कॉपी हुआ"), Toast.LENGTH_SHORT).show()
-                        }) { Text(t("Copy", "कॉपी"), color = BrandPalette.Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                        }) { Text(t("Copy", "कॉपी"), color = c.cyanText, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                     }
                 }
             )
@@ -137,12 +137,14 @@ fun DevToolsComposeScreen(
             containerColor = c.surfaceElevated,
             title = { Text(t("Regex Tester", "Regex टेस्टर"), color = c.text, fontWeight = FontWeight.Bold) },
             text = {
-                OutlinedTextField(
-                    value = regexPattern,
-                    onValueChange = { regexPattern = it },
-                    singleLine = true,
-                    label = { Text(t("Pattern (e.g. \\d+)", "पैटर्न")) }
-                )
+                ScrollableDialogBody {
+                    OutlinedTextField(
+                        value = regexPattern,
+                        onValueChange = { regexPattern = it },
+                        singleLine = true,
+                        label = { Text(t("Pattern (e.g. \\d+)", "पैटर्न")) }
+                    )
+                }
             },
             dismissButton = { TextButton(onClick = { showRegex = false }) { Text(t("Cancel", "रद्द करें"), color = c.textMuted) } },
             confirmButton = {

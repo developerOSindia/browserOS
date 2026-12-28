@@ -54,7 +54,7 @@ fun KnowledgeComposeScreen(
     }
 
     AmbientScaffold {
-        Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
+        Column(modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             ComposeTopBar(
                 title = t("Knowledge", "नॉलेज लाइब्रेरी"),
                 subtitle = t("Offline FTS4 notes, articles & reports", "ऑफ़लाइन लेख, नोट्स व रिपोर्ट"),
@@ -183,7 +183,7 @@ fun KnowledgeComposeScreen(
             containerColor = c.surfaceElevated,
             title = { Text(t("New Note", "नया नोट"), color = c.text, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ScrollableDialogBody {
                     OutlinedTextField(value = title, onValueChange = { title = it }, singleLine = true, label = { Text(t("Title", "शीर्षक")) })
                     OutlinedTextField(value = body, onValueChange = { body = it }, minLines = 4, maxLines = 8, label = { Text(t("Note text", "विवरण")) })
                 }
@@ -209,7 +209,7 @@ fun KnowledgeComposeScreen(
             text = {
                 Column(modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
                     if (item.url.isNotBlank()) {
-                        Text(item.url, color = BrandPalette.Cyan, fontSize = 11.5.sp)
+                        Text(item.url, color = c.cyanText, fontSize = 11.5.sp)
                         Spacer(Modifier.height(8.dp))
                     }
                     Text(item.body, color = c.text, fontSize = 13.5.sp, lineHeight = 20.sp)
@@ -220,13 +220,13 @@ fun KnowledgeComposeScreen(
                     val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                     cm?.setPrimaryClip(ClipData.newPlainText(item.title, item.body))
                     Toast.makeText(ctx, t("Copied", "कॉपी हुआ"), Toast.LENGTH_SHORT).show()
-                }) { Text(t("Copy", "कॉपी"), color = BrandPalette.Cyan) }
+                }) { Text(t("Copy", "कॉपी"), color = c.cyanText) }
             },
             confirmButton = {
                 Row {
                     if (item.url.startsWith("https://")) {
                         TextButton(onClick = { readingItem = null; onOpenUrl(item.url) }) {
-                            Text(t("Open URL", "खोलें"), color = BrandPalette.Orange, fontWeight = FontWeight.Bold)
+                            Text(t("Open URL", "खोलें"), color = c.orangeText, fontWeight = FontWeight.Bold)
                         }
                     }
                     TextButton(onClick = { readingItem = null }) { Text(t("Close", "बंद करें"), color = c.accent) }

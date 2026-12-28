@@ -7,6 +7,7 @@ import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.app.job.JobService
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -31,6 +32,9 @@ object CronBotScheduler {
     internal const val CHANNEL_ID = "browseros_cron_bot"
 
     @JvmStatic
+    fun jobIdFor(name: String, goal: String): String = "${name.trim()}|${goal.trim()}"
+
+    @JvmStatic
     fun schedule(
         context: Context,
         id: String,
@@ -38,7 +42,8 @@ object CronBotScheduler {
         goal: String,
         intervalMinutes: Int
     ): Boolean {
-        val scheduler = context.getSystemService(JobScheduler::class.java) ?: return false
+        val appCtx = context.applicationContext
+        val scheduler = appCtx.getSystemService(JobScheduler::class.java) ?: return false
         val safeInterval = intervalMinutes.coerceAtLeast(15)
         val jobId = JOB_ID_BASE + (id.hashCode() and 0x7FFF)
         val extras = PersistableBundle().apply {
@@ -46,15 +51,36 @@ object CronBotScheduler {
             putString(EXTRA_GOAL, goal)
             putInt(EXTRA_INTERVAL, safeInterval)
         }
-        val component = ComponentName(context, CronBotJobService::class.java)
+        val component = ComponentName(appCtx, CronBotJobService::class.java)
         val builder = JobInfo.Builder(jobId, component)
             .setExtras(extras)
             .setPeriodic(safeInterval * 60_000L)
-            .setPersisted(false) // Keep zero reboot permissions by default
+            .setPersisted(true)
         if (goal.startsWith("https://", ignoreCase = true)) {
             builder.setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
         }
         return scheduler.schedule(builder.build()) == JobScheduler.RESULT_SUCCESS
+    }
+
+    @JvmStatic
+    fun restoreAll(context: Context): Int {
+        val appCtx = context.applicationContext
+        val noHistory = appCtx.getSharedPreferences("Browser", Context.MODE_PRIVATE)
+            .getBoolean("no_history_tracking", true)
+        if (noHistory) {
+            cancelAll(appCtx)
+            return 0
+        }
+        val tasks = AgentLearningStore(appCtx).listSchedules()
+        var restored = 0
+        for (task in tasks) {
+            if (!task.enabled) continue
+            val id = jobIdFor(task.name, task.goal)
+            if (schedule(appCtx, id, task.name, task.goal, task.intervalMinutes)) {
+                restored++
+            }
+        }
+        return restored
     }
 
     @JvmStatic
@@ -122,6 +148,19 @@ class CronBotJobService : JobService() {
             nm.notify(notifId, notification)
         } catch (_: SecurityException) {
             // POST_NOTIFICATIONS denied — item is still delivered in Agent Inbox.
+        }
+    }
+}
+
+class CronBotBootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context?, intent: Intent?) {
+        val ctx = context ?: return
+        val action = intent?.action ?: return
+        if (action == Intent.ACTION_BOOT_COMPLETED ||
+            action == "android.intent.action.QUICKBOOT_POWERON" ||
+            action == "com.htc.intent.action.QUICKBOOT_POWERON"
+        ) {
+            CronBotScheduler.restoreAll(ctx)
         }
     }
 }

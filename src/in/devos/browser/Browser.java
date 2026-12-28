@@ -1568,7 +1568,7 @@ public class Browser extends Activity {
     }
 
     void openAgent() {
-        new AgentScreen(this, theme, hindi, guest, new AgentScreen.Bridge() {
+        in.devos.browser.ui.compose.AgentHostBridge.register(new AgentScreen.Bridge() {
             @Override public String currentUrl() { return current == null ? "" : (current.getUrl() == null ? "" : current.getUrl()); }
             @Override public String currentTitle() { return current == null ? "" : (current.getTitle() == null ? "" : current.getTitle()); }
             @Override public List<String> listTabs() {
@@ -1596,7 +1596,8 @@ public class Browser extends Activity {
             @Override public void openUrl(String url) { open(cleanUrl(url)); }
             @Override public void searchWeb(String query) { open(searchUrl(query)); }
             @Override public void requestDownload(String url) { confirm(url, "video/*"); }
-        }).show();
+        });
+        startActivity(in.devos.browser.ui.compose.ComposeHostActivity.agentIntent(this, hindi, guest));
     }
 
     void findInPage() {
@@ -1865,38 +1866,239 @@ public class Browser extends Activity {
     }
 
     void showTabs() {
-        List<String> names = new ArrayList<>();
-        names.add(t("+ New tab","+ नया टैब"));
-        if (current != null && current.getUrl() != null && current.getUrl().startsWith("https://")) {
-            names.add(t("⧉ Duplicate current tab","⧉ टैब डुप्लिकेट करें"));
-            names.add(pinnedTabs.contains(current)
-                ? t("📍 Unpin current tab","📍 टैब अनपिन करें")
-                : t("📌 Pin current tab","📌 टैब पिन करें"));
-        }
-        if (!recentlyClosed.isEmpty()) names.add(t("↺ Reopen: ","↺ फिर खोलें: ") + recentlyClosed.peekFirst());
-        int tabStart = names.size();
-        for (WebView w : tabs) {
-            String prefix = pinnedTabs.contains(w) ? "📌 " : "";
-            names.add(prefix + (w.getUrl() == null ? t("Tab","टैब") : w.getUrl()));
-        }
+        Dialog sheet = new Dialog(this);
+        sheet.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(SpatialEffects.glassCard(
+            theme.isDark() ? 0xf50a0e17 : 0xfaf6f7fb, theme.border, dp(26), dp(1)));
+        panel.setPadding(dp(14), dp(10), dp(14), dp(16));
+
+        View grabber = new View(this);
+        grabber.setBackground(round(theme.isDark() ? 0x44FFFFFF : 0x33000000, 3));
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(dp(40), dp(4));
+        glp.gravity = Gravity.CENTER_HORIZONTAL;
+        glp.bottomMargin = dp(10);
+        panel.addView(grabber, glp);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView hdrTitle = new TextView(this);
+        hdrTitle.setText(guest ? t("Private Tabs · ", "निजी टैब · ") + tabs.size()
+            : t("Open Tabs · ", "खुले टैब · ") + tabs.size());
+        hdrTitle.setTextColor(theme.text);
+        hdrTitle.setTextSize(18);
+        hdrTitle.setTypeface(Theme.font(this, true));
+        header.addView(hdrTitle, new LinearLayout.LayoutParams(0, -2, 1));
+
         boolean hasUnpinned = false;
         for (WebView w : tabs) if (!pinnedTabs.contains(w)) { hasUnpinned = true; break; }
-        int closeAllIdx = -1;
         if (hasUnpinned && tabs.size() > 1) {
-            closeAllIdx = names.size();
-            names.add(t("✕ Close all unpinned tabs","✕ अनपिन किए सभी टैब बंद करें"));
+            Button clearBtn = button(t("Clear", "साफ़ करें"), () -> {
+                sheet.dismiss();
+                closeUnpinnedTabs();
+            });
+            clearBtn.setTextSize(12);
+            clearBtn.setTypeface(Theme.font(this, true));
+            clearBtn.setTextColor(Theme.BRAND_RED);
+            clearBtn.setBackgroundColor(Color.TRANSPARENT);
+            SpatialEffects.attachSpringTap(clearBtn, true);
+            header.addView(clearBtn, new LinearLayout.LayoutParams(-2, dp(36)));
         }
-        final int fCloseAllIdx = closeAllIdx;
-        final boolean hasCurActions = current != null && current.getUrl() != null && current.getUrl().startsWith("https://");
-        final int reopenIdx = recentlyClosed.isEmpty() ? -1 : (hasCurActions ? 3 : 1);
-        choose(names,(d,i)->{
-            if (i == 0) home();
-            else if (hasCurActions && i == 1) duplicateCurrentTab();
-            else if (hasCurActions && i == 2) togglePinCurrentTab();
-            else if (i == reopenIdx) open(recentlyClosed.removeFirst());
-            else if (fCloseAllIdx >= 0 && i == fCloseAllIdx) closeUnpinnedTabs();
-            else if (i >= tabStart && i - tabStart < tabs.size()) select(tabs.get(i - tabStart));
+        panel.addView(header, -1, -2);
+
+        if (!recentlyClosed.isEmpty()) {
+            android.widget.HorizontalScrollView rcScroll = new android.widget.HorizontalScrollView(this);
+            rcScroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout rcRow = new LinearLayout(this);
+            String last = recentlyClosed.peekFirst();
+            String lastHost = PrivacyEngine.hostOf(last);
+            addHomeChip(rcRow, "↺ " + (lastHost.isEmpty() ? last : lastHost), Theme.BRAND_CYAN, () -> {
+                sheet.dismiss();
+                if (!recentlyClosed.isEmpty()) open(recentlyClosed.removeFirst());
+            });
+            rcScroll.addView(rcRow);
+            LinearLayout.LayoutParams rclp = new LinearLayout.LayoutParams(-1, -2);
+            rclp.topMargin = dp(8);
+            panel.addView(rcScroll, rclp);
+        }
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        grid.setPadding(0, dp(12), 0, dp(10));
+
+        if (tabs.isEmpty()) {
+            LinearLayout empty = new LinearLayout(this);
+            empty.setOrientation(LinearLayout.VERTICAL);
+            empty.setGravity(Gravity.CENTER);
+            empty.setBackground(SpatialEffects.glassCard(theme.surface, theme.border, dp(18), dp(1)));
+            empty.setPadding(dp(20), dp(28), dp(20), dp(28));
+            TextView et = new TextView(this);
+            et.setText(t("No open tabs yet", "अभी कोई खुला टैब नहीं"));
+            et.setTextColor(theme.text);
+            et.setTextSize(15.5f);
+            et.setTypeface(Theme.font(this, true));
+            et.setGravity(Gravity.CENTER);
+            empty.addView(et);
+            TextView es = new TextView(this);
+            es.setText(t("Tap + New Tab below to search or enter any website.", "कोई वेबसाइट खोलने के लिए नीचे + नया टैब दबाएँ।"));
+            es.setTextColor(theme.textMuted);
+            es.setTextSize(12.5f);
+            es.setTypeface(Theme.font(this, false));
+            es.setGravity(Gravity.CENTER);
+            es.setPadding(0, dp(6), 0, 0);
+            empty.addView(es);
+            grid.addView(empty, -1, -2);
+        } else {
+            int[] badgePalette = {Theme.BRAND_RED, Theme.BRAND_ORANGE, Theme.BRAND_CYAN, 0xff10b981};
+            for (int i = 0; i < tabs.size(); i += 2) {
+                LinearLayout pair = new LinearLayout(this);
+                pair.setOrientation(LinearLayout.HORIZONTAL);
+                addVisualTabCard(pair, sheet, tabs.get(i), badgePalette[i % badgePalette.length]);
+                View gap = new View(this);
+                pair.addView(gap, new LinearLayout.LayoutParams(dp(10), 1));
+                if (i + 1 < tabs.size()) {
+                    addVisualTabCard(pair, sheet, tabs.get(i + 1), badgePalette[(i + 1) % badgePalette.length]);
+                } else {
+                    pair.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+                }
+                LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, -2);
+                plp.bottomMargin = dp(10);
+                grid.addView(pair, plp);
+                SpatialEffects.staggerEntrance(pair, i / 2);
+            }
+        }
+        scroll.addView(grid);
+        panel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        LinearLayout footer = new LinearLayout(this);
+        footer.setGravity(Gravity.CENTER_VERTICAL);
+        TextView newTabBtn = DesignTokens.primaryButton(this, theme, t("+ New Tab", "+ नया टैब"));
+        newTabBtn.setOnClickListener(v -> { sheet.dismiss(); home(); });
+        footer.addView(newTabBtn, new LinearLayout.LayoutParams(0, dp(48), 1));
+        if (current != null && current.getUrl() != null && current.getUrl().startsWith("https://")) {
+            View gap = new View(this);
+            footer.addView(gap, new LinearLayout.LayoutParams(dp(8), 1));
+            TextView dupBtn = DesignTokens.secondaryButton(this, theme, t("Duplicate", "डुप्लिकेट"));
+            dupBtn.setOnClickListener(v -> { sheet.dismiss(); duplicateCurrentTab(); });
+            footer.addView(dupBtn, new LinearLayout.LayoutParams(-2, dp(48)));
+        }
+        panel.addView(footer, -1, -2);
+
+        sheet.setContentView(panel);
+        Window window = sheet.getWindow();
+        window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        window.setGravity(Gravity.BOTTOM);
+        window.setWindowAnimations(R.style.AppleSheetAnimation);
+        window.setDimAmount(0.55f);
+        window.setLayout(-1, Math.round(getResources().getDisplayMetrics().heightPixels * 0.72f));
+        sheet.show();
+    }
+
+    void addVisualTabCard(LinearLayout pair, Dialog sheet, WebView w, int badgeColor) {
+        boolean active = (w == current);
+        boolean pinned = pinnedTabs.contains(w);
+        String url = w.getUrl() == null ? "" : w.getUrl();
+        String host = PrivacyEngine.hostOf(url);
+        String title = (w.getTitle() == null || w.getTitle().trim().isEmpty())
+            ? (host.isEmpty() ? t("New Tab", "नया टैब") : host)
+            : w.getTitle().trim();
+        String monogram = host.isEmpty() ? "B" : host.substring(0, 1).toUpperCase(Locale.ROOT);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(11), dp(10), dp(11));
+        card.setBackground(SpatialEffects.glassCard(
+            active ? (theme.isDark() ? 0xee1e1718 : 0xfffff4f1) : theme.surface,
+            active ? Theme.BRAND_ORANGE : theme.border,
+            dp(18),
+            dp(active ? 1 : 1)
+        ));
+        card.setMinimumHeight(dp(122));
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView avatar = new TextView(this);
+        avatar.setText(monogram);
+        avatar.setTextSize(13);
+        avatar.setTypeface(Theme.font(this, true));
+        avatar.setTextColor(badgeColor);
+        avatar.setGravity(Gravity.CENTER);
+        avatar.setBackground(round((badgeColor & 0x00ffffff) | 0x26000000, 10));
+        top.addView(avatar, dp(28), dp(28));
+
+        View flex = new View(this);
+        top.addView(flex, new LinearLayout.LayoutParams(0, 1, 1));
+
+        TextView pinBtn = new TextView(this);
+        pinBtn.setText(pinned ? "PIN" : "pin");
+        pinBtn.setTextSize(9.5f);
+        pinBtn.setTypeface(Theme.font(this, true));
+        pinBtn.setTextColor(pinned ? Theme.BRAND_ORANGE : theme.textMuted);
+        pinBtn.setPadding(dp(6), dp(3), dp(6), dp(3));
+        pinBtn.setBackground(round((pinned ? Theme.BRAND_ORANGE : theme.textMuted) & 0x00ffffff | (pinned ? 0x2c000000 : 0x16000000), 8));
+        pinBtn.setOnClickListener(v -> {
+            if (!pinnedTabs.add(w)) pinnedTabs.remove(w);
+            sheet.dismiss();
+            showTabs();
         });
+        top.addView(pinBtn);
+
+        TextView closeBtn = new TextView(this);
+        closeBtn.setText("✕");
+        closeBtn.setTextSize(13);
+        closeBtn.setTextColor(theme.textMuted);
+        closeBtn.setGravity(Gravity.CENTER);
+        closeBtn.setPadding(dp(8), dp(2), dp(4), dp(2));
+        closeBtn.setOnClickListener(v -> {
+            if (!noHistoryTracking && url.startsWith("https://")) {
+                recentlyClosed.addFirst(url);
+                while (recentlyClosed.size() > 10) recentlyClosed.removeLast();
+            }
+            desktopTabs.remove(w);
+            pinnedTabs.remove(w);
+            tabHosts.remove(w);
+            tabRedirects.remove(w);
+            tabs.remove(w);
+            if (current == w) current = null;
+            w.destroy();
+            tabsButton.setText("" + tabs.size());
+            sheet.dismiss();
+            if (current == null) {
+                if (!tabs.isEmpty()) select(tabs.get(0));
+                else home();
+            }
+            if (!tabs.isEmpty()) showTabs();
+        });
+        top.addView(closeBtn);
+        card.addView(top, -1, -2);
+
+        TextView tvTitle = new TextView(this);
+        tvTitle.setText(title);
+        tvTitle.setTextColor(theme.text);
+        tvTitle.setTextSize(13.5f);
+        tvTitle.setTypeface(Theme.font(this, true));
+        tvTitle.setMaxLines(2);
+        tvTitle.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        tvTitle.setPadding(0, dp(10), 0, dp(4));
+        card.addView(tvTitle);
+
+        TextView tvHost = new TextView(this);
+        tvHost.setText(host.isEmpty() ? url : host);
+        tvHost.setTextColor(active ? Theme.BRAND_ORANGE : theme.textMuted);
+        tvHost.setTextSize(11);
+        tvHost.setTypeface(Theme.font(this, false));
+        tvHost.setMaxLines(1);
+        tvHost.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        card.addView(tvHost);
+
+        SpatialEffects.attachSpringTap(card, true);
+        card.setOnClickListener(v -> {
+            sheet.dismiss();
+            select(w);
+        });
+        pair.addView(card, new LinearLayout.LayoutParams(0, -2, 1));
     }
 
     void duplicateCurrentTab() {

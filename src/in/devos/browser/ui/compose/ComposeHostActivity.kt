@@ -60,6 +60,7 @@ class ComposeHostActivity : ComponentActivity() {
         const val ROUTE_MCP = "mcp"
         const val ROUTE_WORKFLOWS = "workflows"
         const val ROUTE_EXTENSIONS = "extensions"
+        const val ROUTE_AGENT = "agent"
         const val EXTRA_CURRENT_URL = "current_url"
 
         const val RESULT_THEME_CHANGED = "theme_changed"
@@ -190,6 +191,13 @@ class ComposeHostActivity : ComponentActivity() {
                 .putExtra(EXTRA_HINDI, hindi)
                 .putExtra(EXTRA_GUEST, guest)
                 .putExtra(EXTRA_CURRENT_URL, currentUrl)
+
+        @JvmStatic
+        fun agentIntent(context: Context, hindi: Boolean, guest: Boolean): Intent =
+            Intent(context, ComposeHostActivity::class.java)
+                .putExtra(EXTRA_ROUTE, ROUTE_AGENT)
+                .putExtra(EXTRA_HINDI, hindi)
+                .putExtra(EXTRA_GUEST, guest)
 
         @JvmStatic
         fun privacyIntent(
@@ -362,9 +370,18 @@ class ComposeHostActivity : ComponentActivity() {
                             onBack = { finish() },
                             onOpenRoute = { next -> activeRoute = next },
                             onRequestAction = { action ->
-                                setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_HUB_ACTION, action))
-                                finish()
+                                if (action == "agent") activeRoute = ROUTE_AGENT
+                                else {
+                                    setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_HUB_ACTION, action))
+                                    finish()
+                                }
                             }
+                        )
+
+                        ROUTE_AGENT -> AgentComposeScreen(
+                            hindi = hindi,
+                            guest = guest,
+                            onBack = { if (initialRoute == ROUTE_AI_HUB) activeRoute = ROUTE_AI_HUB else finish() }
                         )
 
                         ROUTE_MCP -> McpComposeScreen(

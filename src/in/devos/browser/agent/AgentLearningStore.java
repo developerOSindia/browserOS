@@ -2,6 +2,7 @@ package in.devos.browser.agent;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.util.Log;
 import java.util.*;
 import org.json.*;
 
@@ -14,8 +15,10 @@ import org.json.*;
  * <p>Single-process only: schedule coordination relies on the in-process
  * {@code SCHEDULE_LOCK} and is not intended for the {@code :private} process
  * (private mode disables scheduled bots).
+ * Lock DAG: {@code ZeroHistoryCoordinator.SHARED -> SCHEDULE_LOCK}.
  */
 public final class AgentLearningStore {
+    private static final String TAG = "AgentLearningStore";
     private static final String PREFS = "browseros_agent_learning";
     private static final String KEY_PROFILE = "job_profile";
     private static final String KEY_FACTS = "learned_facts";
@@ -95,6 +98,19 @@ public final class AgentLearningStore {
         public static final String STATE_REMINDER_ONLY = "REMINDER_ONLY";
         public static final String STATE_PAUSED_ZERO_HISTORY = "PAUSED_ZERO_HISTORY";
 
+        public static final String RUN_NONE = "";
+        public static final String RUN_QUEUED = "queued";
+        public static final String RUN_RUNNING = "running";
+        public static final String RUN_COMPLETED = "completed";
+        public static final String RUN_FAILED = "failed";
+        public static final String RUN_PENDING_APPROVAL = "pending_approval";
+        public static final String RUN_PAUSED_ZERO_HISTORY = "paused_zero_history";
+
+        public static final int DEFAULT_MAX_RETRIES = 2;
+        public static final int MIN_MAX_RETRIES = 0;
+        public static final int MAX_ALLOWED_RETRIES = 5;
+        private static final int MAX_RUN_DETAIL_LEN = 400;
+
         public final String id;
         public final String name;
         public final String goal;
@@ -104,6 +120,11 @@ public final class AgentLearningStore {
         public final int jobId;
         public final String scheduleState;
         public final String statusNote;
+        public final String lastRunState;
+        public final long lastRunMs;
+        public final String lastRunDetail;
+        public final int runAttempts;
+        public final int maxRetries;
 
         public CronTask(String id, String name, String goal, int intervalMinutes, boolean enabled) {
             this(id, name, goal, intervalMinutes, enabled, 0,
@@ -112,6 +133,14 @@ public final class AgentLearningStore {
 
         public CronTask(String id, String name, String goal, int intervalMinutes, boolean enabled,
                         int jobId, String scheduleState, String statusNote) {
+            this(id, name, goal, intervalMinutes, enabled, jobId, scheduleState, statusNote,
+                RUN_NONE, 0L, "", 0, DEFAULT_MAX_RETRIES);
+        }
+
+        public CronTask(String id, String name, String goal, int intervalMinutes, boolean enabled,
+                        int jobId, String scheduleState, String statusNote,
+                        String lastRunState, long lastRunMs, String lastRunDetail,
+                        int runAttempts, int maxRetries) {
             this.id = id == null ? "" : id.trim();
             this.name = name == null ? "" : name.trim();
             this.goal = goal == null ? "" : goal.trim();
@@ -122,6 +151,39 @@ public final class AgentLearningStore {
                 ? (enabled ? STATE_SCHEDULED : STATE_DISABLED)
                 : scheduleState.trim();
             this.statusNote = statusNote == null ? "" : statusNote.trim();
+            this.lastRunState = normalizeRunState(lastRunState);
+            this.lastRunMs = Math.max(0L, lastRunMs);
+            this.lastRunDetail = sanitizeRunDetail(lastRunDetail);
+            this.runAttempts = Math.max(0, runAttempts);
+            this.maxRetries = clampMaxRetries(maxRetries);
+        }
+
+        public static String normalizeRunState(String raw) {
+            if (raw == null) return RUN_NONE;
+            String normalized = raw.trim().toLowerCase(Locale.ROOT);
+            switch (normalized) {
+                case RUN_QUEUED:
+                case RUN_RUNNING:
+                case RUN_COMPLETED:
+                case RUN_FAILED:
+                case RUN_PENDING_APPROVAL:
+                case RUN_PAUSED_ZERO_HISTORY:
+                    return normalized;
+                default:
+                    return RUN_NONE;
+            }
+        }
+
+        public static int clampMaxRetries(int value) {
+            return Math.max(MIN_MAX_RETRIES, Math.min(MAX_ALLOWED_RETRIES, value));
+        }
+
+        public static String sanitizeRunDetail(String raw) {
+            if (raw == null || raw.isEmpty()) return "";
+            String redacted = AgentAuditLog.redactSecrets(raw).trim();
+            return redacted.length() > MAX_RUN_DETAIL_LEN
+                ? redacted.substring(0, MAX_RUN_DETAIL_LEN)
+                : redacted;
         }
     }
 
@@ -210,6 +272,16 @@ public final class AgentLearningStore {
         }
     }
 
+    public CronTask findScheduleByJobId(int jobId) {
+        if (jobId <= 0) return null;
+        synchronized (SCHEDULE_LOCK) {
+            for (CronTask t : listSchedulesLocked()) {
+                if (t.jobId == jobId) return t;
+            }
+            return null;
+        }
+    }
+
     private List<CronTask> listSchedulesLocked() {
         List<CronTask> out = new ArrayList<>();
         try {
@@ -225,14 +297,21 @@ public final class AgentLearningStore {
                     o.optInt("jobId", 0),
                     o.optString("scheduleState", o.optBoolean("enabled", true)
                         ? CronTask.STATE_SCHEDULED : CronTask.STATE_DISABLED),
-                    o.optString("statusNote", "")
+                    o.optString("statusNote", ""),
+                    o.optString("lastRunState", CronTask.RUN_NONE),
+                    o.optLong("lastRunMs", 0L),
+                    o.optString("lastRunDetail", ""),
+                    o.optInt("runAttempts", 0),
+                    o.optInt("maxRetries", CronTask.DEFAULT_MAX_RETRIES)
                 ));
             }
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to parse persisted cron schedules", e);
+        }
         return out;
     }
 
-    private void saveSchedulesCommit(List<CronTask> list) {
+    private boolean saveSchedulesCommit(List<CronTask> list) {
         try {
             JSONArray arr = new JSONArray();
             for (CronTask t : list) {
@@ -244,10 +323,22 @@ public final class AgentLearningStore {
                     .put("enabled", t.enabled)
                     .put("jobId", t.jobId)
                     .put("scheduleState", t.scheduleState)
-                    .put("statusNote", t.statusNote));
+                    .put("statusNote", t.statusNote)
+                    .put("lastRunState", t.lastRunState)
+                    .put("lastRunMs", t.lastRunMs)
+                    .put("lastRunDetail", t.lastRunDetail)
+                    .put("runAttempts", t.runAttempts)
+                    .put("maxRetries", t.maxRetries));
             }
-            prefs.edit().putString(KEY_SCHEDULES, arr.toString()).commit();
-        } catch (Exception ignored) {}
+            boolean ok = prefs.edit().putString(KEY_SCHEDULES, arr.toString()).commit();
+            if (!ok) {
+                Log.w(TAG, "SharedPreferences commit failed while saving cron schedules");
+            }
+            return ok;
+        } catch (Exception e) {
+            Log.w(TAG, "Failed to serialize cron schedules", e);
+            return false;
+        }
     }
 
     /** Allocates the lowest unused JobScheduler ID in [base, max] avoiding all existing persisted tasks. */
@@ -284,7 +375,7 @@ public final class AgentLearningStore {
                 statusNote
             );
             list.add(0, created);
-            saveSchedulesCommit(list);
+            if (!saveSchedulesCommit(list)) return null;
             return created;
         }
     }
@@ -310,7 +401,7 @@ public final class AgentLearningStore {
                 note
             );
             list.add(0, created);
-            saveSchedulesCommit(list);
+            if (!saveSchedulesCommit(list)) return null;
             return created;
         }
     }
@@ -352,7 +443,7 @@ public final class AgentLearningStore {
                 note
             );
             list.add(0, created);
-            saveSchedulesCommit(list);
+            if (!saveSchedulesCommit(list)) return null;
             return created;
         }
     }
@@ -390,9 +481,12 @@ public final class AgentLearningStore {
                 }
             }
             migrated.add(jid == t.jobId ? t : new CronTask(
-                t.id, t.name, t.goal, t.intervalMinutes, t.enabled, jid, t.scheduleState, t.statusNote));
+                t.id, t.name, t.goal, t.intervalMinutes, t.enabled, jid, t.scheduleState, t.statusNote,
+                t.lastRunState, t.lastRunMs, t.lastRunDetail, t.runAttempts, t.maxRetries));
         }
-        if (changed) saveSchedulesCommit(migrated);
+        if (changed && !saveSchedulesCommit(migrated)) {
+            return list;
+        }
         return migrated;
     }
 
@@ -405,9 +499,40 @@ public final class AgentLearningStore {
                 if (taskId.equals(t.id)) {
                     CronTask next = new CronTask(
                         t.id, t.name, t.goal, t.intervalMinutes, t.enabled,
-                        jobId > 0 ? jobId : t.jobId, scheduleState, statusNote);
+                        jobId > 0 ? jobId : t.jobId, scheduleState, statusNote,
+                        t.lastRunState, t.lastRunMs, t.lastRunDetail, t.runAttempts, t.maxRetries);
                     list.set(i, next);
-                    saveSchedulesCommit(list);
+                    if (!saveSchedulesCommit(list)) return null;
+                    return next;
+                }
+            }
+            return null;
+        }
+    }
+
+    /**
+     * Atomically records truthful per-run execution state for a scheduled task without altering
+     * its scheduling registration state ({@code scheduleState}).
+     */
+    public CronTask recordScheduleRunState(String taskId, String runState, String detail,
+                                             boolean incrementAttempt, boolean resetAttempts,
+                                             long nowMs) {
+        if (taskId == null || taskId.trim().isEmpty()) return null;
+        String cleanId = taskId.trim();
+        synchronized (SCHEDULE_LOCK) {
+            List<CronTask> list = listSchedulesLocked();
+            for (int i = 0; i < list.size(); i++) {
+                CronTask t = list.get(i);
+                if (cleanId.equals(t.id)) {
+                    int nextAttempts = resetAttempts ? 0 : t.runAttempts;
+                    if (incrementAttempt) nextAttempts = Math.max(0, nextAttempts + 1);
+                    long nextMs = nowMs > 0L ? nowMs : t.lastRunMs;
+                    CronTask next = new CronTask(
+                        t.id, t.name, t.goal, t.intervalMinutes, t.enabled,
+                        t.jobId, t.scheduleState, t.statusNote,
+                        runState, nextMs, detail, nextAttempts, t.maxRetries);
+                    list.set(i, next);
+                    if (!saveSchedulesCommit(list)) return null;
                     return next;
                 }
             }
@@ -425,9 +550,11 @@ public final class AgentLearningStore {
                     // Stay DISABLED until CronBotScheduler actually schedules the job.
                     String nextState = CronTask.STATE_DISABLED;
                     CronTask next = new CronTask(
-                        t.id, t.name, t.goal, t.intervalMinutes, enabled, t.jobId, nextState, enabled ? "" : "Disabled by user");
+                        t.id, t.name, t.goal, t.intervalMinutes, enabled, t.jobId, nextState,
+                        enabled ? "" : "Disabled by user",
+                        t.lastRunState, t.lastRunMs, t.lastRunDetail, t.runAttempts, t.maxRetries);
                     list.set(i, next);
-                    saveSchedulesCommit(list);
+                    if (!saveSchedulesCommit(list)) return null;
                     return next;
                 }
             }
@@ -448,14 +575,16 @@ public final class AgentLearningStore {
                     break;
                 }
             }
-            if (removed != null) saveSchedulesCommit(list);
+            if (removed != null && !saveSchedulesCommit(list)) return null;
             return removed;
         }
     }
 
     public void clearSchedules() {
         synchronized (SCHEDULE_LOCK) {
-            prefs.edit().remove(KEY_SCHEDULES).commit();
+            if (!prefs.edit().remove(KEY_SCHEDULES).commit()) {
+                Log.w(TAG, "SharedPreferences commit failed while clearing cron schedules");
+            }
         }
     }
 
@@ -476,7 +605,9 @@ public final class AgentLearningStore {
 
     public void wipeAll() {
         synchronized (SCHEDULE_LOCK) {
-            prefs.edit().clear().commit();
+            if (!prefs.edit().clear().commit()) {
+                Log.w(TAG, "SharedPreferences commit failed while wiping learning store");
+            }
         }
     }
 }

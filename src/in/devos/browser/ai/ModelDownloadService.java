@@ -250,9 +250,10 @@ public final class ModelDownloadService extends Service {
         long freeMb = manager.freeStorageMb();
         if (freeMb > 0 && freeMb < reqMb + 300) {
             CANCELS.remove(model.id, cancel);
+            String msg = "Low storage (" + freeMb + " MB free, need ~" + (reqMb + 300) + " MB)";
             update(model.id, new Status(model.id, State.ERROR, 0, estTotal, 0, 0,
-                    "Low storage (" + freeMb + " MB free, need ~" + (reqMb + 300) + " MB)",
-                    ModelDownloadVerifier.IntegrityStatus.FAILED));
+                    msg, ModelDownloadVerifier.IntegrityStatus.FAILED));
+            postErrorNotification(model.name, msg);
             stopIfIdle();
             return;
         }
@@ -310,14 +311,17 @@ public final class ModelDownloadService extends Service {
                 postCompletedNotification(model.name, true);
             } else if (finalStatus.state == State.UNVERIFIED) {
                 postCompletedNotification(model.name, false);
+            } else if (finalStatus.state == State.ERROR) {
+                postErrorNotification(model.name, finalStatus.message);
             }
         } catch (Exception e) {
             CANCELS.remove(model.id, cancel);
             long existing = part.isFile() ? part.length() : 0L;
             int p = estTotal > 0L ? (int) Math.min(99, (existing * 100L) / estTotal) : 0;
+            String errMsg = e.getMessage() == null ? "Download failed" : e.getMessage();
             update(model.id, new Status(model.id, State.ERROR, existing, estTotal, p, 0,
-                    e.getMessage() == null ? "Download failed" : e.getMessage(),
-                    ModelDownloadVerifier.IntegrityStatus.FAILED));
+                    errMsg, ModelDownloadVerifier.IntegrityStatus.FAILED));
+            postErrorNotification(model.name, errMsg);
         } finally {
             stopIfIdle();
         }
@@ -406,6 +410,20 @@ public final class ModelDownloadService extends Service {
                 .setContentText(verified
                     ? modelName + " verified by SHA-256. Open browserOS → Run AI on Phone."
                     : modelName + " saved WITHOUT SHA-256 verification. Review before use.")
+                .setAutoCancel(true);
+        notifMgr.notify(NOTIF_ID + Math.abs(modelName.hashCode() % 100) + 1, b.build());
+    }
+
+    private void postErrorNotification(String modelName, String reason) {
+        if (notifMgr == null) return;
+        String safe = (reason == null || reason.trim().isEmpty()) ? "Download failed" : reason.trim();
+        if (safe.length() > 140) safe = safe.substring(0, 140) + "…";
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, CHANNEL_ID)
+                : new Notification.Builder(this);
+        b.setSmallIcon(android.R.drawable.stat_notify_error)
+                .setContentTitle("Model Download Failed")
+                .setContentText(modelName + ": " + safe)
                 .setAutoCancel(true);
         notifMgr.notify(NOTIF_ID + Math.abs(modelName.hashCode() % 100) + 1, b.build());
     }

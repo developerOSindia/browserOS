@@ -20,7 +20,9 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLPeerUnverifiedException;
 import org.junit.After;
@@ -53,33 +55,54 @@ public class ModelDownloadIntegrityTest {
 
     @Test
     public void catalogIntegrityMetadataIsConsistentAndHonest() {
+        Pattern pinnedHfUrl = Pattern.compile("^https://huggingface\\.co/[^/]+/[^/]+/resolve/[0-9a-f]{40}/[^\\s]+\\.gguf$");
+
         int pinned = 0;
-        int unverified = 0;
+        boolean foundSmolLocal = false;
         for (LocalModelManager.DownloadableModel m : LocalModelManager.CATALOG) {
-            if (m.hasExpectedSha256()) {
-                Assert.assertTrue("Pinned model must include exact size: " + m.id, m.expectedSizeBytes > 0L);
-                Assert.assertFalse("Pinned model must not track mutable main ref: " + m.id, m.url.contains("/resolve/main/"));
-                pinned++;
-            } else {
-                unverified++;
+            Assert.assertTrue("Missing or invalid SHA-256 for " + m.id, m.hasExpectedSha256());
+            Assert.assertTrue("Pinned model must include exact size: " + m.id, m.expectedSizeBytes > 0L);
+            Assert.assertTrue("Unexpected or unpinned URL for " + m.id + ": " + m.url,
+                pinnedHfUrl.matcher(m.url).matches());
+            Assert.assertFalse("Pinned model must not track mutable main ref: " + m.id,
+                m.url.contains("/resolve/main/"));
+            if ("smollm2-360m".equals(m.id)) {
+                Assert.assertEquals("smollm2-360m-instruct-q8_0.gguf", m.filename);
+                Assert.assertEquals("Apache-2.0", m.license);
+                Assert.assertEquals(369L, m.sizeMb);
+                Assert.assertEquals(386404992L, m.expectedSizeBytes);
+                Assert.assertEquals("48ab3034d0dd401fbc721eb1df3217902fee7dab9078992d66431f09b7750201", m.expectedSha256);
+                Assert.assertTrue(m.url.contains("/resolve/593b5a2e04c8f3e4ee880263f93e0bd2901ad47f/smollm2-360m-instruct-q8_0.gguf"));
+                foundSmolLocal = true;
             }
+            pinned++;
         }
-        Assert.assertTrue("Expected at least 10 pinned HF models, got " + pinned, pinned >= 10);
-        Assert.assertTrue("SmolLM2 360M Q4_K_M should remain honestly unverified", unverified >= 1);
+        Assert.assertEquals("Expected all 14 LocalModelManager.CATALOG entries", 14, LocalModelManager.CATALOG.size());
+        Assert.assertEquals("Expected 14/14 pinned HF models", 14, pinned);
+        Assert.assertTrue("Expected smollm2-360m in LocalModelManager.CATALOG", foundSmolLocal);
 
         int catalogPinned = 0;
+        boolean foundSmolCatalog = false;
         for (ModelCatalog.Entry e : ModelCatalog.MODELS) {
-            if (e.expectedSha256 != null && !e.expectedSha256.isEmpty()) {
-                Assert.assertTrue("Invalid SHA-256 in ModelCatalog for " + e.name, e.hasExpectedSha256());
-                Assert.assertTrue("Missing exact size for pinned " + e.name, e.expectedSizeBytes > 0L);
-                Assert.assertTrue("Unexpected URL for " + e.name, e.sourceUrl.startsWith("https://huggingface.co/"));
-                Assert.assertFalse("Unpinned main ref for " + e.name, e.sourceUrl.contains("/resolve/main/"));
-                catalogPinned++;
-            } else {
-                Assert.assertFalse(e.hasExpectedSha256());
+            Assert.assertTrue("Invalid or missing SHA-256 in ModelCatalog for " + e.name, e.hasExpectedSha256());
+            Assert.assertTrue("Missing exact size for pinned " + e.name, e.expectedSizeBytes > 0L);
+            Assert.assertTrue("Unexpected or unpinned URL for " + e.name + ": " + e.sourceUrl,
+                pinnedHfUrl.matcher(e.sourceUrl).matches());
+            Assert.assertFalse("Unpinned main ref for " + e.name, e.sourceUrl.contains("/resolve/main/"));
+            if ("SmolLM2 360M Instruct".equals(e.name)) {
+                Assert.assertEquals("Q8_0", e.quantization);
+                Assert.assertEquals("Apache-2.0", e.license);
+                Assert.assertEquals(369L, e.sizeMb);
+                Assert.assertEquals(386404992L, e.expectedSizeBytes);
+                Assert.assertEquals("48ab3034d0dd401fbc721eb1df3217902fee7dab9078992d66431f09b7750201", e.expectedSha256);
+                Assert.assertTrue(e.sourceUrl.contains("/resolve/593b5a2e04c8f3e4ee880263f93e0bd2901ad47f/smollm2-360m-instruct-q8_0.gguf"));
+                foundSmolCatalog = true;
             }
+            catalogPinned++;
         }
-        Assert.assertTrue("Expected at least 6 pinned ModelCatalog entries, got " + catalogPinned, catalogPinned >= 6);
+        Assert.assertEquals("Expected all 7 ModelCatalog.MODELS entries", 7, ModelCatalog.MODELS.size());
+        Assert.assertEquals("Expected 7/7 pinned ModelCatalog entries", 7, catalogPinned);
+        Assert.assertTrue("Expected SmolLM2 360M Instruct in ModelCatalog.MODELS", foundSmolCatalog);
     }
 
     @Test
@@ -155,6 +178,121 @@ public class ModelDownloadIntegrityTest {
             "Unverified — refusing");
         Assert.assertEquals(ModelDownloadService.State.ERROR,
             ModelDownloadService.statusFromIntegrity("smollm2-360m", unverifiedRefused, 10L).state);
+    }
+
+    @Test
+    public void unavailable404MissingMetadataResumeAndRollbackPreserveKnownGoodModel() throws Exception {
+        byte[] v1 = new byte[120_000];
+        byte[] v2 = new byte[120_000];
+        for (int i = 0; i < v1.length; i++) {
+            v1[i] = (byte) (i * 17 + 3);
+            v2[i] = (byte) (i * 29 + 11);
+        }
+        String v1Sha = sha256Hex(v1);
+        String v2Sha = sha256Hex(v2);
+        String url = "https://models.example/resolve/111/test-model.gguf";
+        InetAddress pub = InetAddress.getByAddress("models.example", new byte[]{93, (byte) 184, (byte) 216, 34});
+        File part = new File(tempDir, "test-model.gguf.part");
+        File target = new File(tempDir, "test-model.gguf");
+
+        // Seed verified v1 model.
+        Assert.assertTrue(ModelDownloadVerifier.downloadAndVerify(
+            url, v1Sha, v1.length, part, target, false, 2000, 2000, 5,
+            host -> new InetAddress[]{pub}, null,
+            (u, pinned, host, ct) -> new FakeConn(u, 200, v1).header("ETag", "\"v1\""), null).isVerified());
+
+        // HTTP 404 fails cleanly and preserves v1.
+        ModelDownloadVerifier.IntegrityResult err404 = ModelDownloadVerifier.downloadAndVerify(
+            url, v2Sha, v2.length, part, target, false, 2000, 2000, 5,
+            host -> new InetAddress[]{pub}, null,
+            (u, pinned, host, ct) -> new FakeConn(u, 404, new byte[0]), null);
+        Assert.assertFalse(err404.promoted);
+        Assert.assertEquals(ModelDownloadVerifier.IntegrityStatus.FAILED, err404.status);
+        Assert.assertTrue(err404.message.contains("404"));
+        Assert.assertArrayEquals(v1, Files.readAllBytes(target.toPath()));
+        Assert.assertTrue(ModelDownloadVerifier.isTargetVerified(target));
+
+        // Missing metadata refuses when allowUnverified=false, and opt-in on fresh target is UNVERIFIED_NO_METADATA.
+        AtomicInteger calls = new AtomicInteger();
+        ModelDownloadVerifier.IntegrityResult refused = ModelDownloadVerifier.downloadAndVerify(
+            url, "", 0L, part, target, false, 2000, 2000, 5,
+            host -> new InetAddress[]{pub}, null,
+            (u, pinned, host, ct) -> {
+                calls.incrementAndGet();
+                return new FakeConn(u, 200, v2).header("ETag", "\"v2\"");
+            }, null);
+        Assert.assertEquals(0, calls.get());
+        Assert.assertFalse(refused.promoted);
+        Assert.assertEquals(ModelDownloadVerifier.IntegrityStatus.UNVERIFIED_NO_METADATA, refused.status);
+        Assert.assertArrayEquals(v1, Files.readAllBytes(target.toPath()));
+
+        File unvPart = new File(tempDir, "fresh-unv.gguf.part");
+        File unvTarget = new File(tempDir, "fresh-unv.gguf");
+        ModelDownloadVerifier.IntegrityResult optIn = ModelDownloadVerifier.downloadAndVerify(
+            url, "", 0L, unvPart, unvTarget, true, 2000, 2000, 5,
+            host -> new InetAddress[]{pub}, null,
+            (u, pinned, host, ct) -> new FakeConn(u, 200, v2).header("ETag", "\"u\""), null);
+        Assert.assertTrue(optIn.promoted);
+        Assert.assertFalse(optIn.isVerified());
+        Assert.assertEquals(ModelDownloadVerifier.IntegrityStatus.UNVERIFIED_NO_METADATA, optIn.status);
+        LocalModelManager manager = new LocalModelManager(
+            ctx, tempDir, host -> new InetAddress[]{pub}, null);
+        LocalModelManager.DownloadableModel unvModel = new LocalModelManager.DownloadableModel(
+            "unv", "Unv", "fresh-unv.gguf", url, 1, 100, "Local", "en", "hi");
+        Assert.assertFalse(manager.isVerified(unvModel));
+        Assert.assertEquals("Unverified", manager.integritySummary(unvModel));
+
+        // Rollback safety: block <target>.integrity.tmp with non-empty dir so sidecar write fails after move.
+        File integrityFile = ModelDownloadVerifier.integrityFileFor(target);
+        File blockingTmpDir = new File(tempDir, integrityFile.getName() + ".tmp");
+        Assert.assertTrue(blockingTmpDir.mkdirs());
+        Files.write(new File(blockingTmpDir, "lock").toPath(), "x".getBytes(StandardCharsets.UTF_8));
+        try {
+            ModelDownloadVerifier.IntegrityResult rolledBack = ModelDownloadVerifier.downloadAndVerify(
+                url, v2Sha, v2.length, part, target, false, 2000, 2000, 5,
+                host -> new InetAddress[]{pub}, null,
+                (u, pinned, host, ct) -> new FakeConn(u, 200, v2).header("ETag", "\"v2\""), null);
+            Assert.assertFalse(rolledBack.promoted);
+            Assert.assertEquals(ModelDownloadVerifier.IntegrityStatus.FAILED, rolledBack.status);
+            Assert.assertArrayEquals(v1, Files.readAllBytes(target.toPath()));
+            Assert.assertTrue(ModelDownloadVerifier.isTargetVerified(target));
+        } finally {
+            deleteTree(blockingTmpDir);
+        }
+
+        // SHA-256 mismatch preserves v1.
+        ModelDownloadVerifier.IntegrityResult mismatch = ModelDownloadVerifier.downloadAndVerify(
+            url, v2Sha, v1.length, part, target, false, 2000, 2000, 5,
+            host -> new InetAddress[]{pub}, null,
+            (u, pinned, host, ct) -> new FakeConn(u, 200, v1).header("ETag", "\"wrong\""), null);
+        Assert.assertFalse(mismatch.promoted);
+        Assert.assertEquals(ModelDownloadVerifier.IntegrityStatus.MISMATCH, mismatch.status);
+        Assert.assertArrayEquals(v1, Files.readAllBytes(target.toPath()));
+
+        // Interruption + 206 resume completes verified.
+        File resPart = new File(tempDir, "resume.gguf.part");
+        File resTarget = new File(tempDir, "resume.gguf");
+        AtomicBoolean cancel = new AtomicBoolean(false);
+        ModelDownloadVerifier.IntegrityResult paused = ModelDownloadVerifier.downloadAndVerify(
+            url, v2Sha, v2.length, resPart, resTarget, false, 2000, 2000, 5,
+            host -> new InetAddress[]{pub}, null,
+            (u, pinned, host, ct) -> new FakeConn(u, 200, v2).header("ETag", "\"res-v2\""),
+            new ModelDownloadVerifier.ProgressCallback() {
+                @Override public void onProgress(long d, long t) { if (d >= 65_536) cancel.set(true); }
+                @Override public boolean isCancelled() { return cancel.get(); }
+            });
+        Assert.assertTrue(paused.cancelled && !paused.promoted && !resTarget.exists());
+        long saved = resPart.length();
+        byte[] rest = Arrays.copyOfRange(v2, (int) saved, v2.length);
+        ModelDownloadVerifier.IntegrityResult resumed = ModelDownloadVerifier.downloadAndVerify(
+            url, v2Sha, v2.length, resPart, resTarget, false, 2000, 2000, 5,
+            host -> new InetAddress[]{pub}, null,
+            (u, pinned, host, ct) -> new FakeConn(u, 206, rest)
+                .header("ETag", "\"res-v2\"")
+                .header("Content-Range", "bytes " + saved + "-" + (v2.length - 1) + "/" + v2.length),
+            null);
+        Assert.assertTrue(resumed.isVerified());
+        Assert.assertArrayEquals(v2, Files.readAllBytes(resTarget.toPath()));
     }
 
     private static String sha256Hex(byte[] bytes) throws Exception {

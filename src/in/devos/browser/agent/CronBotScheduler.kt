@@ -178,6 +178,13 @@ object CronBotScheduler {
         }
     }
 
+    private fun cronStateNote(state: String): String = when (state) {
+        AgentLearningStore.CronTask.STATE_SCHEDULED -> "Read-only HTTPS title check active"
+        AgentLearningStore.CronTask.STATE_REMINDER_ONLY -> "Queues reminder in Agent Inbox (no background WebView)"
+        AgentLearningStore.CronTask.STATE_PAUSED_ZERO_HISTORY -> "Zero History blocks background scheduling"
+        else -> "Android JobScheduler did not accept this job"
+    }
+
     /** Creates a persisted scheduled bot with a unique collision-free jobId and schedules it. */
     @JvmStatic
     fun scheduleTask(
@@ -194,13 +201,30 @@ object CronBotScheduler {
             return created
         }
         val state = scheduleWithJobId(appCtx, created.jobId, created.name, created.goal, created.intervalMinutes)
-        val note = when (state) {
-            AgentLearningStore.CronTask.STATE_SCHEDULED -> "Read-only HTTPS title check active"
-            AgentLearningStore.CronTask.STATE_REMINDER_ONLY -> "Queues reminder in Agent Inbox (no background WebView)"
-            AgentLearningStore.CronTask.STATE_PAUSED_ZERO_HISTORY -> "Zero History blocks background scheduling"
-            else -> "Android JobScheduler did not accept this job"
+        val note = cronStateNote(state)
+        val updated = store.updateScheduleState(created.id, created.jobId, state, note) ?: return created
+        return when (state) {
+            AgentLearningStore.CronTask.STATE_SCHEDULED,
+            AgentLearningStore.CronTask.STATE_REMINDER_ONLY ->
+                store.recordScheduleRunState(
+                    created.id,
+                    AgentLearningStore.CronTask.RUN_QUEUED,
+                    note,
+                    false,
+                    true,
+                    0L
+                ) ?: updated
+            AgentLearningStore.CronTask.STATE_PAUSED_ZERO_HISTORY ->
+                store.recordScheduleRunState(
+                    created.id,
+                    AgentLearningStore.CronTask.RUN_PAUSED_ZERO_HISTORY,
+                    note,
+                    false,
+                    false,
+                    0L
+                ) ?: updated
+            else -> updated
         }
-        return store.updateScheduleState(created.id, created.jobId, state, note) ?: created
     }
 
     @JvmStatic
@@ -221,7 +245,30 @@ object CronBotScheduler {
             migrated
         }
         val state = scheduleWithJobId(appCtx, jid, updated.name, updated.goal, updated.intervalMinutes)
-        return store.updateScheduleState(taskId, jid, state, "")
+        val note = cronStateNote(state)
+        val scheduled = store.updateScheduleState(taskId, jid, state, note) ?: return updated
+        return when (state) {
+            AgentLearningStore.CronTask.STATE_SCHEDULED,
+            AgentLearningStore.CronTask.STATE_REMINDER_ONLY ->
+                store.recordScheduleRunState(
+                    taskId,
+                    AgentLearningStore.CronTask.RUN_QUEUED,
+                    note,
+                    false,
+                    true,
+                    0L
+                ) ?: scheduled
+            AgentLearningStore.CronTask.STATE_PAUSED_ZERO_HISTORY ->
+                store.recordScheduleRunState(
+                    taskId,
+                    AgentLearningStore.CronTask.RUN_PAUSED_ZERO_HISTORY,
+                    note,
+                    false,
+                    false,
+                    0L
+                ) ?: scheduled
+            else -> scheduled
+        }
     }
 
     @JvmStatic
@@ -250,15 +297,21 @@ object CronBotScheduler {
             ?: return false
         if (task.jobId !in CRON_JOB_ID_BASE..CRON_JOB_ID_MAX) return false
         val state = scheduleWithJobId(appCtx, task.jobId, task.name, task.goal, intervalMinutes.coerceAtLeast(15))
-        val note = when (state) {
-            AgentLearningStore.CronTask.STATE_SCHEDULED -> "Read-only HTTPS title check active"
-            AgentLearningStore.CronTask.STATE_REMINDER_ONLY -> "Queues reminder in Agent Inbox (no background WebView)"
-            AgentLearningStore.CronTask.STATE_PAUSED_ZERO_HISTORY -> "Zero History blocks background scheduling"
-            else -> "Android JobScheduler did not accept this job"
-        }
+        val note = cronStateNote(state)
         store.updateScheduleState(task.id, task.jobId, state, note)
-        return state == AgentLearningStore.CronTask.STATE_SCHEDULED ||
-            state == AgentLearningStore.CronTask.STATE_REMINDER_ONLY
+        if (state == AgentLearningStore.CronTask.STATE_SCHEDULED ||
+            state == AgentLearningStore.CronTask.STATE_REMINDER_ONLY) {
+            store.recordScheduleRunState(
+                task.id,
+                AgentLearningStore.CronTask.RUN_QUEUED,
+                note,
+                false,
+                true,
+                0L
+            )
+            return true
+        }
+        return false
     }
 
     @JvmStatic
@@ -659,35 +712,154 @@ class CronBotJobService : JobService() {
                 return@execute
             }
 
+            val store = AgentLearningStore(this)
+            val task = store.findScheduleByJobId(params.jobId)
+            if (task != null && !task.enabled) {
+                jobFinished(params, false)
+                return@execute
+            }
+
             val isPublicUrlGoal = PrivacyEngine.isPublicHttpsUrl(goal)
+            var canRun = false
+            if (!stopped) {
+                CronBotScheduler.runIfBackgroundAllowed(this) {
+                    if (stopped) return@runIfBackgroundAllowed
+                    if (task != null) {
+                        val current = store.findScheduleByJobId(params.jobId)
+                        if (current == null || current.id != task.id || !current.enabled) {
+                            return@runIfBackgroundAllowed
+                        }
+                        store.recordScheduleRunState(
+                            task.id,
+                            AgentLearningStore.CronTask.RUN_RUNNING,
+                            if (isPublicUrlGoal) {
+                                "Running read-only HTTPS check"
+                            } else {
+                                "Queueing interactive goal for inbox approval"
+                            },
+                            false,
+                            false,
+                            now
+                        )
+                    }
+                    canRun = true
+                }
+            }
+            if (!canRun || stopped) {
+                jobFinished(params, false)
+                return@execute
+            }
+
+            var needsReschedule = false
             if (isPublicUrlGoal) {
                 val res = CronBotScheduler.fetchPublicTitlePinned(goal)
                 // Re-check stop & Zero History atomically under coordinator lock before persisting or notifying
                 if (!stopped) {
                     CronBotScheduler.runIfBackgroundAllowed(this) {
                         if (stopped) return@runIfBackgroundAllowed
-                        val cat = if (res.outcome == PageWatchStore.CheckOutcome.FAILED || res.outcome == PageWatchStore.CheckOutcome.BLOCKED) {
-                            AgentInbox.Category.FAILED_TASK
-                        } else {
-                            AgentInbox.Category.AUTOMATION
+                        if (task != null) {
+                            val current = store.findScheduleByJobId(params.jobId)
+                            if (current == null || current.id != task.id || !current.enabled) {
+                                return@runIfBackgroundAllowed
+                            }
                         }
+                        val finishMs = System.currentTimeMillis()
                         val summary = if (res.title.isEmpty()) res.detail else "${res.detail} — \"${res.title}\""
-                        inbox.add(
-                            cat,
-                            "Cron Bot check: $name",
-                            "Read-only check (every ${interval}m): $summary\n" +
-                                "Note: Interactive WebView actions require opening browserOS.",
-                            if (PrivacyEngine.isPublicHttpsUrl(goal)) goal else "",
-                            now
-                        )
-                        postNotification(name, summary, params.jobId)
+                        when (res.outcome) {
+                            PageWatchStore.CheckOutcome.UNCHANGED,
+                            PageWatchStore.CheckOutcome.INITIAL_BASELINE,
+                            PageWatchStore.CheckOutcome.CHANGED -> {
+                                if (task != null) {
+                                    store.recordScheduleRunState(
+                                        task.id,
+                                        AgentLearningStore.CronTask.RUN_COMPLETED,
+                                        summary,
+                                        false,
+                                        true,
+                                        finishMs
+                                    )
+                                }
+                                inbox.add(
+                                    AgentInbox.Category.AUTOMATION,
+                                    "Cron Bot check: $name",
+                                    "Read-only check (every ${interval}m): $summary\n" +
+                                        "Note: Interactive WebView actions require opening browserOS.",
+                                    if (PrivacyEngine.isPublicHttpsUrl(goal)) goal else "",
+                                    finishMs
+                                )
+                                postNotification(name, summary, params.jobId)
+                            }
+                            PageWatchStore.CheckOutcome.FAILED,
+                            PageWatchStore.CheckOutcome.BLOCKED,
+                            PageWatchStore.CheckOutcome.UNSUPPORTED -> {
+                                val updated = if (task != null) {
+                                    store.recordScheduleRunState(
+                                        task.id,
+                                        AgentLearningStore.CronTask.RUN_FAILED,
+                                        summary,
+                                        true,
+                                        false,
+                                        finishMs
+                                    )
+                                } else null
+                                val retryEligible = isTransientCronFailure(res) &&
+                                    updated != null &&
+                                    updated.runAttempts < updated.maxRetries
+                                needsReschedule = retryEligible
+                                val retryNote = when {
+                                    res.outcome == PageWatchStore.CheckOutcome.BLOCKED ->
+                                        "Blocked by URL/network security policy (no retry)."
+                                    res.outcome == PageWatchStore.CheckOutcome.UNSUPPORTED ->
+                                        "Unsupported non-HTML response (no retry)."
+                                    retryEligible ->
+                                        "Transient failure; retry ${updated.runAttempts}/${updated.maxRetries} requested."
+                                    updated != null && isTransientCronFailure(res) ->
+                                        "Retry budget exhausted (${updated.runAttempts}/${updated.maxRetries})."
+                                    else ->
+                                        "Permanent HTTP client error (no retry)."
+                                }
+                                val cat = if (res.outcome == PageWatchStore.CheckOutcome.UNSUPPORTED) {
+                                    AgentInbox.Category.UNSUPPORTED_TASK
+                                } else {
+                                    AgentInbox.Category.FAILED_TASK
+                                }
+                                inbox.add(
+                                    cat,
+                                    "Cron Bot check failed: $name",
+                                    "Read-only check (every ${interval}m): $summary\n$retryNote\n" +
+                                        "Note: Interactive WebView actions require opening browserOS.",
+                                    if (PrivacyEngine.isPublicHttpsUrl(goal)) goal else "",
+                                    finishMs
+                                )
+                                postNotification(name, "Check failed: $summary", params.jobId)
+                            }
+                            else -> {
+                                if (task != null) {
+                                    store.recordScheduleRunState(
+                                        task.id,
+                                        AgentLearningStore.CronTask.RUN_FAILED,
+                                        "Skipped: ${res.outcome.name} $summary",
+                                        false,
+                                        false,
+                                        finishMs
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             } else {
                 if (!stopped) {
                     CronBotScheduler.runIfBackgroundAllowed(this) {
                         if (stopped) return@runIfBackgroundAllowed
+                        if (task != null) {
+                            val current = store.findScheduleByJobId(params.jobId)
+                            if (current == null || current.id != task.id || !current.enabled) {
+                                return@runIfBackgroundAllowed
+                            }
+                        }
                         val recId = "cron-$now-${params.jobId}"
+                        val detail = "Queued in Agent Inbox for explicit user approval (no unattended WebView execution)."
                         DevOsDb.get(this).savePendingApproval(
                             DevOsDb.PendingApprovalRecord(
                                 recId, "Cron Bot: $name", "open_interactive_task", goal.take(500),
@@ -695,6 +867,16 @@ class CronBotJobService : JobService() {
                                 "pending", now
                             )
                         )
+                        if (task != null) {
+                            store.recordScheduleRunState(
+                                task.id,
+                                AgentLearningStore.CronTask.RUN_PENDING_APPROVAL,
+                                detail,
+                                false,
+                                true,
+                                now
+                            )
+                        }
                         inbox.add(
                             AgentInbox.Category.PENDING_APPROVAL,
                             "Approval needed: $name",
@@ -705,7 +887,19 @@ class CronBotJobService : JobService() {
                     }
                 }
             }
-            jobFinished(params, false)
+            jobFinished(params, needsReschedule && !stopped)
+        }
+        return true
+    }
+
+    private fun isTransientCronFailure(res: CronBotScheduler.TitleFetch): Boolean {
+        if (res.outcome != PageWatchStore.CheckOutcome.FAILED) return false
+        val detail = res.detail
+        if (detail.startsWith("HTTP ")) {
+            val code = detail.removePrefix("HTTP ").takeWhile { it.isDigit() }.toIntOrNull()
+            if (code != null && code in 400..499 && code != 408 && code != 429) {
+                return false
+            }
         }
         return true
     }

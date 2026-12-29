@@ -52,9 +52,11 @@ public final class ModelCatalog {
     }
 
     public static final List<Entry> MODELS = Collections.unmodifiableList(Arrays.asList(
-        // HuggingFaceTB/SmolLM2-360M-Instruct-GGUF only publishes q8_0 (not q4_k_m); no trusted SHA-256 available.
-        new Entry("SmolLM2 360M Instruct", "SmolLM", "360M", "Q4_K_M", 270, 550, "Apache-2.0",
-            "Fastest lightweight extraction & tagging", "", 0L, ""),
+        new Entry("SmolLM2 360M Instruct", "SmolLM", "360M", "Q8_0", 369, 650, "Apache-2.0",
+            "Fastest lightweight Q8_0 extraction & tagging",
+            "48ab3034d0dd401fbc721eb1df3217902fee7dab9078992d66431f09b7750201",
+            386404992L,
+            "https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct-GGUF/resolve/593b5a2e04c8f3e4ee880263f93e0bd2901ad47f/smollm2-360m-instruct-q8_0.gguf"),
         new Entry("Qwen2.5 0.5B Instruct", "Qwen", "0.5B", "Q4_K_M", 469, 700, "Apache-2.0",
             "Compact multilingual assistant (EN/HI)",
             "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",

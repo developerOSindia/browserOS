@@ -1,5 +1,6 @@
 package in.devos.browser.ai;
 
+import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -36,8 +37,18 @@ public final class DevOsServerGuard {
     }
 
     public boolean isClientAllowed(String remoteIp) {
-        if (remoteIp == null || remoteIp.isEmpty()) return false;
-        boolean loopback = "127.0.0.1".equals(remoteIp) || "::1".equals(remoteIp) || "localhost".equals(remoteIp);
+        if (remoteIp == null) return false;
+        String candidate = remoteIp.trim();
+        if (candidate.isEmpty()) return false;
+        if (candidate.startsWith("[") && candidate.endsWith("]")) {
+            candidate = candidate.substring(1, candidate.length() - 1);
+        }
+        boolean loopback;
+        try {
+            loopback = InetAddress.getByName(candidate).isLoopbackAddress();
+        } catch (Exception e) {
+            loopback = false;
+        }
         return loopback || lanEnabled;
     }
 

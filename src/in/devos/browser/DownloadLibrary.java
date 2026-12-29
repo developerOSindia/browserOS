@@ -891,75 +891,93 @@ public final class DownloadLibrary {
             }
         }
         if(tag.isEmpty())start=0L;
-        HttpURLConnection c=openHttpsConnection(
-            job.url,12000,20000,start>0?"bytes="+start+"-":null,start>0?tag:null,dnsResolver,connectionOpener);
-        try{
-            int status=c.getResponseCode();
-            if(status!=200 && status!=206)throw new IOException("HTTP "+status);
-            if(!isAllowedContentType(c.getContentType()))
-                throw new IOException("Unexpected video content type");
-            long length=c.getContentLengthLong();
-            long expectedTotal=-1L;
-            if(status==200){
-                if(length>MAX_VIDEO_BYTES || length==0)throw new IOException("Invalid video length");
-                start=0L;
-                new File(job.folder,"chunks.json").delete();
-                try(RandomAccessFile file=new RandomAccessFile(target,"rw")){file.setLength(0);}
-                job.downloadedBytes=0L;
-                job.percent=0;
-                String rawEtag=c.getHeaderField("ETag");
-                String newEtag=normalizeStrongEtag(rawEtag);
-                String newLm=(rawEtag==null || rawEtag.trim().isEmpty())
-                    ?normalizeLastModified(c.getHeaderField("Last-Modified")):"";
-                String toSave=!newEtag.isEmpty()?newEtag:(!newLm.isEmpty()?LAST_MODIFIED_PREFIX+newLm:"");
-                Files.write(validator.toPath(),toSave.getBytes(StandardCharsets.UTF_8));
-            }else{
-                if(start==0L)throw new IOException("Unexpected HTTP 206 without Range request");
-                if(tag.isEmpty())throw new IOException("Missing resume validator for HTTP 206");
-                if(usingLastModified){
-                    String rawRespEtag=c.getHeaderField("ETag");
-                    if(rawRespEtag!=null && !rawRespEtag.trim().isEmpty() && normalizeStrongEtag(rawRespEtag).isEmpty())
-                        throw new IOException("Weak or invalid ETag on HTTP 206");
-                    String respLm=normalizeLastModified(c.getHeaderField("Last-Modified"));
-                    if(respLm.isEmpty() || !tag.equals(respLm))throw new IOException("Resume Last-Modified mismatch");
+        for(int attempt=0;attempt<2;attempt++){
+            HttpURLConnection c=openHttpsConnection(
+                job.url,12000,20000,start>0?"bytes="+start+"-":null,start>0?tag:null,dnsResolver,connectionOpener);
+            boolean restartFromZero=false;
+            try{
+                int status=c.getResponseCode();
+                if(attempt==0 && start>0L && (status==412 || status==416)){
+                    // Stale validator or out-of-bounds offset: clear partial state and restart once from byte 0.
+                    start=0L;
+                    tag="";
+                    usingLastModified=false;
+                    validator.delete();
+                    new File(job.folder,"chunks.json").delete();
+                    try(RandomAccessFile file=new RandomAccessFile(target,"rw")){file.setLength(0);}
+                    job.downloadedBytes=0L;
+                    job.percent=0;
+                    restartFromZero=true;
                 }else{
-                    String respEtag=normalizeStrongEtag(c.getHeaderField("ETag"));
-                    if(respEtag.isEmpty() || !tag.equals(respEtag))throw new IOException("Resume ETag mismatch");
-                }
-                ContentRange parsed=parseContentRange(c.getHeaderField("Content-Range"));
-                if(parsed.total<0 || parsed.total>MAX_VIDEO_BYTES
-                    || parsed.start!=start || parsed.end!=parsed.total-1
-                    || (length>=0 && (parsed.total-start)!=length))
-                    throw new IOException("Incomplete or mismatched range");
-                expectedTotal=parsed.total;
-            }
-            long end=length<0?(status==206?expectedTotal:-1L):start+length,done=start;
-            job.totalBytes = end;
-            long startBytes = start;
-            long startNs = System.nanoTime();
-            try(InputStream in=c.getInputStream();RandomAccessFile file=new RandomAccessFile(target,"rw")){
-                file.seek(start);
-                byte[] buf=new byte[131072];
-                try{
-                    for(int n;(n=in.read(buf))!=-1;){
-                        check(job);
-                        if(n>MAX_VIDEO_BYTES-done)throw new IOException("Video too large");
-                        if(end>=0 && n>end-done)throw new IOException("Response exceeded expected length");
-                        file.write(buf,0,n);
-                        done+=n;
-                        job.downloadedBytes = done;
-                        double secs = Math.max(0.15, (System.nanoTime() - startNs) / 1e9);
-                        job.speedBytesPerSec = (long) ((done - startBytes) / secs);
-                        progressLong(job,done,end);
+                    if(status!=200 && status!=206)throw new IOException("HTTP "+status);
+                    if(!isAllowedContentType(c.getContentType()))
+                        throw new IOException("Unexpected video content type");
+                    long length=c.getContentLengthLong();
+                    long expectedTotal=-1L;
+                    if(status==200){
+                        if(length>MAX_VIDEO_BYTES || length==0)throw new IOException("Invalid video length");
+                        start=0L;
+                        new File(job.folder,"chunks.json").delete();
+                        try(RandomAccessFile file=new RandomAccessFile(target,"rw")){file.setLength(0);}
+                        job.downloadedBytes=0L;
+                        job.percent=0;
+                        String rawEtag=c.getHeaderField("ETag");
+                        String newEtag=normalizeStrongEtag(rawEtag);
+                        String newLm=(rawEtag==null || rawEtag.trim().isEmpty())
+                            ?normalizeLastModified(c.getHeaderField("Last-Modified")):"";
+                        String toSave=!newEtag.isEmpty()?newEtag:(!newLm.isEmpty()?LAST_MODIFIED_PREFIX+newLm:"");
+                        Files.write(validator.toPath(),toSave.getBytes(StandardCharsets.UTF_8));
+                    }else{
+                        if(start==0L)throw new IOException("Unexpected HTTP 206 without Range request");
+                        if(tag.isEmpty())throw new IOException("Missing resume validator for HTTP 206");
+                        if(usingLastModified){
+                            String rawRespEtag=c.getHeaderField("ETag");
+                            if(rawRespEtag!=null && !rawRespEtag.trim().isEmpty() && normalizeStrongEtag(rawRespEtag).isEmpty())
+                                throw new IOException("Weak or invalid ETag on HTTP 206");
+                            String respLm=normalizeLastModified(c.getHeaderField("Last-Modified"));
+                            if(respLm.isEmpty() || !tag.equals(respLm))throw new IOException("Resume Last-Modified mismatch");
+                        }else{
+                            String respEtag=normalizeStrongEtag(c.getHeaderField("ETag"));
+                            if(respEtag.isEmpty() || !tag.equals(respEtag))throw new IOException("Resume ETag mismatch");
+                        }
+                        ContentRange parsed=parseContentRange(c.getHeaderField("Content-Range"));
+                        if(parsed.total<0 || parsed.total>MAX_VIDEO_BYTES
+                            || parsed.start!=start || parsed.end!=parsed.total-1
+                            || (length>=0 && (parsed.total-start)!=length))
+                            throw new IOException("Incomplete or mismatched range");
+                        expectedTotal=parsed.total;
                     }
-                    file.getFD().sync();
-                }catch(InterruptedIOException paused){
-                    try{file.getFD().sync();}catch(IOException ignored){}
-                    throw paused;
+                    long end=length<0?(status==206?expectedTotal:-1L):start+length,done=start;
+                    job.totalBytes = end;
+                    long startBytes = start;
+                    long startNs = System.nanoTime();
+                    try(InputStream in=c.getInputStream();RandomAccessFile file=new RandomAccessFile(target,"rw")){
+                        file.seek(start);
+                        byte[] buf=new byte[131072];
+                        try{
+                            for(int n;(n=in.read(buf))!=-1;){
+                                check(job);
+                                if(n>MAX_VIDEO_BYTES-done)throw new IOException("Video too large");
+                                if(end>=0 && n>end-done)throw new IOException("Response exceeded expected length");
+                                file.write(buf,0,n);
+                                done+=n;
+                                job.downloadedBytes = done;
+                                double secs = Math.max(0.15, (System.nanoTime() - startNs) / 1e9);
+                                job.speedBytesPerSec = (long) ((done - startBytes) / secs);
+                                progressLong(job,done,end);
+                            }
+                            file.getFD().sync();
+                        }catch(InterruptedIOException paused){
+                            try{file.getFD().sync();}catch(IOException ignored){}
+                            throw paused;
+                        }
+                    }
+                    if(done==0 || (end>=0 && done!=end))throw new IOException("Incomplete file");
                 }
-            }
-            if(done==0 || (end>=0 && done!=end))throw new IOException("Incomplete file");
-        }finally{c.disconnect();}
+            }finally{c.disconnect();}
+            if(!restartFromZero)return;
+        }
+        throw new IOException("Download restart failed");
     }
 }
 

@@ -108,6 +108,25 @@ fun ExtensionsComposeScreen(
                 ) { Text(t("Audit Log", "ऑडिट लॉग"), color = c.text, fontSize = 12.sp) }
             }
 
+            if (guest) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    color = BrandPalette.Orange.copy(alpha = 0.12f)
+                ) {
+                    Text(
+                        t(
+                            "Private mode: extension changes and ZIP imports are disabled so regular browsing settings stay isolated.",
+                            "प्राइवेट मोड: सामान्य सेटिंग्स सुरक्षित रखने के लिए एक्सटेंशन बदलाव व ZIP इम्पोर्ट बंद हैं।"
+                        ),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        color = c.text,
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp
+                    )
+                }
+            }
+
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
@@ -131,10 +150,13 @@ fun ExtensionsComposeScreen(
                             Spacer(Modifier.width(8.dp))
                             Switch(
                                 checked = rec.enabled,
+                                enabled = !guest,
                                 onCheckedChange = { on ->
-                                    manager.setEnabled(rec.manifest.id, on)
-                                    onChanged()
-                                    refreshTick++
+                                    if (!guest) {
+                                        manager.setEnabled(rec.manifest.id, on)
+                                        onChanged()
+                                        refreshTick++
+                                    }
                                 },
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = androidx.compose.ui.graphics.Color.White,

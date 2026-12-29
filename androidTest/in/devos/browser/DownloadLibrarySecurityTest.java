@@ -785,6 +785,73 @@ public class DownloadLibrarySecurityTest {
         Assert.assertArrayEquals(new byte[]{7, 8, 9}, Files.readAllBytes(failPart.toPath()));
     }
 
+    @Test
+    public void resumedHttp412And416RestartOnceFromZeroAndFailIfRepeated() throws Exception {
+        InetAddress pub = publicIp("media.example");
+        byte[] fresh412 = "fresh-content-after-412".getBytes(StandardCharsets.UTF_8);
+        byte[] fresh416 = "fresh-content-after-416".getBytes(StandardCharsets.UTF_8);
+        int[] statuses = new int[]{412, 416};
+        byte[][] payloads = new byte[][]{fresh412, fresh416};
+
+        for (int i = 0; i < statuses.length; i++) {
+            int staleStatus = statuses[i];
+            byte[] fresh = payloads[i];
+            AtomicInteger calls = new AtomicInteger();
+            List<String> ranges = new CopyOnWriteArrayList<>();
+            List<String> ifRanges = new CopyOnWriteArrayList<>();
+            DownloadLibrary lib = newLibrary(
+                host -> new InetAddress[]{pub},
+                (url, pinned, expectedHost, ct) -> {
+                    int n = calls.incrementAndGet();
+                    FakeDownloadConn conn = n == 1
+                        ? new FakeDownloadConn(url, staleStatus, "video/mp4", new byte[0])
+                        : new FakeDownloadConn(url, 200, "video/mp4", fresh).header("ETag", "\"new-v2\"");
+                    return new FakeDownloadConn(url, conn.status, conn.contentType, conn.body) {
+                        { headers.putAll(conn.headers); }
+                        @Override
+                        public void setRequestProperty(String key, String value) {
+                            super.setRequestProperty(key, value);
+                            if ("Range".equalsIgnoreCase(key)) ranges.add(value);
+                            if ("If-Range".equalsIgnoreCase(key)) ifRanges.add(value);
+                        }
+                    };
+                });
+
+            DownloadLibrary.Job job = newJob(lib, "https://media.example/stale-" + staleStatus + ".mp4");
+            java.io.File part = new java.io.File(job.folder, "working.part");
+            Files.write(part.toPath(), "stale-partial-bytes".getBytes(StandardCharsets.UTF_8));
+            Files.write(new java.io.File(job.folder, "validator").toPath(), "\"old-v1\"".getBytes(StandardCharsets.UTF_8));
+
+            lib.downloadFile(job, part);
+            Assert.assertEquals("Must retry once from byte 0 after HTTP " + staleStatus, 2, calls.get());
+            Assert.assertEquals(1, ranges.size());
+            Assert.assertEquals(1, ifRanges.size());
+            Assert.assertArrayEquals(fresh, Files.readAllBytes(part.toPath()));
+            Assert.assertEquals("\"new-v2\"",
+                new String(Files.readAllBytes(new java.io.File(job.folder, "validator").toPath()), StandardCharsets.UTF_8));
+        }
+
+        // If HTTP 416 repeats on byte 0, it must fail closed without looping.
+        AtomicInteger loopCalls = new AtomicInteger();
+        DownloadLibrary libLoop = newLibrary(
+            host -> new InetAddress[]{pub},
+            (url, pinned, expectedHost, ct) -> {
+                loopCalls.incrementAndGet();
+                return new FakeDownloadConn(url, 416, "video/mp4", new byte[0]);
+            });
+        DownloadLibrary.Job loopJob = newJob(libLoop, "https://media.example/always-416.mp4");
+        java.io.File loopPart = new java.io.File(loopJob.folder, "working.part");
+        Files.write(loopPart.toPath(), "old".getBytes(StandardCharsets.UTF_8));
+        Files.write(new java.io.File(loopJob.folder, "validator").toPath(), "\"v1\"".getBytes(StandardCharsets.UTF_8));
+        try {
+            libLoop.downloadFile(loopJob, loopPart);
+            Assert.fail("Repeated HTTP 416 must fail closed");
+        } catch (IOException expected) {
+            Assert.assertEquals("HTTP 416", expected.getMessage());
+        }
+        Assert.assertEquals("Must attempt at most twice (resume + single byte-0 restart)", 2, loopCalls.get());
+    }
+
     // ---- Test Helper ----
 
     private static class FakeDownloadConn extends HttpsURLConnection {

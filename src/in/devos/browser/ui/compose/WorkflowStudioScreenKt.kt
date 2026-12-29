@@ -1,6 +1,8 @@
 package `in`.devos.browser.ui.compose
 
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -12,15 +14,30 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import `in`.devos.browser.agent.AgentInbox
 import `in`.devos.browser.automation.WorkflowEngine
 import `in`.devos.browser.privacy.PrivacyEngine
 import `in`.devos.browser.storage.DevOsDb
 import `in`.devos.browser.storage.ZeroHistoryPolicy
 import `in`.devos.browser.ui.AgentInboxScreen
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+private fun Context.findLifecycleOwner(): LifecycleOwner? {
+    var current: Context? = this
+    while (current != null) {
+        if (current is LifecycleOwner) return current
+        val next = (current as? ContextWrapper)?.baseContext
+        if (next === current) break
+        current = next
+    }
+    return null
+}
 
 @Composable
 fun WorkflowStudioComposeScreen(
@@ -33,7 +50,30 @@ fun WorkflowStudioComposeScreen(
     val scope = rememberCoroutineScope()
     val engine = remember { WorkflowEngine() }
     val templates = remember { WorkflowEngine.builtInTemplates() }
-    val zeroHistory = remember { WorkflowLiveExecutor.isZeroHistory(ctx) }
+    var zeroHistory by remember { mutableStateOf(WorkflowLiveExecutor.isZeroHistory(ctx)) }
+    val browserPrefs = remember(ctx) {
+        ctx.applicationContext.getSharedPreferences("Browser", Context.MODE_PRIVATE)
+    }
+    DisposableEffect(ctx, browserPrefs) {
+        zeroHistory = WorkflowLiveExecutor.isZeroHistory(ctx)
+        val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null || key == "no_history_tracking") {
+                zeroHistory = WorkflowLiveExecutor.isZeroHistory(ctx)
+            }
+        }
+        browserPrefs.registerOnSharedPreferenceChangeListener(prefListener)
+        val lifecycleOwner = ctx.findLifecycleOwner()
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                zeroHistory = WorkflowLiveExecutor.isZeroHistory(ctx)
+            }
+        }
+        lifecycleOwner?.lifecycle?.addObserver(lifecycleObserver)
+        onDispose {
+            browserPrefs.unregisterOnSharedPreferenceChangeListener(prefListener)
+            lifecycleOwner?.lifecycle?.removeObserver(lifecycleObserver)
+        }
+    }
     fun t(en: String, hi: String) = if (hindi) hi else en
 
     var dialogResult by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -41,6 +81,7 @@ fun WorkflowStudioComposeScreen(
 
     fun execute(wf: WorkflowEngine.Workflow, dryRun: Boolean) {
         if (runningWfId != null) return
+        zeroHistory = WorkflowLiveExecutor.isZeroHistory(ctx)
         runningWfId = wf.id
         scope.launch {
             val res = withContext(Dispatchers.IO) {
@@ -51,6 +92,8 @@ fun WorkflowStudioComposeScreen(
                     if (dryRun) null else WorkflowLiveExecutor.buildLiveExecutor(ctx)
                 )
             }
+            val zeroHistoryNow = WorkflowLiveExecutor.isZeroHistory(ctx)
+            zeroHistory = zeroHistoryNow
             val sb = StringBuilder("${res.status.name}: ${res.message}\n")
             res.trace.forEach { sb.append("• ").append(it).append('\n') }
             val now = System.currentTimeMillis()
@@ -59,7 +102,7 @@ fun WorkflowStudioComposeScreen(
                 val bridge = AgentHostBridge.get()
                 savedCheckpoint = DevOsDb.get(ctx).savePendingApprovalIfAllowed(
                     DevOsDb.PendingApprovalRecord(
-                        "wf-${wf.id}-$now",
+                        "wf-${wf.id}-${UUID.randomUUID()}",
                         wf.name,
                         res.pendingAction,
                         res.pendingTarget,
@@ -78,8 +121,10 @@ fun WorkflowStudioComposeScreen(
                 )
                 if (savedCheckpoint) {
                     sb.append("\nSaved checkpoint to Agent Inbox. Open Inbox to Approve & Resume or Reject.")
-                } else {
+                } else if (zeroHistoryNow) {
                     sb.append("\nZero History is ON: durable checkpoint approval cannot be persisted across screens or restarts.")
+                } else {
+                    sb.append("\nCheckpoint could not be persisted to local storage.")
                 }
             }
             val body = sb.toString().trim()
@@ -136,8 +181,33 @@ fun WorkflowStudioComposeScreen(
                     }
                 }
 
+                item {
+                    GlassCard(modifier = Modifier.appleAppear(1), borderColor = BrandPalette.Cyan.copy(alpha = 0.4f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                t("Background Execution Limits", "बैकग्राउंड सीमाएँ"),
+                                color = c.text,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f)
+                            )
+                            StatusPill("ANDROID OS", BrandPalette.Orange)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            t(
+                                "Full unattended background WebView execution is unsupported on Android. JobScheduler only supports read-only public HTTPS checks and PENDING_APPROVAL inbox reminders; interactive actions always require foreground user review & revalidation.",
+                                "Android पर बैकग्राउंड में अनअटेंडेड WebView निष्पादन समर्थित नहीं है। JobScheduler केवल रीड-ओनली पब्लिक HTTPS जाँच और PENDING_APPROVAL इनबॉक्स रिमाइंडर चलाता है; इंटरैक्टिव कार्यों के लिए फ़ोरग्राउंड में आपकी समीक्षा व पुनः सत्यापन आवश्यक है।"
+                            ),
+                            color = c.textMuted,
+                            fontSize = 12.sp,
+                            lineHeight = 17.5.sp
+                        )
+                    }
+                }
+
                 itemsIndexed(templates) { idx, wf ->
-                    GlassCard(modifier = Modifier.appleAppear(idx + 1)) {
+                    GlassCard(modifier = Modifier.appleAppear(idx + 2)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(wf.name, color = c.text, fontSize = 15.5.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                             StatusPill("${wf.steps.size} STEPS", BrandPalette.Cyan)

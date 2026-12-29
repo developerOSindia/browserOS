@@ -250,6 +250,7 @@ fun LocalModelsComposeScreen(
                         done -> t("UNVERIFIED", "असत्यापित") to BrandPalette.Orange
                         st?.state == ModelDownloadService.State.DOWNLOADING -> "DL · ${st.percent}%" to BrandPalette.Orange
                         st?.state == ModelDownloadService.State.QUEUED -> t("QUEUED", "कतार") to BrandPalette.Cyan
+                        st?.state == ModelDownloadService.State.UNVERIFIED -> t("UNVERIFIED", "असत्यापित") to BrandPalette.Orange
                         st?.state == ModelDownloadService.State.ERROR -> t("FAILED", "विफल") to BrandPalette.Red
                         !m.hasExpectedSha256() -> t("NO SHA-256", "SHA-256 नहीं") to BrandPalette.Orange
                         partial > 0 -> t("PAUSED", "रुका") to BrandPalette.Orange
@@ -278,9 +279,18 @@ fun LocalModelsComposeScreen(
                         Spacer(Modifier.height(8.dp))
                         Text(m.name, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(m.description(hindi), color = c.textMuted, fontSize = 12.sp, lineHeight = 16.sp)
-                        Text("${m.license} · ~${m.minRamBudgetMb} MB RAM · ${manager.integritySummary(m)}", color = c.textMuted.copy(alpha = 0.8f), fontSize = 11.sp)
+                        val provenance = when {
+                            done && verified && m.hasExpectedSha256() ->
+                                "${manager.integritySummary(m)} · ${m.expectedSha256.take(8)}…"
+                            !done && m.hasExpectedSha256() ->
+                                "${manager.integritySummary(m)} · ${m.expectedSha256.take(8)}…"
+                            else -> manager.integritySummary(m)
+                        }
+                        Text("${m.license} · ~${m.minRamBudgetMb} MB RAM · $provenance", color = c.textMuted.copy(alpha = 0.8f), fontSize = 11.sp)
                         if (!done && st?.state == ModelDownloadService.State.ERROR && st.message.isNotBlank()) {
                             Text(st.message, color = BrandPalette.Red, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                        } else if (!done && st?.state == ModelDownloadService.State.UNVERIFIED && st.message.isNotBlank()) {
+                            Text(st.message, color = c.orangeText, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
                         }
 
                         if (!done && (running || partial > 0)) {
@@ -418,6 +428,18 @@ fun LocalModelsComposeScreen(
                             }
                         }
                     }
+                }
+                item {
+                    Text(
+                        t(
+                            "Stored in app-private local-models/ · Catalog downloads are verified by pinned SHA-256. Local imports remain separate and labeled USER_IMPORTED.",
+                            "ऐप के निजी local-models/ फ़ोल्डर में सहेजा जाता है · कैटलॉग डाउनलोड पिन किए गए SHA-256 से सत्यापित होते हैं। लोकल इम्पोर्ट अलग रहते हैं और USER_IMPORTED चिह्नित होते हैं।"
+                        ),
+                        color = c.textMuted.copy(alpha = 0.72f),
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
+                    )
                 }
             }
         }

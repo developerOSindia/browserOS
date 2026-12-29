@@ -144,6 +144,8 @@ fun AgentComposeScreen(
 
     val running = runner.isRunning
     val paused = runner.paused
+    val reduceMotion = rememberReduceMotion()
+    val zeroHistoryActive = remember(guest, running) { guest || runner.isZeroHistoryEnabled() }
 
     val engineDisplayName = remember(embeddedLoaded, selectedKind, loadingModelName) {
         if (loadingModelName != null) {
@@ -164,6 +166,7 @@ fun AgentComposeScreen(
         }
     }
     val isOnDeviceLive = selectedKind == AiProvider.Kind.LOCAL && embeddedLoaded
+    val isCloudProvider = remember(embeddedLoaded, selectedKind) { runner.isCloudProvider(selectedKind) }
     val liveDisclosure = remember(embeddedLoaded, selectedKind) { runner.disclosureFor(selectedKind) }
 
     fun copyToClipboard(label: String, text: String) {
@@ -291,13 +294,18 @@ fun AgentComposeScreen(
             "and STOP for my explicit approval before any form submission.\n\n" + p.toPromptContext()
     }
 
-    val stateLabel = runner.taskState?.displayLabel() ?: t("READY", "तैयार")
+    val stateLabel = when (runner.taskState) {
+        null -> t("READY", "तैयार")
+        AgentTaskState.OUTCOME_UNKNOWN -> t("Outcome unknown; review required", "परिणाम अज्ञात; समीक्षा आवश्यक")
+        else -> runner.taskState!!.displayLabel()
+    }
     val stateAccent = when (runner.taskState) {
         null -> if (isOnDeviceLive) BrandPalette.Emerald else BrandPalette.Cyan
         AgentTaskState.COMPLETED -> BrandPalette.Emerald
         AgentTaskState.RUNNING, AgentTaskState.QUEUED -> BrandPalette.Cyan
         AgentTaskState.PAUSED, AgentTaskState.AWAITING_APPROVAL,
-        AgentTaskState.CANCELLED, AgentTaskState.TIMED_OUT, AgentTaskState.STEP_LIMIT_REACHED -> BrandPalette.Orange
+        AgentTaskState.CANCELLED, AgentTaskState.TIMED_OUT,
+        AgentTaskState.STEP_LIMIT_REACHED, AgentTaskState.OUTCOME_UNKNOWN -> BrandPalette.Orange
         AgentTaskState.FAILED -> BrandPalette.Red
     }
 
@@ -313,18 +321,18 @@ fun AgentComposeScreen(
             ) {
                 IconButton(
                     onClick = { runner.cancel(); onBack() },
-                    modifier = Modifier.size(44.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
-                    Icon(painterResource(R.drawable.back), contentDescription = t("Back", "पीछे"), tint = c.text, modifier = Modifier.size(21.dp))
+                    Icon(painterResource(R.drawable.back), contentDescription = t("Back to browser", "ब्राउज़र पर लौटें"), tint = c.text, modifier = Modifier.size(21.dp))
                 }
 
                 Surface(
                     modifier = Modifier
                         .weight(1f)
-                        .height(38.dp)
+                        .heightIn(min = 48.dp)
                         .clip(CircleShape)
                         .clickable { showProviderPicker = true }
-                        .semantics { contentDescription = t("Select AI model or provider", "AI मॉडल या प्रदाता चुनें") },
+                        .semantics { contentDescription = t("Select AI model or provider: $engineDisplayName", "AI मॉडल या प्रदाता चुनें: $engineDisplayName") },
                     shape = CircleShape,
                     color = c.surface,
                     border = BorderStroke(
@@ -334,7 +342,7 @@ fun AgentComposeScreen(
                     )
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 12.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
@@ -356,7 +364,7 @@ fun AgentComposeScreen(
                 Box {
                     IconButton(
                         onClick = { showOverflowMenu = true },
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(48.dp)
                     ) {
                         Icon(painterResource(R.drawable.menu), contentDescription = t("Agent menu", "एजेंट मेन्यू"), tint = c.textMuted, modifier = Modifier.size(19.dp))
                     }
@@ -369,9 +377,10 @@ fun AgentComposeScreen(
                         DropdownMenuItem(text = { Text(t("Job Draft Prompt", "आवेदन ड्राफ़्ट")) }, onClick = { showOverflowMenu = false; prepareJobDraft() })
                         DropdownMenuItem(text = { Text(t("Teach Fact", "तथ्य सिखाएँ")) }, onClick = { showOverflowMenu = false; showTeachDialog = true })
                         DropdownMenuItem(text = { Text(t("Playbooks", "प्लेबुक")) }, onClick = { showOverflowMenu = false; showPlaybooksDialog = true })
-                        if (!guest) {
-                            DropdownMenuItem(text = { Text(t("Recent Tasks", "पिछले कार्य")) }, onClick = { showOverflowMenu = false; showRecentDialog = true })
-                        }
+                        DropdownMenuItem(
+                            text = { Text(t("History & Bot Memory", "इतिहास व बॉट मेमोरी")) },
+                            onClick = { showOverflowMenu = false; showRecentDialog = true }
+                        )
                         DropdownMenuItem(text = { Text(t("Cron Bot [BETA]", "क्रॉन बॉट [BETA]")) }, onClick = { showOverflowMenu = false; showCronDialog = true })
                         DropdownMenuItem(text = { Text(t("Local AI Models", "लोकल AI मॉडल")) }, onClick = { showOverflowMenu = false; onOpenModels() })
                         if (runner.feed.isNotEmpty()) {
@@ -394,27 +403,34 @@ fun AgentComposeScreen(
                 useBrandGradient = true
             )
 
-            // Provider Data-Sharing & Task Scope Strip (always honest and accessible)
+            // Provider Data-Sharing, Private/Zero-History & Task Summary Strip
             Surface(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 2.dp)
+                    .semantics { contentDescription = t("Task summary and provider disclosure", "कार्य सारांश और प्रदाता सूचना") },
                 shape = RoundedCornerShape(12.dp),
-                color = c.surface.copy(alpha = 0.85f),
-                border = BorderStroke(0.6.dp, c.border)
+                color = c.surface.copy(alpha = 0.9f),
+                border = BorderStroke(0.7.dp, if (isCloudProvider) BrandPalette.Orange.copy(alpha = 0.45f) else c.border)
             ) {
-                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         StatusPill(stateLabel, stateAccent)
+                        if (runner.pendingApproval != null) {
+                            StatusPill(t("Approval Pending", "अनुमति लंबित"), BrandPalette.Orange)
+                        }
                         Text(
                             runner.allowedScopeSummary.ifBlank { taskScope.shortSummary() },
                             color = c.cyanText,
-                            fontSize = 10.5.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
                                 .weight(1f)
                                 .clickable { showScopeDialog = true }
-                                .semantics { contentDescription = t("Edit task scope", "कार्य सीमा बदलें") }
+                                .padding(vertical = 2.dp)
+                                .semantics { contentDescription = t("Edit allowed task scope", "अनुमत कार्य सीमा बदलें") }
                         )
                         if (runner.citations.isNotEmpty()) {
                             Text(
@@ -422,18 +438,59 @@ fun AgentComposeScreen(
                                 color = c.cyanText,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clickable { showCitations = true }
+                                modifier = Modifier
+                                    .clickable { showCitations = true }
+                                    .padding(vertical = 2.dp)
+                                    .semantics { contentDescription = t("View ${runner.citations.size} cited sources", "${runner.citations.size} स्रोत देखें") }
                             )
                         }
                     }
+                    if (runner.activeGoal.isNotBlank()) {
+                        Text(
+                            t("Goal: ", "लक्ष्य: ") + runner.activeGoal,
+                            color = c.text,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (running && runner.currentActionLabel.isNotBlank()) {
+                        Text(
+                            t("Now: ", "अभी: ") + runner.currentActionLabel,
+                            color = c.cyanText,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Text(
                         runner.providerDisclosure.ifBlank { liveDisclosure },
-                        color = c.textMuted,
-                        fontSize = 10.5.sp,
-                        maxLines = 1,
+                        color = if (isCloudProvider) c.orangeText else c.textMuted,
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (runner.stopReason.isNotBlank() && !running) {
+                    if (guest || zeroHistoryActive) {
+                        Text(
+                            text = if (guest) {
+                                t(
+                                    "Private Mode: task history, bot memory, cross-tab browsing & downloads are paused.",
+                                    "निजी मोड: कार्य इतिहास, बॉट मेमोरी, क्रॉस-टैब ब्राउज़िंग व डाउनलोड बंद हैं।"
+                                )
+                            } else {
+                                t(
+                                    "Zero History is ON: task history, bot memory & local DB saves are paused.",
+                                    "ज़ीरो हिस्ट्री चालू है: कार्य इतिहास, बॉट मेमोरी व लोकल सेव बंद हैं।"
+                                )
+                            },
+                            color = c.orangeText,
+                            fontSize = 10.5.sp,
+                            lineHeight = 14.sp
+                        )
+                    }
+                    if (runner.stopReason.isNotBlank() && !running && runner.taskState != AgentTaskState.OUTCOME_UNKNOWN) {
                         Text(
                             t("Status reason: ", "कारण: ") + runner.stopReason,
                             color = c.orangeText,
@@ -483,9 +540,11 @@ fun AgentComposeScreen(
                             )
                             Spacer(Modifier.height(20.dp))
                             val starters = listOf(
+                                t("Research (3+ sources)", "शोध (3+ स्रोत)") to t("Research this topic across at least three distinct public HTTPS sources and produce a cited report with conflicts or gaps noted.", "कम से कम तीन अलग सार्वजनिक HTTPS स्रोतों से इस विषय पर शोध कर स्रोतों सहित रिपोर्ट दें।"),
                                 t("Summarize tab", "पेज सारांश") to t("Read and summarize the current page in 5 concise bullet points.", "वर्तमान पेज का 5 बिंदुओं में सारांश दें।"),
-                                t("Extract links", "लिंक निकालें") to t("Extract the main useful HTTPS links from the current page.", "इस पेज के मुख्य लिंक निकालें।"),
                                 t("Compare tabs", "टैब तुलना") to t("List and compare all my currently open browser tabs.", "मेरे सभी खुले टैब की तुलना करें।"),
+                                t("Extract links", "लिंक निकालें") to t("Extract the main useful HTTPS links from the current page.", "इस पेज के मुख्य लिंक निकालें।"),
+                                t("Observe page", "पेज देखें") to t("Observe the interactive controls and visible tables on the current page.", "इस पेज के बटन और तालिकाएँ देखें।"),
                                 t("Check downloads", "डाउनलोड जाँचें") to t("Check the status of my downloads and offline files.", "मेरे डाउनलोड की स्थिति देखें।")
                             )
                             Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -493,7 +552,23 @@ fun AgentComposeScreen(
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         pair.forEach { (label, prompt) ->
                                             Surface(
-                                                modifier = Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(14.dp)).clickable { triggerStart(prompt) },
+                                                modifier = Modifier.weight(1f).height(44.dp).clip(RoundedCornerShape(14.dp)).clickable {
+                                                    if (label.startsWith("Research") || label.startsWith("शोध")) {
+                                                        modeIdx = 2
+                                                        if (goalInput.isNotBlank()) {
+                                                            triggerStart("Research \"${goalInput.trim()}\" across at least three distinct public HTTPS sources and produce a cited report.")
+                                                        } else {
+                                                            val curTitle = AgentHostBridge.get()?.currentTitle().orEmpty().trim()
+                                                            if (curTitle.isNotEmpty()) {
+                                                                triggerStart("Research \"$curTitle\" across at least three distinct public HTTPS sources and produce a cited report.")
+                                                            } else {
+                                                                goalInput = prompt
+                                                            }
+                                                        }
+                                                    } else {
+                                                        triggerStart(prompt)
+                                                    }
+                                                },
                                                 shape = RoundedCornerShape(14.dp),
                                                 color = c.surface,
                                                 border = BorderStroke(0.75.dp, appleSpecularBorder(c.isDark))
@@ -527,16 +602,27 @@ fun AgentComposeScreen(
                         }
                         FeedKind.STEP -> {
                             Surface(
-                                modifier = Modifier.fillMaxWidth().animateContentSize().clip(RoundedCornerShape(14.dp)).clickable { runner.toggleExpanded(item.id) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(if (reduceMotion) Modifier else Modifier.animateContentSize())
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable { runner.toggleExpanded(item.id) }
+                                    .semantics {
+                                        contentDescription = t(
+                                            "Step ${AgentActionParser.stripThinkTags(item.title)}, status ${item.statusBadge}",
+                                            "चरण ${AgentActionParser.stripThinkTags(item.title)}, स्थिति ${item.statusBadge}"
+                                        )
+                                    },
                                 shape = RoundedCornerShape(14.dp),
                                 color = if (c.isDark) Color.White.copy(alpha = 0.045f) else Color.Black.copy(alpha = 0.035f),
                                 border = BorderStroke(0.6.dp, item.accent.copy(alpha = 0.25f))
                             ) {
-                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text(
                                             text = when (item.statusBadge) {
                                                 "GUARD", "PAUSED" -> "⛨"
+                                                "UNKNOWN" -> "?"
                                                 "ERROR", "UNSUP" -> "!"
                                                 else -> "✓"
                                             },
@@ -544,12 +630,18 @@ fun AgentComposeScreen(
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold
                                         )
-                                        Text(item.title, color = c.text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(AgentActionParser.stripThinkTags(item.title), color = c.text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(item.statusBadge, color = item.accent, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                         Text(if (item.expanded) "−" else "+", color = c.textMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                                     }
-                                    AnimatedVisibility(visible = item.expanded) {
-                                        Text(item.body, color = c.textMuted, fontSize = 11.5.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 6.dp))
+                                    if (reduceMotion) {
+                                        if (item.expanded) {
+                                            Text(AgentActionParser.stripThinkTags(item.body), color = c.textMuted, fontSize = 11.5.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 6.dp))
+                                        }
+                                    } else {
+                                        AnimatedVisibility(visible = item.expanded) {
+                                            Text(AgentActionParser.stripThinkTags(item.body), color = c.textMuted, fontSize = 11.5.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 6.dp))
+                                        }
                                     }
                                 }
                             }
@@ -645,39 +737,194 @@ fun AgentComposeScreen(
                 if (running) {
                     item(key = "live-status") {
                         Surface(
-                            modifier = Modifier.fillMaxWidth().animateContentSize(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (reduceMotion) Modifier else Modifier.animateContentSize()),
                             shape = RoundedCornerShape(14.dp),
                             color = c.surface,
                             border = BorderStroke(0.75.dp, stateAccent.copy(alpha = 0.45f))
                         ) {
-                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (runner.activeGoal.isNotBlank()) {
+                                    Text(
+                                        t("Goal: ", "लक्ष्य: ") + runner.activeGoal,
+                                        color = c.text,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     AppleTypingDots(color = stateAccent)
                                     Text(
-                                        text = (if (paused) t("Paused", "रुका") else runner.currentActionLabel.ifBlank { stateLabel }) + " · ${runner.elapsedSec}s",
+                                        text = (if (paused) t("Paused", "रुका") else AgentActionParser.stripThinkTags(runner.currentActionLabel.ifBlank { stateLabel })) + " · ${runner.elapsedSec}s",
                                         color = c.textMuted,
                                         fontSize = 12.sp,
                                         modifier = Modifier.weight(1f),
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                    Text(
-                                        text = if (paused) t("Resume", "जारी") else t("Pause", "रोकें"),
-                                        color = c.cyanText,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.clickable { runner.togglePause() }
-                                    )
-                                    Text(
-                                        text = t("Take Over", "पेज खोलें"),
-                                        color = c.orangeText,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.clickable { runner.pause(); onBack() }
-                                    )
+                                    if (runner.pendingApproval != null) {
+                                        StatusPill(t("APPROVAL", "अनुमति"), BrandPalette.Orange)
+                                    }
                                 }
                                 if (runner.stopReason.isNotBlank() && paused) {
-                                    Text(runner.stopReason, color = c.orangeText, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(runner.stopReason, color = c.orangeText, fontSize = 11.sp, lineHeight = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { runner.togglePause() },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .semantics {
+                                                contentDescription = if (paused) t("Resume task", "कार्य जारी रखें") else t("Pause task", "कार्य रोकें")
+                                            },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                        border = BorderStroke(0.8.dp, c.cyanText.copy(alpha = 0.55f))
+                                    ) {
+                                        Text(
+                                            text = if (paused) t("Resume", "जारी") else t("Pause", "रोकें"),
+                                            color = c.cyanText,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = { runner.pause(); onBack() },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .semantics { contentDescription = t("Pause agent and take over browser tab", "एजेंट रोकें और टैब स्वयं संभालें") },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                        border = BorderStroke(0.8.dp, c.orangeText.copy(alpha = 0.55f))
+                                    ) {
+                                        Text(
+                                            text = t("Take Over", "पेज खोलें"),
+                                            color = c.orangeText,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = { runner.cancel() },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .semantics { contentDescription = t("Stop and cancel task", "कार्य रोकें और रद्द करें") },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                        border = BorderStroke(0.8.dp, BrandPalette.Red.copy(alpha = 0.6f))
+                                    ) {
+                                        Text(
+                                            t("■ Stop", "■ रोकें"),
+                                            color = BrandPalette.Red,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Recovery card distinguishing what is known vs uncertain (never auto-retries ambiguous side effects)
+                val recoveryState = runner.taskState
+                if (!running && recoveryState != null && recoveryState in setOf(
+                        AgentTaskState.OUTCOME_UNKNOWN,
+                        AgentTaskState.FAILED,
+                        AgentTaskState.CANCELLED,
+                        AgentTaskState.TIMED_OUT,
+                        AgentTaskState.STEP_LIMIT_REACHED
+                    )
+                ) {
+                    val isUnknown = recoveryState == AgentTaskState.OUTCOME_UNKNOWN
+                    item(key = "recovery-card") {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics {
+                                    contentDescription = if (isUnknown) {
+                                        t("Outcome unknown; review required before taking further action", "परिणाम अज्ञात; अगली कार्रवाई से पहले समीक्षा आवश्यक")
+                                    } else {
+                                        t("Task recovery summary: ${recoveryState.displayLabel()}", "कार्य रिकवरी सारांश")
+                                    }
+                                },
+                            shape = RoundedCornerShape(14.dp),
+                            color = (if (isUnknown) BrandPalette.Orange else stateAccent).copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, (if (isUnknown) BrandPalette.Orange else stateAccent).copy(alpha = 0.45f))
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text(
+                                    text = if (isUnknown) {
+                                        t("Outcome unknown; review required", "परिणाम अज्ञात; समीक्षा आवश्यक")
+                                    } else {
+                                        t("Recovery summary · ${recoveryState.displayLabel()}", "रिकवरी सारांश · ${recoveryState.displayLabel()}")
+                                    },
+                                    color = if (isUnknown) c.orangeText else c.text,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = t("Known completed: ", "ज्ञात पूर्ण चरण: ") +
+                                        if (runner.completedStepCount > 0) {
+                                            "${runner.completedStepCount}" +
+                                                if (runner.lastCompletedStepLabel.isNotBlank()) " (last: ${runner.lastCompletedStepLabel})" else ""
+                                        } else {
+                                            t("No actions confirmed complete.", "किसी कार्य की पुष्टि नहीं हुई।")
+                                        },
+                                    color = c.text,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp
+                                )
+                                val uncertainText = when {
+                                    isUnknown -> runner.uncertainOutcomeDetail.ifBlank {
+                                        runner.stopReason.ifBlank {
+                                            t("An action may or may not have completed on the page.", "संभव है कोई कार्य पेज पर अधूरा या पूरा हो गया हो।")
+                                        }
+                                    }
+                                    runner.stopReason.isNotBlank() -> runner.stopReason
+                                    else -> t("Remaining steps were not executed.", "शेष चरण निष्पादित नहीं हुए।")
+                                }
+                                Text(
+                                    text = (if (isUnknown) t("Uncertain: ", "अनिश्चित: ") else t("Stopped / incomplete: ", "रुका / अधूरा: ")) + uncertainText,
+                                    color = c.textMuted,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp
+                                )
+                                if (isUnknown) {
+                                    Text(
+                                        text = t(
+                                            "No automatic retry was performed to avoid duplicate actions. Open the browser tab to verify the current page state.",
+                                            "दोहरी कार्रवाई से बचने के लिए कोई स्वतः पुनः प्रयास नहीं किया गया। वर्तमान पेज की जाँच के लिए टैब खोलें।"
+                                        ),
+                                        color = c.orangeText,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 16.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TextButton(
+                                        onClick = { onBack() },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .semantics { contentDescription = t("Review active browser tab", "सक्रिय ब्राउज़र टैब की जाँच करें") }
+                                    ) {
+                                        Text(
+                                            text = if (isUnknown) t("Review Tab", "टैब जाँचें") else t("Open Tab", "टैब खोलें"),
+                                            color = c.cyanText,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -764,20 +1011,20 @@ fun AgentComposeScreen(
                     Spacer(Modifier.width(8.dp))
                     if (running) {
                         Box(
-                            modifier = Modifier.size(40.dp).clip(CircleShape).background(BrandPalette.Red.copy(alpha = 0.22f))
+                            modifier = Modifier.size(48.dp).clip(CircleShape).background(BrandPalette.Red.copy(alpha = 0.22f))
                                 .clickable { runner.cancel() }
-                                .semantics { contentDescription = t("Stop agent", "एजेंट रोकें") },
+                                .semantics { contentDescription = t("Stop agent task", "एजेंट कार्य रोकें") },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("■", color = BrandPalette.Red, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text("■", color = BrandPalette.Red, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                         }
                     } else {
                         val canSend = goalInput.isNotBlank()
                         Box(
-                            modifier = Modifier.size(40.dp).clip(CircleShape)
+                            modifier = Modifier.size(48.dp).clip(CircleShape)
                                 .then(if (canSend) Modifier.background(BrandPalette.BrandGradient) else Modifier.background(c.surface))
                                 .clickable(enabled = canSend) { triggerStart() }
-                                .semantics { contentDescription = t("Run agent", "एजेंट चलाएँ") },
+                                .semantics { contentDescription = t("Run agent task", "एजेंट कार्य चलाएँ") },
                             contentAlignment = Alignment.Center
                         ) {
                             Text("↑", color = if (canSend) Color.White else c.textMuted, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -1061,7 +1308,15 @@ fun AgentComposeScreen(
                         }
                     }
                     item {
-                        Text(t("Cloud / Local Servers (BYO Key)", "क्लाउड / लोकल सर्वर"), color = c.textMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp, bottom = 2.dp, start = 4.dp))
+                        Column(modifier = Modifier.padding(top = 8.dp, bottom = 2.dp, start = 4.dp)) {
+                            Text(t("Cloud / Local Servers (BYO Key)", "क्लाउड / लोकल सर्वर"), color = c.textMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                t("Cloud providers receive your prompt and bounded page excerpts.", "क्लाउड प्रदाता को आपका प्रॉम्प्ट व सीमित पेज अंश भेजे जाते हैं।"),
+                                color = c.orangeText,
+                                fontSize = 10.5.sp,
+                                lineHeight = 14.sp
+                            )
+                        }
                     }
                     items(AiProvider.Kind.values().toList(), key = { it.name }) { k ->
                         Row(
@@ -1222,16 +1477,26 @@ fun AgentComposeScreen(
     }
 
     if (showRecentDialog) {
-        val zeroHistory = remember(showRecentDialog) { ctx.getSharedPreferences("Browser", Context.MODE_PRIVATE).getBoolean("no_history_tracking", true) }
+        val zeroHistory = remember(showRecentDialog) { runner.isZeroHistoryEnabled() }
         val itemsList = remember(showRecentDialog, guest, zeroHistory) { if (guest || zeroHistory) emptyList() else DevOsDb.get(ctx).listRecentAgentTasks(10) }
+        val learnedCount = remember(showRecentDialog, guest) { if (guest) 0 else store.listFacts().size }
+        val missionList = remember(showRecentDialog, guest, zeroHistory) { if (guest || zeroHistory) emptyList() else BotTeamPrefs.loadMissions(ctx, false) }
         AlertDialog(
             onDismissRequest = { showRecentDialog = false },
             containerColor = c.surfaceElevated,
-            title = { Text(t("Recent Tasks", "पिछले कार्य"), color = c.text, fontWeight = FontWeight.Bold) },
+            title = { Text(t("Task History & Bot Memory", "कार्य इतिहास व बॉट मेमोरी"), color = c.text, fontWeight = FontWeight.Bold) },
             text = {
                 ScrollableDialogBody {
                     if (guest || zeroHistory) {
-                        Text(t("Task history is paused while Private Mode or Zero History Tracking is enabled.", "निजी मोड या ज़ीरो हिस्ट्री चालू होने पर कार्य इतिहास बंद है।"), color = c.textMuted, fontSize = 13.sp)
+                        Text(
+                            t(
+                                "Task history and bot memory persistence are paused while Private Mode or Zero History Tracking is enabled.",
+                                "निजी मोड या ज़ीरो हिस्ट्री चालू होने पर कार्य इतिहास और बॉट मेमोरी सहेजना बंद है।"
+                            ),
+                            color = c.textMuted,
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp
+                        )
                     } else if (itemsList.isEmpty()) {
                         Text(t("No saved tasks yet.", "अभी कोई सहेजा गया कार्य नहीं है।"), color = c.textMuted, fontSize = 13.sp)
                     } else {
@@ -1248,9 +1513,38 @@ fun AgentComposeScreen(
                             }
                         }
                     }
+                    if (!guest) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            t(
+                                "Bot memory: $learnedCount learned fact(s) · ${missionList.size} saved mission(s)",
+                                "बॉट मेमोरी: $learnedCount तथ्य · ${missionList.size} मिशन"
+                            ),
+                            color = c.textMuted,
+                            fontSize = 11.5.sp
+                        )
+                        TextButton(
+                            onClick = {
+                                store.wipeAll()
+                                BotTeamPrefs.clearBotNotes(ctx, false, activeBot.id)
+                                BotTeamPrefs.clearMissions(ctx)
+                                Toast.makeText(
+                                    ctx,
+                                    t("Cleared learned facts, bot notes & missions.", "सीखे गए तथ्य, बॉट नोट्स व मिशन मिटा दिए गए।"),
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                showRecentDialog = false
+                            },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .semantics { contentDescription = t("Clear bot memory and saved missions", "बॉट मेमोरी और सहेजे गए मिशन मिटाएँ") }
+                        ) {
+                            Text(t("Clear Bot Memory & Missions", "बॉट मेमोरी व मिशन मिटाएँ"), color = BrandPalette.Red, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
                 }
             },
-            confirmButton = { TextButton(onClick = { showRecentDialog = false }) { Text(t("Close", "बंद करें"), color = c.accent) } }
+            confirmButton = { TextButton(onClick = { showRecentDialog = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text(t("Close", "बंद करें"), color = c.accent) } }
         )
     }
 
@@ -1258,8 +1552,19 @@ fun AgentComposeScreen(
         var name by remember { mutableStateOf("") }
         var goal by remember { mutableStateOf(if (guest) "" else (AgentHostBridge.get()?.currentUrl() ?: "")) }
         var mins by remember { mutableStateOf("360") }
-        var schedules by remember(showCronDialog) { mutableStateOf(store.listSchedules()) }
-        val zeroHistory = remember(showCronDialog) { ctx.getSharedPreferences("Browser", Context.MODE_PRIVATE).getBoolean("no_history_tracking", true) }
+        var schedules by remember(showCronDialog) { mutableStateOf(store.listSchedules().toList()) }
+        var zeroHistory by remember(showCronDialog) { mutableStateOf(ctx.getSharedPreferences("Browser", Context.MODE_PRIVATE).getBoolean("no_history_tracking", true)) }
+        DisposableEffect(showCronDialog) {
+            val prefs = ctx.getSharedPreferences("Browser", Context.MODE_PRIVATE)
+            val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
+                if (key == "no_history_tracking" || key == null) {
+                    zeroHistory = sp.getBoolean("no_history_tracking", true)
+                }
+            }
+            prefs.registerOnSharedPreferenceChangeListener(listener)
+            zeroHistory = prefs.getBoolean("no_history_tracking", true)
+            onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+        }
         AlertDialog(
             onDismissRequest = { showCronDialog = false },
             containerColor = c.surfaceElevated,
@@ -1300,19 +1605,32 @@ fun AgentComposeScreen(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text("${task.name} (#${task.jobId})", color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text("${task.scheduleState} · ${task.intervalMinutes}m", color = stateColor, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
+                                            if (task.lastRunState.isNotEmpty()) {
+                                                val retryPart = if (task.runAttempts > 0 || task.lastRunState == AgentLearningStore.CronTask.RUN_FAILED) {
+                                                    " · retry ${task.runAttempts}/${task.maxRetries}"
+                                                } else ""
+                                                Text(
+                                                    "last run: ${task.lastRunState}$retryPart",
+                                                    color = if (task.lastRunState == AgentLearningStore.CronTask.RUN_FAILED) BrandPalette.Red else c.textMuted,
+                                                    fontSize = 10.sp
+                                                )
+                                            }
+                                            if (task.lastRunDetail.isNotEmpty()) {
+                                                Text(task.lastRunDetail, color = c.textMuted, fontSize = 9.5.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                            }
                                             if (task.goal.isNotEmpty()) {
                                                 Text(task.goal, color = c.textMuted, fontSize = 10.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                         }
                                         TextButton(onClick = {
                                             CronBotScheduler.setCronTaskEnabled(ctx, task.id, !task.enabled)
-                                            schedules = store.listSchedules()
+                                            schedules = store.listSchedules().toList()
                                         }) {
                                             Text(if (task.enabled) t("Off", "बंद") else t("On", "चालू"), fontSize = 11.sp, color = c.cyanText)
                                         }
                                         TextButton(onClick = {
                                             CronBotScheduler.removeCronTask(ctx, task.id)
-                                            schedules = store.listSchedules()
+                                            schedules = store.listSchedules().toList()
                                         }) {
                                             Text(t("Del", "हटाएँ"), fontSize = 11.sp, color = BrandPalette.Red)
                                         }
@@ -1326,12 +1644,12 @@ fun AgentComposeScreen(
             dismissButton = {
                 if (!guest && !zeroHistory) {
                     TextButton(onClick = {
-                        CronBotScheduler.cancelAll(ctx)
+                        schedules.forEach { CronBotScheduler.removeCronTask(ctx, it.id) }
                         store.clearSchedules()
                         schedules = emptyList()
-                        Toast.makeText(ctx, t("Cleared scheduled jobs", "सभी जॉब हटाए गए"), Toast.LENGTH_SHORT).show()
+                        Toast.makeText(ctx, t("Cleared Cron Bot schedules", "क्रॉन बॉट शेड्यूल हटाए गए"), Toast.LENGTH_SHORT).show()
                         showCronDialog = false
-                    }) { Text(t("Clear All", "सब हटाएँ"), color = BrandPalette.Red) }
+                    }) { Text(t("Clear Cron", "क्रॉन हटाएँ"), color = BrandPalette.Red) }
                 }
             },
             confirmButton = {

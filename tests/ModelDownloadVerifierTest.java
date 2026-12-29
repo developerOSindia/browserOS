@@ -26,6 +26,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLPeerUnverifiedException;
 
@@ -42,18 +44,121 @@ public final class ModelDownloadVerifierTest {
     public static void main(String[] args) throws Exception {
         Path tmp = Files.createTempDirectory("browseros-model-verify-");
         try {
+            testCatalogSourcePinsAllEntries();
             testSha256HelpersAndContentRangeParser();
             testValidDownloadAndVerifiedSidecar(tmp);
             testMissingMetadataRefusedOrHonestUnverified(tmp);
             testMismatchedSha256AndInvalidMetadataPreserveTarget(tmp);
+            testHttp404UnavailableArtifactPreservesTarget(tmp);
             testRedirectsAndDnsPinning(tmp);
             testResumeValidationAndChangedUpstream(tmp);
             testTruncationOversizedAndPreconditionResponses(tmp);
             testInterruptAndResumeCompletesVerified(tmp);
+            testRollbackRestoresKnownGoodTargetWhenSidecarWriteFails(tmp);
             System.out.println("ModelDownloadVerifierTest passed");
         } finally {
             deleteTree(tmp.toFile());
         }
+    }
+
+    private static void testCatalogSourcePinsAllEntries() throws Exception {
+        Pattern pinnedHfUrl = Pattern.compile("^https://huggingface\\.co/[^/]+/[^/]+/resolve/[0-9a-f]{40}/[^\\s]+\\.gguf$");
+
+        String localSrc = new String(
+            Files.readAllBytes(Path.of("src/in/devos/browser/ai/LocalModelManager.java")),
+            StandardCharsets.UTF_8);
+        int localStart = localSrc.indexOf("public static final List<DownloadableModel> CATALOG");
+        int localEnd = localSrc.indexOf("));", localStart);
+        assert localStart >= 0 && localEnd > localStart : "Could not locate LocalModelManager.CATALOG";
+        String localBlock = localSrc.substring(localStart, localEnd);
+        int localTotal = countOccurrences(localBlock, "new DownloadableModel(");
+        assert localTotal == 14 : "Expected 14 LocalModelManager.CATALOG entries, got " + localTotal;
+        assert !localBlock.contains("/resolve/main/") : "LocalModelManager.CATALOG must not reference /resolve/main/";
+
+        Pattern localEntry = Pattern.compile(
+            "new DownloadableModel\\(\\s*\"([^\"]+)\"\\s*,\\s*\"([^\"]+)\"\\s*,\\s*\"([^\"]+)\"\\s*,\\s*\"([^\"]+)\"\\s*,\\s*" +
+            "(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*\"([^\"]+)\"\\s*,\\s*\"[^\"]*\"\\s*,\\s*\"[^\"]*\"\\s*,\\s*\"([^\"]*)\"\\s*,\\s*(\\d+)L\\s*\\)",
+            Pattern.DOTALL);
+        Matcher lm = localEntry.matcher(localBlock);
+        int localMatched = 0;
+        boolean foundSmolLocal = false;
+        while (lm.find()) {
+            String id = lm.group(1);
+            String filename = lm.group(3);
+            String url = lm.group(4);
+            long sizeMb = Long.parseLong(lm.group(5));
+            String license = lm.group(7);
+            String sha = lm.group(8);
+            long sizeBytes = Long.parseLong(lm.group(9));
+            assert pinnedHfUrl.matcher(url).matches() : "Unpinned or invalid URL for " + id + ": " + url;
+            assert ModelDownloadVerifier.isValidSha256Hex(sha) : "Invalid SHA-256 for " + id + ": " + sha;
+            assert sizeBytes > 0L : "Expected positive sizeBytes for " + id;
+            assert Math.abs(sizeMb * 1024L * 1024L - sizeBytes) <= 1024L * 1024L
+                : "sizeMb mismatch for " + id + ": " + sizeMb + " vs " + sizeBytes;
+            if ("smollm2-360m".equals(id)) {
+                assert "smollm2-360m-instruct-q8_0.gguf".equals(filename);
+                assert "Apache-2.0".equals(license);
+                assert sizeMb == 369L && sizeBytes == 386404992L;
+                assert "48ab3034d0dd401fbc721eb1df3217902fee7dab9078992d66431f09b7750201".equals(sha);
+                assert url.contains("/resolve/593b5a2e04c8f3e4ee880263f93e0bd2901ad47f/smollm2-360m-instruct-q8_0.gguf");
+                foundSmolLocal = true;
+            }
+            localMatched++;
+        }
+        assert localMatched == 14 && foundSmolLocal : "Expected 14/14 pinned LocalModelManager entries, got " + localMatched;
+
+        String catSrc = new String(
+            Files.readAllBytes(Path.of("src/in/devos/browser/ai/ModelCatalog.java")),
+            StandardCharsets.UTF_8);
+        int catStart = catSrc.indexOf("public static final List<Entry> MODELS");
+        int catEnd = catSrc.indexOf("));", catStart);
+        assert catStart >= 0 && catEnd > catStart : "Could not locate ModelCatalog.MODELS";
+        String catBlock = catSrc.substring(catStart, catEnd);
+        int catTotal = countOccurrences(catBlock, "new Entry(");
+        assert catTotal == 7 : "Expected 7 ModelCatalog.MODELS entries, got " + catTotal;
+        assert !catBlock.contains("/resolve/main/") : "ModelCatalog.MODELS must not reference /resolve/main/";
+
+        Pattern catEntry = Pattern.compile(
+            "new Entry\\(\\s*\"([^\"]+)\"\\s*,\\s*\"[^\"]+\"\\s*,\\s*\"[^\"]+\"\\s*,\\s*\"([^\"]+)\"\\s*,\\s*" +
+            "(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*\"([^\"]+)\"\\s*,\\s*\"[^\"]*\"\\s*,\\s*\"([^\"]*)\"\\s*,\\s*(\\d+)L\\s*,\\s*\"([^\"]*)\"\\s*\\)",
+            Pattern.DOTALL);
+        Matcher cm = catEntry.matcher(catBlock);
+        int catMatched = 0;
+        boolean foundSmolCat = false;
+        while (cm.find()) {
+            String name = cm.group(1);
+            String quant = cm.group(2);
+            long sizeMb = Long.parseLong(cm.group(3));
+            String license = cm.group(5);
+            String sha = cm.group(6);
+            long sizeBytes = Long.parseLong(cm.group(7));
+            String url = cm.group(8);
+            assert pinnedHfUrl.matcher(url).matches() : "Unpinned or invalid URL for " + name + ": " + url;
+            assert ModelDownloadVerifier.isValidSha256Hex(sha) : "Invalid SHA-256 for " + name + ": " + sha;
+            assert sizeBytes > 0L : "Expected positive sizeBytes for " + name;
+            assert Math.abs(sizeMb * 1024L * 1024L - sizeBytes) <= 1024L * 1024L
+                : "sizeMb mismatch for " + name + ": " + sizeMb + " vs " + sizeBytes;
+            if ("SmolLM2 360M Instruct".equals(name)) {
+                assert "Q8_0".equals(quant);
+                assert "Apache-2.0".equals(license);
+                assert sizeMb == 369L && sizeBytes == 386404992L;
+                assert "48ab3034d0dd401fbc721eb1df3217902fee7dab9078992d66431f09b7750201".equals(sha);
+                assert url.contains("/resolve/593b5a2e04c8f3e4ee880263f93e0bd2901ad47f/smollm2-360m-instruct-q8_0.gguf");
+                foundSmolCat = true;
+            }
+            catMatched++;
+        }
+        assert catMatched == 7 && foundSmolCat : "Expected 7/7 pinned ModelCatalog entries, got " + catMatched;
+    }
+
+    private static int countOccurrences(String haystack, String needle) {
+        int count = 0;
+        int idx = 0;
+        while ((idx = haystack.indexOf(needle, idx)) >= 0) {
+            count++;
+            idx += needle.length();
+        }
+        return count;
     }
 
     private static void testSha256HelpersAndContentRangeParser() {
@@ -193,6 +298,38 @@ public final class ModelDownloadVerifierTest {
             (url, pinned, host, ct) -> new FakeHttpsConn(url, 200, bad), null);
         assert !badMeta.promoted && badMeta.status == IntegrityStatus.INVALID_METADATA;
         assert Arrays.equals(good, Files.readAllBytes(target.toPath()));
+    }
+
+    private static void testHttp404UnavailableArtifactPreservesTarget(Path tmp) throws Exception {
+        byte[] good = "known-good-before-404".getBytes(StandardCharsets.UTF_8);
+        String goodSha = sha256Hex(good);
+        File part = tmp.resolve("http404.gguf.part").toFile();
+        File target = tmp.resolve("http404.gguf").toFile();
+        InetAddress pub = InetAddress.getByAddress("models.example", new byte[]{93, (byte) 184, (byte) 216, 34});
+
+        assert ModelDownloadVerifier.downloadAndVerify(
+            MODEL_URL, goodSha, good.length, part, target, false, 2000, 2000, 5,
+            host -> new InetAddress[]{pub}, null,
+            (url, pinned, host, ct) -> new FakeHttpsConn(url, 200, good).header("ETag", "\"ok\""), null).isVerified();
+
+        IntegrityResult notFound = ModelDownloadVerifier.downloadAndVerify(
+            MODEL_URL, goodSha, good.length, part, target, false, 2000, 2000, 5,
+            host -> new InetAddress[]{pub}, null,
+            (url, pinned, host, ct) -> new FakeHttpsConn(url, 404, new byte[0]), null);
+        assert !notFound.promoted && notFound.status == IntegrityStatus.FAILED;
+        assert notFound.message.contains("404") : "Expected 404 error message, got: " + notFound.message;
+        assert Arrays.equals(good, Files.readAllBytes(target.toPath()));
+        assert ModelDownloadVerifier.isTargetVerified(target);
+
+        File freshPart = tmp.resolve("fresh404.gguf.part").toFile();
+        File freshTarget = tmp.resolve("fresh404.gguf").toFile();
+        IntegrityResult freshNotFound = ModelDownloadVerifier.downloadAndVerify(
+            MODEL_URL, goodSha, good.length, freshPart, freshTarget, false, 2000, 2000, 5,
+            host -> new InetAddress[]{pub}, null,
+            (url, pinned, host, ct) -> new FakeHttpsConn(url, 404, new byte[0]), null);
+        assert !freshNotFound.promoted && freshNotFound.status == IntegrityStatus.FAILED;
+        assert freshNotFound.message.contains("404");
+        assert !freshTarget.exists() && !freshPart.exists();
     }
 
     private static void testRedirectsAndDnsPinning(Path tmp) throws Exception {
@@ -357,6 +494,23 @@ public final class ModelDownloadVerifierTest {
                 .header("ETag", "\"e\""), null);
         assert !trunc.promoted && trunc.status == IntegrityStatus.FAILED && !tTarget.exists();
 
+        // Oversized response (more bytes than expected/declared) is discarded and preserves existing target.
+        File oPart = tmp.resolve("over.gguf.part").toFile();
+        File oTarget = tmp.resolve("over.gguf").toFile();
+        assert ModelDownloadVerifier.downloadAndVerify(
+            MODEL_URL, fullSha, full.length, oPart, oTarget, false, 2000, 2000, 5,
+            host -> new InetAddress[]{pub}, null,
+            (url, pinned, host, ct) -> new FakeHttpsConn(url, 200, full).header("ETag", "\"good\""), null).isVerified();
+        byte[] oversized = Arrays.copyOf(full, full.length + 5);
+        IntegrityResult over = ModelDownloadVerifier.downloadAndVerify(
+            MODEL_URL, fullSha, full.length, oPart, oTarget, false, 2000, 2000, 5,
+            host -> new InetAddress[]{pub}, null,
+            (url, pinned, host, ct) -> new FakeHttpsConn(url, 200, oversized, -1L).header("ETag", "\"over\""), null);
+        assert !over.promoted && over.status == IntegrityStatus.FAILED;
+        assert !oPart.exists();
+        assert Arrays.equals(full, Files.readAllBytes(oTarget.toPath()));
+        assert ModelDownloadVerifier.isTargetVerified(oTarget);
+
         // 412 restarts from 0 and succeeds cleanly.
         File pPart = tmp.resolve("p412.gguf.part").toFile();
         File pTarget = tmp.resolve("p412.gguf").toFile();
@@ -422,6 +576,63 @@ public final class ModelDownloadVerifierTest {
             }, null);
         assert resumed.isVerified();
         assert Arrays.equals(full, Files.readAllBytes(target.toPath()));
+    }
+
+    private static void testRollbackRestoresKnownGoodTargetWhenSidecarWriteFails(Path tmp) throws Exception {
+        byte[] v1 = "known-good-model-v1-content".getBytes(StandardCharsets.UTF_8);
+        byte[] v2 = "replacement-model-v2-bytes!".getBytes(StandardCharsets.UTF_8);
+        String v1Sha = sha256Hex(v1);
+        String v2Sha = sha256Hex(v2);
+        File part = tmp.resolve("rollback.gguf.part").toFile();
+        File target = tmp.resolve("rollback.gguf").toFile();
+        InetAddress pub = InetAddress.getByAddress("models.example", new byte[]{93, (byte) 184, (byte) 216, 34});
+
+        IntegrityResult seeded = ModelDownloadVerifier.downloadAndVerify(
+            MODEL_URL, v1Sha, v1.length, part, target, false, 2000, 2000, 5,
+            host -> new InetAddress[]{pub}, null,
+            (url, pinned, host, ct) -> new FakeHttpsConn(url, 200, v1).header("ETag", "\"v1\""), null);
+        assert seeded.isVerified();
+
+        // Block writePropertiesAtomically(integrityFile) by placing a non-empty directory at <target>.integrity.tmp.
+        File integrityFile = ModelDownloadVerifier.integrityFileFor(target);
+        File blockingTmpDir = new File(integrityFile.getParentFile(), integrityFile.getName() + ".tmp");
+        assert blockingTmpDir.mkdirs();
+        File blockerChild = new File(blockingTmpDir, "lock");
+        Files.write(blockerChild.toPath(), "x".getBytes(StandardCharsets.UTF_8));
+        try {
+            IntegrityResult failed = ModelDownloadVerifier.downloadAndVerify(
+                MODEL_URL, v2Sha, v2.length, part, target, false, 2000, 2000, 5,
+                host -> new InetAddress[]{pub}, null,
+                (url, pinned, host, ct) -> new FakeHttpsConn(url, 200, v2).header("ETag", "\"v2\""), null);
+            assert !failed.promoted && failed.status == IntegrityStatus.FAILED;
+            assert failed.message.contains("existing file preserved") : "Unexpected message: " + failed.message;
+            assert Arrays.equals(v1, Files.readAllBytes(target.toPath())) : "Target was not rolled back to v1";
+            assert ModelDownloadVerifier.isTargetVerified(target) : "Original VERIFIED sidecar was not restored";
+            IntegrityRecord rec = IntegrityRecord.load(integrityFile);
+            assert rec != null && rec.status == IntegrityStatus.VERIFIED && rec.matchesTarget(target, v1Sha);
+            assert !ModelDownloadVerifier.backupFileFor(target).exists();
+        } finally {
+            deleteTree(blockingTmpDir);
+        }
+
+        // Also verify rollback when no prior target existed leaves no orphaned target file behind.
+        File freshPart = tmp.resolve("rollback-fresh.gguf.part").toFile();
+        File freshTarget = tmp.resolve("rollback-fresh.gguf").toFile();
+        File freshIntegrity = ModelDownloadVerifier.integrityFileFor(freshTarget);
+        File freshBlockingTmpDir = new File(freshIntegrity.getParentFile(), freshIntegrity.getName() + ".tmp");
+        assert freshBlockingTmpDir.mkdirs();
+        Files.write(new File(freshBlockingTmpDir, "lock").toPath(), "x".getBytes(StandardCharsets.UTF_8));
+        try {
+            IntegrityResult failedFresh = ModelDownloadVerifier.downloadAndVerify(
+                MODEL_URL, v2Sha, v2.length, freshPart, freshTarget, false, 2000, 2000, 5,
+                host -> new InetAddress[]{pub}, null,
+                (url, pinned, host, ct) -> new FakeHttpsConn(url, 200, v2).header("ETag", "\"v2\""), null);
+            assert !failedFresh.promoted && failedFresh.status == IntegrityStatus.FAILED;
+            assert !freshTarget.exists() : "Orphaned target remained after failed fresh finalize";
+            assert !freshIntegrity.exists();
+        } finally {
+            deleteTree(freshBlockingTmpDir);
+        }
     }
 
     private static String sha256Hex(byte[] bytes) throws Exception {

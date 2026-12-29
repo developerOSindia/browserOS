@@ -15,7 +15,8 @@ public enum AgentTaskState {
     FAILED(true),
     CANCELLED(true),
     TIMED_OUT(true),
-    STEP_LIMIT_REACHED(true);
+    STEP_LIMIT_REACHED(true),
+    OUTCOME_UNKNOWN(true);
 
     private final boolean terminal;
 

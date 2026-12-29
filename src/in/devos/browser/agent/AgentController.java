@@ -134,6 +134,7 @@ public final class AgentController {
         private StateListener stateListener;
         private PageContextProvider contextProvider = () -> new PageContext("", "");
         private ActionUrlResolver actionUrlResolver = action -> "";
+        private int minResearchSources = 1;
 
         public Builder registry(ToolRegistry registry) { this.registry = registry; return this; }
         public Builder gateway(PermissionGateway gateway) { this.gateway = gateway; return this; }
@@ -151,10 +152,14 @@ public final class AgentController {
             this.actionUrlResolver = resolver == null ? action -> "" : resolver;
             return this;
         }
+        public Builder minResearchSources(int minSources) {
+            this.minResearchSources = Math.max(1, minSources);
+            return this;
+        }
 
         public AgentController build() {
             return new AgentController(registry, gateway, planner, structuredExecutor,
-                approvalHandler, audit, listener, stateListener, contextProvider, actionUrlResolver);
+                approvalHandler, audit, listener, stateListener, contextProvider, actionUrlResolver, minResearchSources);
         }
     }
 
@@ -172,6 +177,7 @@ public final class AgentController {
     private final StateListener stateListener;
     private final PageContextProvider contextProvider;
     private final ActionUrlResolver actionUrlResolver;
+    private final int minResearchSources;
 
     public AgentController(ToolRegistry registry, PermissionGateway gateway, Planner planner,
                            Executor executor, ApprovalCallback approval, AgentAuditLog audit, Listener listener) {
@@ -188,7 +194,8 @@ public final class AgentController {
             listener,
             null,
             () -> new PageContext("", ""),
-            action -> ""
+            action -> "",
+            1
         );
     }
 
@@ -202,7 +209,8 @@ public final class AgentController {
             Listener listener,
             StateListener stateListener,
             PageContextProvider contextProvider,
-            ActionUrlResolver actionUrlResolver
+            ActionUrlResolver actionUrlResolver,
+            int minResearchSources
     ) {
         this.registry = registry;
         this.gateway = gateway;
@@ -214,6 +222,7 @@ public final class AgentController {
         this.stateListener = stateListener;
         this.contextProvider = contextProvider;
         this.actionUrlResolver = actionUrlResolver == null ? action -> "" : actionUrlResolver;
+        this.minResearchSources = Math.max(1, minResearchSources);
     }
 
     public Result run(String goal, AgentMode mode, AgentCancellationToken token) {
@@ -278,7 +287,7 @@ public final class AgentController {
                 AgentTool tool = registry.get(action.tool);
                 PageContext preCtx = safeContext();
                 String preResolvedUrl = safeResolveUrl(action);
-                int repeats = memory.countFor(action);
+                int repeats = memory.countFor(action, preCtx.url);
                 elapsed = System.currentTimeMillis() - startMs;
                 PermissionGateway.Decision decision = gateway.evaluate(
                     mode, tool, action, step, elapsed, repeats, preCtx.url, preResolvedUrl);
@@ -286,7 +295,7 @@ public final class AgentController {
 
                 if (decision.verdict == PermissionGateway.Verdict.DENY) {
                     audit.record(action.tool, riskName, "DENY", decision.reason);
-                    memory.recordAction(action, "DENIED: " + decision.reason);
+                    memory.recordActionOnPage(action, "DENIED: " + decision.reason, preCtx.url);
                     notifyStep(step + 1, "Blocked " + action.tool + ": " + decision.reason);
                     step++;
                     continue;
@@ -318,7 +327,7 @@ public final class AgentController {
                     }
                     if (!ok) {
                         audit.record(tool.name, riskName, "REJECTED", "User denied approval");
-                        memory.recordAction(action, "REJECTED BY USER");
+                        memory.recordActionOnPage(action, "REJECTED BY USER", preCtx.url);
                         step++;
                         continue;
                     }
@@ -329,7 +338,7 @@ public final class AgentController {
                     long postElapsed = postNow - startMs;
                     boolean bindingValid = req.matches(tool, action, postCtx.url, postCtx.observationId, postResolvedUrl, postNow);
                     PermissionGateway.Decision recheck = gateway.evaluate(
-                        mode, tool, action, step, postElapsed, memory.countFor(action), postCtx.url, postResolvedUrl);
+                        mode, tool, action, step, postElapsed, memory.countFor(action, postCtx.url), postCtx.url, postResolvedUrl);
                     if (!bindingValid || recheck.verdict == PermissionGateway.Verdict.DENY) {
                         String why = req.isExpired(postNow)
                             ? "Approval expired before execution"
@@ -337,7 +346,8 @@ public final class AgentController {
                                 ? "Page state, destination, or action details changed while awaiting approval"
                                 : recheck.reason);
                         audit.record(tool.name, riskName, "APPROVAL_STALE", why);
-                        memory.recordAction(action, "DENIED: Approval invalidated (" + why + ")");
+                        memory.recordActionOnPage(action, "DENIED: Approval invalidated (" + why + ")",
+                            postCtx.url.isEmpty() ? preCtx.url : postCtx.url);
                         notifyStep(step + 1, "Approval invalidated for " + tool.name + ": " + why);
                         step++;
                         continue;
@@ -373,7 +383,7 @@ public final class AgentController {
 
                 if (outcome.status == ToolResult.Status.PAUSED_FOR_USER) {
                     audit.record(tool.name, riskName, "PAUSED_FOR_USER", outcome.pauseReason + ": " + outcome.message);
-                    memory.recordUntrustedToolOutput(action, "pause", outcome.url, outcome.title, outcome.message);
+                    memory.recordUntrustedToolOutputOnPage(action, "pause", outcome.url, outcome.title, outcome.message, preCtx.url);
                     token.setPaused(true);
                     emitState(AgentTaskState.PAUSED, outcome.message);
                     notifyStep(step + 1, outcome.message);
@@ -386,6 +396,15 @@ public final class AgentController {
                     continue;
                 }
 
+                if (outcome.status == ToolResult.Status.OUTCOME_UNKNOWN) {
+                    String safeMsg = AgentAuditLog.redactSecrets(outcome.message);
+                    audit.record(tool.name, riskName, "OUTCOME_UNKNOWN", safeMsg);
+                    emitState(AgentTaskState.OUTCOME_UNKNOWN, safeMsg);
+                    String msg = "Outcome unknown; review required — stopped without automatic retry: " + safeMsg
+                        + insufficientEvidenceNote(mode, memory)
+                        + memory.formatCitationsMarkdown();
+                    return new Result(AgentTaskState.OUTCOME_UNKNOWN, msg, step + 1, memory, safeMsg);
+                }
                 if (outcome.status == ToolResult.Status.UNSUPPORTED) {
                     audit.record(tool.name, riskName, "UNSUPPORTED", outcome.message);
                 } else if (outcome.status == ToolResult.Status.DENIED) {
@@ -401,9 +420,9 @@ public final class AgentController {
                 if (treatUntrusted) {
                     String sourceUrl = !outcome.url.isEmpty() ? outcome.url : action.args.get("url");
                     String sourceKind = tool.name.startsWith("mcp_") ? "mcp" : ("search_web".equals(tool.name) ? "search" : "webpage");
-                    memory.recordUntrustedToolOutput(action, sourceKind, sourceUrl, outcome.title, boundedMsg);
+                    memory.recordUntrustedToolOutputOnPage(action, sourceKind, sourceUrl, outcome.title, boundedMsg, preCtx.url);
                 } else {
-                    memory.recordAction(action, boundedMsg);
+                    memory.recordActionOnPage(action, boundedMsg, preCtx.url);
                 }
                 step++;
             }
@@ -487,11 +506,25 @@ public final class AgentController {
         }
     }
 
-    private static String insufficientEvidenceNote(AgentMode mode, AgentMemory memory) {
-        if (mode == AgentMode.RESEARCH && !memory.hasSufficientEvidence()) {
-            return "\n\n> Insufficient evidence: no verified public source citations were collected.";
+    private String insufficientEvidenceNote(AgentMode mode, AgentMemory memory) {
+        if (mode != AgentMode.RESEARCH) return "";
+        StringBuilder sb = new StringBuilder();
+        int distinct = memory.distinctSourceHosts().size();
+        if (distinct == 0) {
+            sb.append("\n\n> Insufficient evidence: no verified public source citations were collected.");
+        } else if (distinct < minResearchSources) {
+            sb.append("\n\n> Insufficient evidence: collected ")
+              .append(distinct).append(" of ").append(minResearchSources)
+              .append(" requested distinct public source(s). Do not treat partial findings as fully corroborated.");
         }
-        return "";
+        List<String> conflicts = memory.detectPotentialConflicts();
+        if (!conflicts.isEmpty()) {
+            sb.append("\n\n> Potential source conflict detected:");
+            for (String note : conflicts) {
+                sb.append("\n> - ").append(note);
+            }
+        }
+        return sb.toString();
     }
 
     private static String conciseActionLabel(AgentTool tool, AgentAction action) {
@@ -501,7 +534,7 @@ public final class AgentController {
         if (u != null && !u.isEmpty()) {
             host = " (" + in.devos.browser.privacy.PrivacyEngine.hostOf(u) + ")";
         }
-        return "Running " + pretty + host + "…";
+        return "Running " + AgentActionParser.stripThinkTags(pretty) + host + "…";
     }
 
     private static String taintGuardReason(AgentMode mode, AgentTool tool, AgentAction action, AgentMemory memory) {

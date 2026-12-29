@@ -826,8 +826,9 @@ public final class ModelDownloadVerifier {
                 }
                 break;
             } catch (Exception e) {
+                long savedNow = partFile.isFile() ? partFile.length() : existing;
                 return new IntegrityResult(
-                    IntegrityStatus.FAILED, "", normExp, existing, false, false,
+                    IntegrityStatus.FAILED, "", normExp, savedNow, false, false,
                     e.getMessage() == null ? "Download failed" : e.getMessage());
             } finally {
                 if (resp != null) resp.connection.disconnect();

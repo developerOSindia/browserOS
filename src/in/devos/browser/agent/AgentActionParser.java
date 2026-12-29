@@ -203,6 +203,110 @@ public final class AgentActionParser {
         return AgentAction.finish(summary.toString(), "Finished offline pass");
     }
 
+    /**
+     * Multi-source read-only research planner for deterministic offline execution:
+     * searches (if needed), extracts public HTTPS links, visits up to {@code targetSources}
+     * distinct source hosts via {@code open_url -> read_page}, and produces a truthful
+     * cited report disclosing insufficient or conflicting evidence without inventing citations.
+     */
+    public static AgentAction chooseOfflineResearchAction(
+            String goal,
+            String currentUrl,
+            int targetSources,
+            int turn,
+            AgentMemory memory
+    ) {
+        int needed = Math.max(1, targetSources);
+        boolean hasPage = currentUrl != null && in.devos.browser.privacy.PrivacyEngine.isPublicHttpsUrl(currentUrl);
+        Set<String> citedHosts = memory == null ? Collections.emptySet() : memory.distinctSourceHosts();
+        if (citedHosts.size() >= needed) {
+            return AgentAction.finish(memory.formatEvidenceReport(goal, needed), "Collected " + citedHosts.size() + " distinct sources");
+        }
+        String cleanGoal = goal == null ? "" : goal.trim();
+        if (turn == 0 && !hasPage) {
+            Map<String, String> args = new LinkedHashMap<>();
+            args.put("query", cleanGoal);
+            return AgentAction.call("search_web", args, "Search public sources");
+        }
+        boolean extracted = false;
+        boolean cameFromSearch = false;
+        List<String> candidateUrls = new ArrayList<>();
+        if (memory != null) {
+            List<String> hist = memory.stepHistory();
+            if (!hist.isEmpty() && hist.get(hist.size() - 1).startsWith("search_web(")) {
+                cameFromSearch = true;
+            }
+            for (String line : hist) {
+                if (line.startsWith("extract_links(")) extracted = true;
+                Matcher um = Pattern.compile("https://[^\\s\"')\\]>]+").matcher(line);
+                while (um.find()) {
+                    String u = um.group();
+                    if (in.devos.browser.privacy.PrivacyEngine.isPublicHttpsUrl(u)) {
+                        candidateUrls.add(u);
+                    }
+                }
+            }
+        }
+        // Prefer extracting destination links from a search-results page before citing it as a source.
+        if (hasPage && cameFromSearch && !extracted) {
+            return AgentAction.call("extract_links", Collections.emptyMap(), "Discover distinct public source links");
+        }
+        Set<String> visited = new HashSet<>(memory == null ? Collections.emptyList() : memory.visitedUrls());
+        if (hasPage && !extracted) {
+            return AgentAction.call("extract_links", Collections.emptyMap(), "Discover additional public source links");
+        }
+        if (hasPage && (memory == null || (!hasCitationForUrl(memory, currentUrl) && !isLikelySearchResultsUrl(currentUrl)))) {
+            return AgentAction.call("read_page", Collections.emptyMap(), "Read source page for evidence");
+        }
+        Set<String> attemptedUrls = new HashSet<>(memory == null ? Collections.emptyList() : memory.visitedUrls());
+        if (memory != null) {
+            for (String line : memory.stepHistory()) {
+                if (line.startsWith("open_url(")) {
+                    int idx = line.indexOf("url=");
+                    if (idx >= 0) {
+                        int end = line.indexOf('}', idx);
+                        if (end < 0) end = line.indexOf(',', idx);
+                        if (end > idx + 4) {
+                            attemptedUrls.add(line.substring(idx + 4, end).trim());
+                        }
+                    }
+                }
+            }
+        }
+        for (String cand : candidateUrls) {
+            String h = in.devos.browser.privacy.PrivacyEngine.hostOf(cand);
+            if (!h.isEmpty() && !citedHosts.contains(h) && !attemptedUrls.contains(cand)) {
+                Map<String, String> args = new LinkedHashMap<>();
+                args.put("url", cand);
+                return AgentAction.call("open_url", args, "Open next distinct public source (" + h + ")");
+            }
+        }
+        // Fallback: if no non-search links were available, still read the current page so we never return empty unnecessarily.
+        if (hasPage && (memory == null || !hasCitationForUrl(memory, currentUrl))) {
+            return AgentAction.call("read_page", Collections.emptyMap(), "Read current page for evidence");
+        }
+        String report = memory == null
+            ? "Insufficient evidence: no verified public sources could be read."
+            : memory.formatEvidenceReport(goal, needed);
+        return AgentAction.finish(report, "Finished read-only research pass");
+    }
+
+    private static boolean isLikelySearchResultsUrl(String url) {
+        if (url == null) return false;
+        String low = url.toLowerCase(Locale.ROOT);
+        return low.contains("duckduckgo.com/?q=") || low.contains("search.brave.com/search")
+            || low.contains("startpage.com/") || low.contains("google.com/search")
+            || low.contains("/search?q=") || low.contains("search.example/?q=");
+    }
+
+    private static boolean hasCitationForUrl(AgentMemory memory, String url) {
+        if (url == null || url.isEmpty()) return false;
+        for (AgentMemory.Citation c : memory.citations()) {
+            if (url.equals(c.url)) return true;
+        }
+        return false;
+    }
+
     private static String extractJsonCandidate(String text) {
         Matcher m = JSON_FENCE.matcher(text);
         if (m.find()) return m.group(1).trim();

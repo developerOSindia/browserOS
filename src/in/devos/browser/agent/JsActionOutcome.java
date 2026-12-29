@@ -143,9 +143,10 @@ public final class JsActionOutcome {
                 return ToolResult.denied(message);
             case MISSING:
             case FAILED:
+                return ToolResult.error(message, false);
             case PARSE_ERROR:
             default:
-                return ToolResult.error(message, false);
+                return ToolResult.outcomeUnknown(message, "", "");
         }
     }
 

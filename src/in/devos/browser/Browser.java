@@ -3073,7 +3073,7 @@ public class Browser extends Activity {
                 }
                 final java.util.concurrent.atomic.AtomicReference<in.devos.browser.agent.JsActionOutcome> outcomeRef =
                     new java.util.concurrent.atomic.AtomicReference<>(
-                        new in.devos.browser.agent.JsActionOutcome(in.devos.browser.agent.JsActionOutcome.Kind.FAILED, false, "Timed out waiting for WebView callback."));
+                        new in.devos.browser.agent.JsActionOutcome(in.devos.browser.agent.JsActionOutcome.Kind.PARSE_ERROR, false, "Timed out waiting for WebView callback — outcome unknown (not retried)."));
                 final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
                 String fJson = org.json.JSONObject.quote(field == null ? "" : field.trim().toLowerCase(Locale.ROOT));
                 String vJson = org.json.JSONObject.quote(value == null ? "" : value);
@@ -3134,6 +3134,8 @@ public class Browser extends Activity {
                 String js = "(function(obs){"
                     + "var prev=document.querySelectorAll('[data-bos-id]');for(var p=0;p<prev.length;p++){prev[p].removeAttribute('data-bos-id');prev[p].removeAttribute('data-bos-obs');}"
                     + "var bad=/password|passwd|otp|totp|2fa|mfa|cvv|cvc|card|credit|debit|ssn|aadhaar|pan|secret|pin|token/i;"
+                    + "var labelMap=Object.create(null);var lbs=document.querySelectorAll('label[for]');"
+                    + "for(var lb=0;lb<lbs.length&&lb<80;lb++){var lf=lbs[lb].getAttribute('for');if(lf)labelMap[lf]=(lbs[lb].innerText||'').replace(/\\s+/g,' ').trim().slice(0,60);}"
                     + "var els=document.querySelectorAll('a[href],button,input,select,textarea,[role=\"button\"]');"
                     + "var elems=[],n=0;"
                     + "for(var i=0;i<els.length&&n<40;i++){var e=els[i];"
@@ -3144,12 +3146,13 @@ public class Browser extends Activity {
                     + "if(tp==='password'||tp==='hidden'||tp==='file')continue;"
                     + "var ac=(e.getAttribute('autocomplete')||'').toLowerCase();"
                     + "if(/one-time-code|current-password|new-password|cc-/i.test(ac))continue;"
-                    + "var meta=((e.name||'')+' '+(e.id||'')+' '+(e.getAttribute('aria-label')||'')).toLowerCase();"
+                    + "var meta=((e.name||'')+' '+(e.id||'')+' '+(e.getAttribute('aria-label')||'')+' '+(e.id&&labelMap[e.id]||'')).toLowerCase();"
                     + "if(e.tagName.toLowerCase()==='input'&&bad.test(meta))continue;"
                     + "n++;e.setAttribute('data-bos-id',String(n));e.setAttribute('data-bos-obs',obs);"
                     + "var tag=e.tagName.toLowerCase();"
                     + "var role=e.getAttribute('role')||'';"
-                    + "var txt=(e.innerText||e.value||e.placeholder||e.getAttribute('aria-label')||e.title||'').replace(/\\s+/g,' ').trim().slice(0,60);"
+                    + "var assoc=(e.id&&labelMap[e.id])||'';"
+                    + "var txt=(assoc||e.innerText||e.value||e.placeholder||e.getAttribute('aria-label')||e.title||'').replace(/\\s+/g,' ').trim().slice(0,60);"
                     + "var href='';if(tag==='a'&&e.href&&e.href.indexOf('https://')===0)href=e.href.slice(0,220);"
                     + "elems.push({id:n,tag:tag,role:role,tp:tp,txt:txt,href:href});}"
                     + "var body=(document.body?document.body.innerText:'').slice(0,4000);"
@@ -3158,7 +3161,15 @@ public class Browser extends Activity {
                     + "if(h.indexOf('https://')!==0||seen[h])continue;seen[h]=1;"
                     + "var lt=(as[k].innerText||as[k].title||'').replace(/\\s+/g,' ').trim().slice(0,60);"
                     + "links.push({l:lt||h,u:h.slice(0,260)});}"
-                    + "return JSON.stringify({elems:elems,body:body,links:links});})(" + obsJson + ")";
+                    + "var tbls=[];var ts=document.querySelectorAll('table');"
+                    + "for(var ti=0;ti<ts.length&&ti<2;ti++){var trs=ts[ti].querySelectorAll('tr');var rows=[];"
+                    + "for(var ri=0;ri<trs.length&&ri<6;ri++){var cs=trs[ri].querySelectorAll('th,td');var cells=[];"
+                    + "for(var ci=0;ci<cs.length&&ci<6;ci++){cells.push((cs[ci].innerText||'').replace(/\\s+/g,' ').trim().slice(0,40));}"
+                    + "if(cells.length)rows.push(cells.join(' | '));}if(rows.length)tbls.push(rows.join('\\n'));}"
+                    + "var canvasCnt=document.querySelectorAll('canvas').length;"
+                    + "var iframeCnt=document.querySelectorAll('iframe').length;"
+                    + "var pdfCnt=document.querySelectorAll('embed[type*=\"pdf\"],object[type*=\"pdf\"]').length;"
+                    + "return JSON.stringify({elems:elems,body:body,links:links,tables:tbls.join('\\n---\\n').slice(0,800),canvas:canvasCnt,iframes:iframeCnt,pdfs:pdfCnt});})(" + obsJson + ")";
                 runOnUiThread(() -> {
                     WebView targetView = current;
                     if (targetView == null) { latch.countDown(); return; }
@@ -3195,15 +3206,26 @@ public class Browser extends Activity {
                                 String afterUrl = targetView.getUrl() == null ? "" : targetView.getUrl();
                                 if (targetView == current && url.equals(afterUrl)) {
                                     String visText = o.optString("body", "");
+                                    String tableText = o.optString("tables", "");
+                                    int canvasCnt = o.optInt("canvas", 0);
+                                    int iframeCnt = o.optInt("iframes", 0);
+                                    int pdfCnt = o.optInt("pdfs", 0);
+                                    StringBuilder lim = new StringBuilder(
+                                        "DOM observation excludes cross-origin iframes, canvas/PDF contents, and sensitive/hidden fields.");
+                                    if (canvasCnt > 0 || iframeCnt > 0 || pdfCnt > 0) {
+                                        lim.append(" Detected on page:");
+                                        if (canvasCnt > 0) lim.append(' ').append(canvasCnt).append(" canvas");
+                                        if (iframeCnt > 0) lim.append(' ').append(iframeCnt).append(" iframe(s)");
+                                        if (pdfCnt > 0) lim.append(' ').append(pdfCnt).append(" PDF embed(s)");
+                                        lim.append('.');
+                                    }
                                     in.devos.browser.agent.AgentPageGuard.CheckResult guard =
                                         in.devos.browser.agent.AgentPageGuard.detectBlocker(url, title, visText);
                                     agentLastObsId = obsId;
                                     agentLastObsUrl = url;
                                     holder[0] = new in.devos.browser.agent.PageObservation(
-                                        obsId, url, title, ns[0], ns[1], ns[2], visText, elList, linkList, "",
-                                        guard.blocker, "dom",
-                                        "DOM observation excludes cross-origin iframes, canvas/PDF contents, and sensitive/hidden fields.",
-                                        System.currentTimeMillis());
+                                        obsId, url, title, ns[0], ns[1], ns[2], visText, elList, linkList, tableText,
+                                        guard.blocker, "dom", lim.toString(), System.currentTimeMillis());
                                 }
                             }
                         } catch (Exception ignored) {}
@@ -3251,7 +3273,7 @@ public class Browser extends Activity {
                 }
                 final java.util.concurrent.atomic.AtomicReference<in.devos.browser.agent.JsActionOutcome> outcomeRef =
                     new java.util.concurrent.atomic.AtomicReference<>(
-                        new in.devos.browser.agent.JsActionOutcome(in.devos.browser.agent.JsActionOutcome.Kind.FAILED, false, "Timed out waiting for click callback (not retried)."));
+                        new in.devos.browser.agent.JsActionOutcome(in.devos.browser.agent.JsActionOutcome.Kind.PARSE_ERROR, false, "Timed out waiting for click callback — outcome unknown (not retried)."));
                 final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
                 String obsJson = org.json.JSONObject.quote(expectedObsId);
                 String js = "(function(id,obs){try{"

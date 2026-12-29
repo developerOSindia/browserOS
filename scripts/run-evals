@@ -1,0 +1,53 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+
+if command -v javac >/dev/null 2>&1 && javac -version >/dev/null 2>&1; then
+    JAVAC=javac
+    JAVA=java
+elif [ -x /opt/homebrew/opt/openjdk@17/bin/javac ]; then
+    JAVAC=/opt/homebrew/opt/openjdk@17/bin/javac
+    JAVA=/opt/homebrew/opt/openjdk@17/bin/java
+elif [ -x /usr/local/opt/openjdk@17/bin/javac ]; then
+    JAVAC=/usr/local/opt/openjdk@17/bin/javac
+    JAVA=/usr/local/opt/openjdk@17/bin/java
+else
+    echo "Error: JDK 17+ (javac) not found on PATH or standard Homebrew paths." >&2
+    exit 1
+fi
+
+mkdir -p build/evals build/reports
+
+"$JAVAC" -d build/evals \
+    src/in/devos/browser/Policy.java \
+    src/in/devos/browser/Hls.java \
+    src/in/devos/browser/privacy/*.java \
+    src/in/devos/browser/agent/AgentMode.java \
+    src/in/devos/browser/agent/RiskLevel.java \
+    src/in/devos/browser/agent/AgentTool.java \
+    src/in/devos/browser/agent/ToolRegistry.java \
+    src/in/devos/browser/agent/AgentAction.java \
+    src/in/devos/browser/agent/AgentActionParser.java \
+    src/in/devos/browser/agent/AgentPageGuard.java \
+    src/in/devos/browser/agent/AgentTaskState.java \
+    src/in/devos/browser/agent/ToolResult.java \
+    src/in/devos/browser/agent/ApprovalRequest.java \
+    src/in/devos/browser/agent/PageObservation.java \
+    src/in/devos/browser/agent/PageObserverExtension.java \
+    src/in/devos/browser/agent/AgentCancellationToken.java \
+    src/in/devos/browser/agent/AgentMemory.java \
+    src/in/devos/browser/agent/AgentAuditLog.java \
+    src/in/devos/browser/agent/JsActionOutcome.java \
+    src/in/devos/browser/agent/NavigationTracker.java \
+    src/in/devos/browser/agent/PermissionGateway.java \
+    src/in/devos/browser/agent/AgentController.java \
+    src/in/devos/browser/agent/SkillRegistry.java \
+    src/in/devos/browser/agent/AgentStudio.java \
+    src/in/devos/browser/agent/AgentHandoff.java \
+    src/in/devos/browser/agent/BotMemoryStore.java \
+    src/in/devos/browser/agent/AgentInbox.java \
+    src/in/devos/browser/agent/McpClient.java \
+    tests/stubs/org/json/*.java \
+    tests/ResearchEvaluationTest.java
+
+"$JAVA" -ea -cp build/evals in.devos.browser.ResearchEvaluationTest --report build/reports/research-eval-report.json

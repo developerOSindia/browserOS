@@ -1,20 +1,77 @@
 # browserOS — Dependency & SBOM Inventory (`fossReleaseRuntimeClasspath`)
 
-Generated: `2026-12-28` from `./gradlew --no-daemon dependencies --configuration fossReleaseRuntimeClasspath`.
-Total unique resolved Maven coordinates: **135** (all Apache-2.0 / BSD-compatible ecosystem artifacts; zero advertising, analytics, or billing SDKs).
+> **Engineering Finding — Not Legal Advice.** This inventory is a documented engineering record generated from Gradle resolution and repository inspection, not a legal opinion. Do not describe the entire browserOS distribution as a single license or unconditionally "fully open source": the distributed artifact and optional runtime ecosystem combine MIT-licensed project source, Apache-2.0 Maven/native binaries, a GPLv3 static filter list snapshot, a SIL OFL 1.1 typeface, a vendor-supplied Android System WebView, and optional external GGUF models with distinct (including non-OSI custom) licenses.
 
-## Direct Dependencies & Bundled Assets
+Generated: `2026-12-28` from `./gradlew --no-daemon dependencies --configuration fossReleaseRuntimeClasspath` and reconciled against `build.gradle` and `gradle/wrapper/gradle-wrapper.properties`.
+Total unique resolved Maven coordinates (`fossReleaseRuntimeClasspath`): **135** (zero advertising, analytics, or billing SDKs).
 
-- `androidx.core:core:1.7.0` → resolved `1.18.0` (Apache-2.0)
-- `androidx.media3:media3-exoplayer:1.11.2`, `media3-exoplayer-hls:1.11.2`, `media3-ui:1.11.2` (Apache-2.0)
-- `io.github.ljcamargo:llamacpp-kotlin:0.5.3` (Apache-2.0; prebuilt ARM64 `librnllama*.so`)
-- `androidx.compose:compose-bom:2026.06.00` + `ui`, `foundation`, `animation`, `material3` (Apache-2.0)
-- `androidx.activity:activity-compose:1.12.4` (Apache-2.0)
-- `assets/light.txt` — HaGeZi Multi LIGHT `2026.1227.1509.36` (**GPLv3**, `assets/FILTER-LICENSE.txt`, 2,063,496 bytes raw)
-- `res/font/plus_jakarta_sans.ttf` — Plus Jakarta Sans (**SIL OFL 1.1**, `assets/FONT-OFL-PlusJakartaSans.txt`)
-- `src/` original code — **MIT** (`LICENSE`)
+## 1. Build Toolchain & Gradle Plugins (`build.gradle`, `gradle-wrapper.properties`)
 
-## Resolved Maven Coordinates (135 unique)
+| Component | Pinned Version | Notes |
+| --- | --- | --- |
+| Gradle wrapper | `8.13` | `distributionSha256Sum=20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78` |
+| JDK / JVM target | `17` | `sourceCompatibility`, `targetCompatibility`, `kotlin.jvmToolchain(17)` |
+| Android SDK | `compileSdk 36`, `targetSdk 36`, `minSdk 29` | `buildToolsVersion '35.0.1'`, `abiFilters 'arm64-v8a'` |
+| `com.android.application` | `8.13.2` | Android Gradle Plugin |
+| `org.jetbrains.kotlin.android` | `2.3.20` | Kotlin Android plugin |
+| `org.jetbrains.kotlin.plugin.compose` | `2.3.20` | Jetpack Compose compiler plugin |
+
+## 2. Direct Runtime Dependencies (`build.gradle`)
+
+| Coordinate | Declared | Resolved (`fossReleaseRuntimeClasspath`) | License | Role |
+| --- | --- | --- | --- | --- |
+| `androidx.core:core` | `1.7.0` | `1.18.0` (upgraded transitively) | Apache-2.0 | `FileProvider` & AndroidX core utilities |
+| `androidx.media3:media3-exoplayer` | `1.11.2` | `1.11.2` | Apache-2.0 | Native video playback engine |
+| `androidx.media3:media3-exoplayer-hls` | `1.11.2` | `1.11.2` | Apache-2.0 | HLS `.m3u8` adaptive streaming |
+| `androidx.media3:media3-ui` | `1.11.2` | `1.11.2` | Apache-2.0 | `PlayerView` & `SubtitleView` |
+| `io.github.ljcamargo:llamacpp-kotlin` | `0.5.3` | `0.5.3` | Apache-2.0 | Prebuilt ARM64 `llama.cpp` JNI AAR |
+| `androidx.compose:compose-bom` | `2026.06.00` | `2026.06.00` | Apache-2.0 | Jetpack Compose version alignment (`ui`, `foundation`, `animation`, `material3`) |
+| `androidx.activity:activity-compose` | `1.12.4` | `1.12.4` | Apache-2.0 | Compose Activity host |
+
+## 3. Direct Instrumentation Test Dependencies (`androidTestImplementation`, not in runtime APK)
+
+| Coordinate | Declared Version | Scope |
+| --- | --- | --- |
+| `androidx.test:core` | `1.6.1` | `androidTest` only |
+| `androidx.test:runner` | `1.6.2` | `androidTest` only |
+| `androidx.test.ext:junit` | `1.2.1` | `androidTest` only |
+| `androidx.test.espresso:espresso-core` | `3.6.1` | `androidTest` only |
+
+## 4. Native Shared Libraries (`lib/arm64-v8a/`)
+
+- `libandroidx.graphics.path.so` — from `androidx.graphics:graphics-path:1.0.1` (Apache-2.0; transitive Compose vector path helper).
+- `librnllama.so`, `librnllama_v8.so`, `librnllama_v8_2.so`, `librnllama_v8_2_dotprod.so`, `librnllama_v8_2_dotprod_i8mm.so`, `librnllama_v8_2_i8mm.so` — prebuilt ARM64 `.so` binaries packaged inside `io.github.ljcamargo:llamacpp-kotlin:0.5.3` (Apache-2.0; no local NDK build in this repository).
+
+## 5. Bundled Assets & Original Project Source
+
+- `src/`, `extensions/`, `sdk/`, `scripts/` — original `browserOS` source (**MIT**, `LICENSE`).
+- `assets/light.txt` — HaGeZi Multi LIGHT `2026.1227.1509.36` (**GPLv3**, `assets/FILTER-LICENSE.txt`, 2,063,496 bytes raw, 100,899 entries).
+- `res/font/plus_jakarta_sans.ttf` — Plus Jakarta Sans variable font (**SIL OFL 1.1**, `assets/FONT-OFL-PlusJakartaSans.txt`).
+- Approved orange ribbon logo assets — `branding/browseros-icon.svg`, `branding/browseros-logo-light.svg`, `branding/browseros-logo-dark.svg`, `branding/browseros-monochrome.svg`, `res/drawable/browseros_bg.xml`, `res/drawable/browseros_fg.xml`, `res/drawable/browseros_icon.xml`, `res/drawable/browseros_mono.xml`, `res/drawable/ic_browseros_mono.xml` (original project artwork under `LICENSE`).
+
+## 6. Optional External Model Weights (Not in Git or APK)
+
+- Cataloged GGUF models are downloaded only on explicit user action into app-private storage (`local-models/`).
+- **Integrity verification**: 13 of 14 `LocalModelManager.CATALOG` entries and 6 of 7 `ModelCatalog.MODELS` entries are commit-pinned to upstream Hugging Face LFS SHA-256 digests and exact byte sizes via `ModelDownloadVerifier`. `smollm2-360m` (`SmolLM2 360M Q4_K_M`) remains unverified and requires explicit opt-in because upstream only publishes `q8_0`.
+- **Distinct licenses**: Apache-2.0 (`qwen3-*`, `qwen2.5-*`, `smollm2-*`), MIT (`deepseek-r1-1.5b`, `phi-3.5-mini`), Llama 3.2 Community License (`llama-3.2-1b`, `llama-3.2-3b`), and Gemma Terms of Use (`gemma-2-2b`).
+
+## 7. Optional External Services & Platform Runtime
+
+- **Android System WebView / Chromium**: OS-supplied external runtime outside this repository; vendor-distributed and updated independently.
+- **Optional BYO cloud AI providers**: OpenAI, Gemini, Anthropic, xAI Grok, Groq, OpenRouter, Cloudflare Workers AI, and custom HTTPS endpoints (disabled unless configured with user-supplied credentials).
+- **Optional MCP HTTPS servers**: Disabled unless explicitly added by the user; subject to `PinnedHttpsClient` and `PermissionGateway`.
+- **Optional local loopback servers**: Ollama, LM Studio, or `llama-server` on `127.0.0.1` / `localhost` / `[::1]`.
+
+## 8. Open Distribution Questions (Require Human Maintainer / Legal Review)
+
+1. **GPLv3 snapshot obligations (`assets/light.txt`)**: Confirm whether bundling the static GPLv3 HaGeZi Multi LIGHT snapshot inside an APK alongside MIT source and Apache-2.0 binaries creates distribution or relicensing obligations, or whether runtime opt-in fetching is preferred for store/F-Droid distribution.
+2. **Prebuilt native binary provenance (`llamacpp-kotlin:0.5.3`)**: Prebuilt ARM64 `librnllama*.so` binaries are consumed from Maven Central without building `llama.cpp` from source in CI. Evaluate whether reproducible source builds or upstream attestation verification are required before non-alpha releases.
+3. **Optional model licenses**: Review in-app license display and acknowledgment for non-OSI custom model terms (Llama 3.2 Community License, Gemma Terms of Use) and any downstream redistribution expectations.
+4. **Android System WebView external component**: Document clearly in release notes and store listings that rendering and security patches depend on the device's externally supplied Android System WebView.
+
+## 9. Resolved Runtime Maven Coordinates (135 unique: direct + transitive)
+
+The list below is the exact output of `./gradlew --no-daemon dependencies --configuration fossReleaseRuntimeClasspath` (combining the direct dependencies in Section 2 with all transitive dependencies).
 
 ```text
 androidx.activity:activity-compose:1.12.4

@@ -1,5 +1,8 @@
 name: browserOS CI
 
+# Note: Actions are intentionally pinned on major version tags (e.g., @v4, @v3, @v2).
+# Physical-device, battery, and thermal testing are outside hosted CI scope.
+
 on:
   push:
     branches: [ main ]
@@ -27,7 +30,19 @@ jobs:
         uses: gradle/actions/wrapper-validation@v4
 
       - name: Run pure-Java unit & security regression suites
+        # Includes TrustBoundaryRegressionTest (wired into test.sh).
         run: sh test.sh
+
+      - name: Run pure-Java research eval harness
+        run: sh scripts/run-evals
+
+      - name: Upload research eval report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: research-eval-report
+          path: build/reports/research-eval-report.json
+          if-no-files-found: ignore
 
       - name: Validate built-in extensions and SDK example
         run: |
@@ -74,6 +89,15 @@ jobs:
 
       - name: Dump resolved dependency inventory
         run: ./gradlew --no-daemon :dependencies --configuration fossReleaseRuntimeClasspath > build/foss-deps.txt
+
+      - name: Assert no ad or billing SDKs in FOSS runtime dependencies
+        run: |
+          if grep -Eqi 'play-services-ads|com\.android\.billingclient|com\.google\.firebase|admob|facebook\.android|unity3d\.ads|com\.applovin|com\.ironsource' build/foss-deps.txt; then
+            echo "ERROR: Forbidden ad/tracking/billing SDK detected in fossReleaseRuntimeClasspath"
+            grep -Eni 'play-services-ads|com\.android\.billingclient|com\.google\.firebase|admob|facebook\.android|unity3d\.ads|com\.applovin|com\.ironsource' build/foss-deps.txt
+            exit 1
+          fi
+          echo "FOSS runtime dependency check passed: no ad/billing/firebase SDKs found."
 
       - name: Upload lint and dependency reports
         if: always()

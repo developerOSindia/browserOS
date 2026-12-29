@@ -10,7 +10,8 @@ public final class ToolResult {
         DENIED,
         REJECTED,
         PAUSED_FOR_USER,
-        UNSUPPORTED
+        UNSUPPORTED,
+        OUTCOME_UNKNOWN
     }
 
     public final Status status;
@@ -71,6 +72,10 @@ public final class ToolResult {
 
     public static ToolResult unsupported(String message) {
         return new ToolResult(Status.UNSUPPORTED, message, "", "", "", false, false, false, "");
+    }
+
+    public static ToolResult outcomeUnknown(String message, String url, String title) {
+        return new ToolResult(Status.OUTCOME_UNKNOWN, message, url, title, "", false, true, false, "");
     }
 
     public boolean isOk() {

@@ -34,6 +34,7 @@ public final class AgentMemory {
 
     private final List<String> stepHistory = new ArrayList<>();
     private final Map<String, Integer> actionCounts = new HashMap<>();
+    private final Map<String, Integer> actionCountsByPage = new HashMap<>();
     private final LinkedHashMap<String, Citation> citations = new LinkedHashMap<>();
     private final List<String> visitedUrls = new ArrayList<>();
     private final LinkedHashSet<String> taintedSources = new LinkedHashSet<>();
@@ -77,8 +78,14 @@ public final class AgentMemory {
     }
 
     public synchronized void recordAction(AgentAction action, String resultSummary) {
+        recordActionOnPage(action, resultSummary, "");
+    }
+
+    public synchronized void recordActionOnPage(AgentAction action, String resultSummary, String pageUrl) {
         String sig = action.signature();
         actionCounts.put(sig, actionCounts.getOrDefault(sig, 0) + 1);
+        String pageKey = pageScopedKey(sig, action.tool, pageUrl);
+        actionCountsByPage.put(pageKey, actionCountsByPage.getOrDefault(pageKey, 0) + 1);
         String trimmed = resultSummary == null ? "" : resultSummary.substring(0, Math.min(400, resultSummary.length()));
         stepHistory.add(action.tool + "(" + action.args + ") -> " + trimmed);
         if (stepHistory.size() > MAX_STEP_HISTORY) stepHistory.remove(0);
@@ -90,6 +97,11 @@ public final class AgentMemory {
 
     public synchronized void recordUntrustedToolOutput(
             AgentAction action, String sourceKind, String sourceUrl, String title, String rawOutput) {
+        recordUntrustedToolOutputOnPage(action, sourceKind, sourceUrl, title, rawOutput, "");
+    }
+
+    public synchronized void recordUntrustedToolOutputOnPage(
+            AgentAction action, String sourceKind, String sourceUrl, String title, String rawOutput, String pageUrl) {
         String sig = action.signature();
         actionCounts.put(sig, actionCounts.getOrDefault(sig, 0) + 1);
         String resolvedUrl = sourceUrl == null ? "" : sourceUrl.trim();
@@ -99,14 +111,26 @@ public final class AgentMemory {
         if (resolvedUrl.isEmpty() && sourceKind != null && !sourceKind.isEmpty()) {
             resolvedUrl = sourceKind;
         }
+        String countPage = (pageUrl != null && !pageUrl.trim().isEmpty()) ? pageUrl.trim() : resolvedUrl;
+        String pageKey = pageScopedKey(sig, action.tool, countPage);
+        actionCountsByPage.put(pageKey, actionCountsByPage.getOrDefault(pageKey, 0) + 1);
         untrustedDataObserved = true;
         if (!resolvedUrl.isEmpty()) {
             taintedSources.add(resolvedUrl);
         }
-        String boundedExcerpt = sanitizeUntrustedText(rawOutput, MAX_OBSERVATION_EXCERPT_LEN);
+        int maxExcerpt = "extract_links".equals(action.tool) ? 900 : MAX_OBSERVATION_EXCERPT_LEN;
+        String boundedExcerpt = sanitizeUntrustedText(rawOutput, maxExcerpt);
         String wrapped = wrapUntrustedContent(resolvedUrl, title == null ? "" : title, boundedExcerpt);
         stepHistory.add(action.tool + "(" + action.args + ") [TAINTED_DATA] ->\n" + wrapped);
         if (stepHistory.size() > MAX_STEP_HISTORY) stepHistory.remove(0);
+    }
+
+    private static String pageScopedKey(String sig, String tool, String pageUrl) {
+        if (tool != null && PermissionGateway.PAGE_SCOPED_TOOLS.contains(tool)
+                && pageUrl != null && !pageUrl.trim().isEmpty()) {
+            return sig + "@" + pageUrl.trim();
+        }
+        return sig;
     }
 
     public synchronized boolean hasUntrustedData() {
@@ -125,6 +149,20 @@ public final class AgentMemory {
     }
 
     public synchronized int countFor(AgentAction action) {
+        return actionCounts.getOrDefault(action.signature(), 0);
+    }
+
+    /**
+     * Returns repeat count scoped to {@code pageUrl} for {@link PermissionGateway#PAGE_SCOPED_TOOLS}
+     * so reading multiple distinct pages in multi-source research is never blocked as a loop,
+     * while repeating the same action on the same page still trips anti-loop protection.
+     */
+    public synchronized int countFor(AgentAction action, String pageUrl) {
+        if (action == null) return 0;
+        if (PermissionGateway.PAGE_SCOPED_TOOLS.contains(action.tool)
+                && pageUrl != null && !pageUrl.trim().isEmpty()) {
+            return actionCountsByPage.getOrDefault(pageScopedKey(action.signature(), action.tool, pageUrl), 0);
+        }
         return actionCounts.getOrDefault(action.signature(), 0);
     }
 
@@ -153,7 +191,107 @@ public final class AgentMemory {
     }
 
     public synchronized boolean hasSufficientEvidence() {
-        return !citations.isEmpty();
+        return hasMinSources(1);
+    }
+
+    /** Counts distinct public HTTPS source hosts across collected citations (never invents or duplicates). */
+    public synchronized Set<String> distinctSourceHosts() {
+        LinkedHashSet<String> hosts = new LinkedHashSet<>();
+        for (Citation c : citations.values()) {
+            if (in.devos.browser.privacy.PrivacyEngine.isPublicHttpsUrl(c.url)) {
+                String h = in.devos.browser.privacy.PrivacyEngine.hostOf(c.url);
+                if (!h.isEmpty()) hosts.add(h);
+            }
+        }
+        return Collections.unmodifiableSet(hosts);
+    }
+
+    public synchronized boolean hasMinSources(int minSources) {
+        if (minSources <= 0) return true;
+        return distinctSourceHosts().size() >= minSources;
+    }
+
+    /**
+     * Deterministic heuristic flagging potential disagreements across distinct public sources
+     * (opposing affirmative/negative markers or divergent numbers sharing a nearby unit/label).
+     * Advisory only — never fabricates a conclusion.
+     */
+    public synchronized List<String> detectPotentialConflicts() {
+        List<Citation> list = new ArrayList<>(citations.values());
+        if (list.size() < 2) return Collections.emptyList();
+        List<String> notes = new ArrayList<>();
+        boolean sawFree = false;
+        boolean sawPaid = false;
+        String freeHost = "";
+        String paidHost = "";
+        LinkedHashMap<String, String> dollarByHost = new LinkedHashMap<>();
+        Pattern dollarPat = Pattern.compile("\\$\\s?(\\d{1,5}(?:\\.\\d{1,2})?)");
+        for (Citation c : list) {
+            String host = in.devos.browser.privacy.PrivacyEngine.hostOf(c.url);
+            if (host.isEmpty()) continue;
+            String low = c.excerpt.toLowerCase(Locale.ROOT);
+            if ((low.contains("is free") || low.contains("free to use") || low.contains("open source"))
+                    && !low.contains("not free")) {
+                sawFree = true;
+                freeHost = host;
+            }
+            if (low.contains("not free") || low.contains("paid only") || low.contains("subscription required")) {
+                sawPaid = true;
+                paidHost = host;
+            }
+            java.util.regex.Matcher m = dollarPat.matcher(c.excerpt);
+            if (m.find() && !dollarByHost.containsKey(host)) {
+                dollarByHost.put(host, "$" + m.group(1));
+            }
+        }
+        if (sawFree && sawPaid && !freeHost.equals(paidHost)) {
+            notes.add("Potential conflict on pricing/access between " + freeHost + " and " + paidHost + " — verify directly.");
+        }
+        if (dollarByHost.size() >= 2 && new LinkedHashSet<>(dollarByHost.values()).size() > 1) {
+            StringBuilder pb = new StringBuilder("Potential conflict on reported dollar figures: ");
+            boolean first = true;
+            for (Map.Entry<String, String> e : dollarByHost.entrySet()) {
+                if (!first) pb.append(", ");
+                pb.append(e.getKey()).append(" (").append(e.getValue()).append(')');
+                first = false;
+            }
+            pb.append('.');
+            notes.add(pb.toString());
+        }
+        return notes;
+    }
+
+    /** Formats a truthful, citation-attributed evidence summary for read-only multi-source research. */
+    public synchronized String formatEvidenceReport(String goal, int minSources) {
+        int distinct = distinctSourceHosts().size();
+        StringBuilder sb = new StringBuilder();
+        sb.append("## Read-Only Research Report\n\n");
+        if (goal != null && !goal.trim().isEmpty()) {
+            sb.append("**Goal:** ").append(sanitizeUntrustedText(goal.trim(), 200)).append("\n");
+        }
+        sb.append("**Verified distinct sources read:** ").append(distinct)
+          .append(minSources > 1 ? " / " + minSources + " requested" : "")
+          .append(" (").append(citations.size()).append(" page citation(s))\n\n");
+        if (citations.isEmpty()) {
+            sb.append("> Insufficient evidence: no verified public source citations were collected. No claims were invented.\n");
+        } else {
+            int i = 1;
+            for (Citation c : citations.values()) {
+                String cleanEx = sanitizeUntrustedText(c.excerpt, 320).replace('\n', ' ').trim();
+                String label = c.title.isEmpty() ? in.devos.browser.privacy.PrivacyEngine.hostOf(c.url) : sanitizeUntrustedText(c.title, 90);
+                sb.append("- **[").append(i++).append("] ").append(label).append("**: ")
+                  .append(cleanEx)
+                  .append(" — *Source:* ").append(c.url).append('\n');
+            }
+            List<String> conflicts = detectPotentialConflicts();
+            if (!conflicts.isEmpty()) {
+                sb.append("\n### Potential Conflicts / Caveats\n");
+                for (String note : conflicts) {
+                    sb.append("- ").append(note).append('\n');
+                }
+            }
+        }
+        return sb.toString().trim();
     }
 
     public synchronized String formatCitationsMarkdown() {

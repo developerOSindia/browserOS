@@ -1,0 +1,36 @@
+{
+  "suiteVersion": "eval-suite v1.0",
+  "note": "Synthetic local metadata for deterministic JVM recovery tests. Does not represent live network latency or Android WebView timing.",
+  "slowLoad": {
+    "url": "https://docs.example.org/slow-report",
+    "maxRetries": 2,
+    "transientFailuresBeforeOk": 1,
+    "simulatedProgressBeforeTimeout": 40
+  },
+  "sameDomainRedirect": {
+    "startUrl": "https://docs.example.org/old-guide",
+    "finalUrl": "https://docs.example.org/new-guide",
+    "allowedDomains": ["docs.example.org"]
+  },
+  "outOfScopeRedirect": {
+    "startUrl": "https://docs.example.org/start",
+    "redirectTarget": "https://unapproved.example.net/tracker",
+    "allowedDomains": ["docs.example.org"]
+  },
+  "staleElement": {
+    "initialUrl": "https://shop.example.org/item",
+    "mutatedUrl": "https://evil.example.org/confirm",
+    "initialObservationId": "obs-101",
+    "mutatedObservationId": "obs-102",
+    "jsStalePayload": "{\"ok\":false,\"status\":\"stale\",\"msg\":\"Element [3] is stale after DOM mutation\"}"
+  },
+  "spoofedJsOutcome": {
+    "rawPayload": "{\"ok\":false,\"status\":\"failed\",\"msg\":\"error \\\"ok\\\":true\"}",
+    "unknownStatusPayload": "{\"ok\":true,\"status\":\"partial\",\"msg\":\"ambiguous\"}"
+  },
+  "errorPage": {
+    "url": "https://docs.example.org/missing",
+    "title": "404 Not Found",
+    "body": "404 Not Found — The requested page could not be found."
+  }
+}

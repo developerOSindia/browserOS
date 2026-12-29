@@ -1,6 +1,6 @@
 # Third-Party Licenses & Distribution Inventory
 
-> Generated from resolved `fossReleaseRuntimeClasspath` (135 unique Maven coordinates) plus bundled assets, native binaries, platform dependencies, and optional downloadable models. Verify combined obligations (especially GPLv3 for `assets/light.txt` and upstream model terms) before publishing binaries; this document is an engineering inventory, not legal advice.
+> **Engineering Finding — Not Legal Advice.** Generated from resolved `fossReleaseRuntimeClasspath` (135 unique Maven coordinates) plus bundled assets, native binaries, platform dependencies, and optional downloadable models. This document is a documented engineering inventory, not a legal opinion. Do **not** describe the entire distribution as covered by a single license or unconditionally "fully open source": the APK and optional runtime ecosystem combine MIT project source, Apache-2.0 Maven/native binaries, a GPLv3 static filter list snapshot (`assets/light.txt`), a SIL OFL 1.1 typeface, a vendor-supplied Android System WebView, and optional external GGUF models with distinct (including non-OSI custom) terms. Verify combined obligations before publishing store or non-alpha binaries.
 
 ## 1. Original Code & Bundled Assets
 
@@ -9,6 +9,7 @@
 | Original `browserOS` source | This repository (`src/`, `extensions/`, `sdk/`, `scripts/`) | `1.0.0-alpha.1` (`versionCode 11`) | MIT (`LICENSE`) | Browser, agent runtime, privacy, downloads, UI |
 | HaGeZi Multi LIGHT filter list | `assets/light.txt` | `2026.1227.1509.36` | GPLv3 (`assets/FILTER-LICENSE.txt`) | Bundled static ad/tracker blocklist (100,899 entries; 2,063,496 bytes raw) |
 | Plus Jakarta Sans variable font | `res/font/plus_jakarta_sans.ttf` | Upstream snapshot | SIL OFL 1.1 (`assets/FONT-OFL-PlusJakartaSans.txt`) | Primary UI typeface |
+| Approved orange ribbon logo | `branding/browseros-*.svg`, `res/drawable/browseros_*.xml`, `res/drawable/ic_browseros_mono.xml` | Current repo | MIT (`LICENSE`) | Brand icon, wordmark, and monochrome launcher/UI drawables |
 
 ### Bundled Filter List Provenance & Distribution Notes
 `assets/light.txt` is HaGeZi's Multi LIGHT domain list (`2026.1227.1509.36`, December 27, 2026 at 15:09 UTC, 100,899 entries, 2,063,496 bytes raw) from [hagezi/dns-blocklists](https://github.com/hagezi/dns-blocklists) under GPLv3 (`assets/FILTER-LICENSE.txt`). Keep the attribution header, plain-text list, and GPLv3 license notice with source and APK distributions. Because GPLv3 is a copyleft license, maintainers should review whether bundling this static list alongside MIT-licensed code and Apache-2.0 binaries creates any additional distribution obligations (or whether fetching the list dynamically at runtime is preferable) before store publication.
@@ -45,7 +46,7 @@
 
 ## 5. Optional Downloadable AI Model Weights (Outside Git & APK)
 
-All 14 cataloged GGUF models in `LocalModelManager.CATALOG` are downloaded only upon explicit user action into app-private storage (`local-models/`). Upstream licenses vary — notably **Llama 3.2** and **Gemma 2** carry non-OSI custom terms:
+All 14 cataloged GGUF models in `LocalModelManager.CATALOG` are downloaded only upon explicit user action into app-private storage (`local-models/`). **13 of 14** `LocalModelManager.CATALOG` entries (and **6 of 7** `ModelCatalog.MODELS` entries) are commit-pinned with upstream Hugging Face LFS SHA-256 digests and exact byte sizes; `smollm2-360m` (`SmolLM2 360M Q4_K_M`) remains unverified and requires explicit opt-in because upstream only publishes `q8_0`. Upstream licenses vary — notably **Llama 3.2** and **Gemma 2** carry non-OSI custom terms:
 
 | Model Family / Catalog ID | Upstream License |
 | --- | --- |
@@ -54,7 +55,7 @@ All 14 cataloged GGUF models in `LocalModelManager.CATALOG` are downloaded only 
 | `llama-3.2-1b`, `llama-3.2-3b` | Llama 3.2 Community License (custom terms) |
 | `gemma-2-2b` | Gemma Terms of Use (custom terms) |
 
-For the complete list of all 135 resolved Maven coordinates (`fossReleaseRuntimeClasspath`), see [docs/audits/DEPENDENCY_INVENTORY.md](docs/audits/DEPENDENCY_INVENTORY.md).
+For the complete list of all 135 resolved Maven coordinates (`fossReleaseRuntimeClasspath`), toolchain pins, and open distribution questions, see [docs/audits/DEPENDENCY_INVENTORY.md](docs/audits/DEPENDENCY_INVENTORY.md). For release and review procedures, see [docs/release/RELEASE_PROCESS.md](docs/release/RELEASE_PROCESS.md) and [GOVERNANCE.md](GOVERNANCE.md).
 
 ## 6. Practical Local / Offline Configuration
 

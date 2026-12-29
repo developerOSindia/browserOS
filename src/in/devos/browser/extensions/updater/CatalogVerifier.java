@@ -1,6 +1,7 @@
 package in.devos.browser.extensions.updater;
 
 import in.devos.browser.privacy.FilterSubscriptionManager;
+import in.devos.browser.privacy.PrivacyEngine;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
@@ -46,8 +47,8 @@ public final class CatalogVerifier {
         if (isBlank(e.name)) return "Entry name is required";
         if (isBlank(e.version)) return "Entry version is required";
         if (isBlank(e.license)) return "License metadata is required";
-        if (isBlank(e.downloadUrl) || !e.downloadUrl.toLowerCase(Locale.ROOT).startsWith("https://")) {
-            return "Only HTTPS download URLs are permitted";
+        if (isBlank(e.downloadUrl) || !PrivacyEngine.isPublicHttpsUrl(e.downloadUrl)) {
+            return "Only public HTTPS download URLs are permitted";
         }
         if (isBlank(e.sha256) || !e.sha256.matches("(?i)[0-9a-f]{64}")) {
             return "Valid 64-char SHA-256 checksum is required";

@@ -25,6 +25,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
@@ -470,6 +472,224 @@ public class PageWatchJobSchedulerTest {
         } finally {
             ZeroHistoryCoordinator.SHARED.setBoundaryListener(null);
             pool.shutdownNow();
+        }
+    }
+
+    @Test
+    public void cronTaskRunStateTransitionsAndLegacyJsonMigration() throws Exception {
+        AgentLearningStore store = new AgentLearningStore(ctx);
+        store.clearSchedules();
+        try {
+            // Seed legacy JSON record lacking run-state fields.
+            JSONArray legacy = new JSONArray().put(new JSONObject()
+                .put("id", "legacy-1")
+                .put("name", "Legacy Watch")
+                .put("goal", "https://example.org/legacy")
+                .put("interval", 120)
+                .put("enabled", true)
+                .put("jobId", 43_010)
+                .put("scheduleState", AgentLearningStore.CronTask.STATE_SCHEDULED)
+                .put("statusNote", "Migrated"));
+            ctx.getSharedPreferences("browseros_agent_learning", Context.MODE_PRIVATE)
+                .edit().putString("cron_schedules", legacy.toString()).commit();
+
+            AgentLearningStore.CronTask loaded = store.findScheduleByJobId(43_010);
+            Assert.assertNotNull("Legacy schedule must be found by jobId", loaded);
+            Assert.assertEquals("legacy-1", loaded.id);
+            Assert.assertEquals(43_010, loaded.jobId);
+            Assert.assertEquals(AgentLearningStore.CronTask.STATE_SCHEDULED, loaded.scheduleState);
+            Assert.assertEquals(AgentLearningStore.CronTask.RUN_NONE, loaded.lastRunState);
+            Assert.assertEquals(0L, loaded.lastRunMs);
+            Assert.assertEquals("", loaded.lastRunDetail);
+            Assert.assertEquals(0, loaded.runAttempts);
+            Assert.assertEquals(AgentLearningStore.CronTask.DEFAULT_MAX_RETRIES, loaded.maxRetries);
+
+            // queued -> running -> failed (attempt 1 & 2, bounded at maxRetries=2) -> completed (reset).
+            AgentLearningStore.CronTask queued = store.recordScheduleRunState(
+                "legacy-1", AgentLearningStore.CronTask.RUN_QUEUED, "Queued", false, true, 0L);
+            Assert.assertNotNull(queued);
+            Assert.assertEquals(AgentLearningStore.CronTask.RUN_QUEUED, queued.lastRunState);
+            Assert.assertEquals(0, queued.runAttempts);
+
+            AgentLearningStore.CronTask running = store.recordScheduleRunState(
+                "legacy-1", AgentLearningStore.CronTask.RUN_RUNNING, "Checking", false, false, 1000L);
+            Assert.assertNotNull(running);
+            Assert.assertEquals(AgentLearningStore.CronTask.RUN_RUNNING, running.lastRunState);
+            Assert.assertEquals(1000L, running.lastRunMs);
+            Assert.assertEquals(0, running.runAttempts);
+
+            AgentLearningStore.CronTask fail1 = store.recordScheduleRunState(
+                "legacy-1", AgentLearningStore.CronTask.RUN_FAILED,
+                "HTTP 503 token=supersecret123 Bearer abcdef12345", true, false, 2000L);
+            Assert.assertNotNull(fail1);
+            Assert.assertEquals(AgentLearningStore.CronTask.RUN_FAILED, fail1.lastRunState);
+            Assert.assertEquals(1, fail1.runAttempts);
+            Assert.assertTrue("Attempt 1 must still be within maxRetries=2", fail1.runAttempts < fail1.maxRetries);
+            Assert.assertFalse("Secrets must be redacted in lastRunDetail",
+                fail1.lastRunDetail.contains("supersecret123"));
+            Assert.assertFalse("Bearer secrets must be redacted in lastRunDetail",
+                fail1.lastRunDetail.contains("abcdef12345"));
+
+            AgentLearningStore.CronTask fail2 = store.recordScheduleRunState(
+                "legacy-1", AgentLearningStore.CronTask.RUN_FAILED, "HTTP 503 retry", true, false, 3000L);
+            Assert.assertNotNull(fail2);
+            Assert.assertEquals(2, fail2.runAttempts);
+            Assert.assertFalse("Retry budget must be exhausted at maxRetries=2", fail2.runAttempts < fail2.maxRetries);
+
+            // updateScheduleState must preserve persisted run-state fields.
+            AgentLearningStore.CronTask noteUpdated = store.updateScheduleState(
+                "legacy-1", 43_010, AgentLearningStore.CronTask.STATE_SCHEDULED, "Still scheduled");
+            Assert.assertNotNull(noteUpdated);
+            Assert.assertEquals(AgentLearningStore.CronTask.RUN_FAILED, noteUpdated.lastRunState);
+            Assert.assertEquals(2, noteUpdated.runAttempts);
+            Assert.assertEquals(3000L, noteUpdated.lastRunMs);
+
+            // completed resets attempts.
+            AgentLearningStore.CronTask done = store.recordScheduleRunState(
+                "legacy-1", AgentLearningStore.CronTask.RUN_COMPLETED, "HTTP 200 OK", false, true, 4000L);
+            Assert.assertNotNull(done);
+            Assert.assertEquals(AgentLearningStore.CronTask.RUN_COMPLETED, done.lastRunState);
+            Assert.assertEquals(0, done.runAttempts);
+            Assert.assertEquals(4000L, done.lastRunMs);
+            Assert.assertEquals(AgentLearningStore.CronTask.STATE_SCHEDULED, done.scheduleState);
+
+            // Normalization & bounds checks on CronTask constructor.
+            StringBuilder longDetail = new StringBuilder();
+            for (int i = 0; i < 600; i++) longDetail.append('x');
+            AgentLearningStore.CronTask clamped = new AgentLearningStore.CronTask(
+                "clamp-1", "Clamp", "https://example.org", 60, true, 43_011,
+                AgentLearningStore.CronTask.STATE_SCHEDULED, "",
+                "BOGUS_STATE", -5L, longDetail.toString(), -3, 99);
+            Assert.assertEquals(AgentLearningStore.CronTask.RUN_NONE, clamped.lastRunState);
+            Assert.assertEquals(0L, clamped.lastRunMs);
+            Assert.assertEquals(400, clamped.lastRunDetail.length());
+            Assert.assertEquals(0, clamped.runAttempts);
+            Assert.assertEquals(AgentLearningStore.CronTask.MAX_ALLOWED_RETRIES, clamped.maxRetries);
+            Assert.assertNull(store.findScheduleByJobId(0));
+            Assert.assertNull(store.findScheduleByJobId(44_999));
+        } finally {
+            store.clearSchedules();
+        }
+    }
+
+    @Test
+    public void concurrentRunStateUpdatesAndScheduleAllocationPreserveAllUpdates() throws Exception {
+        AgentLearningStore store = new AgentLearningStore(ctx);
+        store.clearSchedules();
+        final int seededCount = 3;
+        final int updatesPerTask = 8;
+        final int allocCount = 6;
+        final List<AgentLearningStore.CronTask> seeded = new ArrayList<>();
+        try {
+            for (int i = 0; i < seededCount; i++) {
+                AgentLearningStore.CronTask t = store.allocateAndAddSchedule(
+                    "Seed-" + i, "https://example.org/seed/" + i, 60, 43_000, 44_999);
+                Assert.assertNotNull(t);
+                seeded.add(t);
+            }
+
+            final int threadCount = seededCount + allocCount;
+            final CyclicBarrier barrier = new CyclicBarrier(threadCount);
+            final ExecutorService pool = Executors.newFixedThreadPool(threadCount);
+            final List<Future<?>> futures = new ArrayList<>();
+            try {
+                for (int i = 0; i < seededCount; i++) {
+                    final String taskId = seeded.get(i).id;
+                    futures.add(pool.submit(() -> {
+                        AgentLearningStore local = new AgentLearningStore(ctx);
+                        barrier.await(5, TimeUnit.SECONDS);
+                        for (int step = 0; step < updatesPerTask; step++) {
+                            AgentLearningStore.CronTask updated = local.recordScheduleRunState(
+                                taskId,
+                                AgentLearningStore.CronTask.RUN_FAILED,
+                                "transient #" + step,
+                                true,
+                                false,
+                                10_000L + step
+                            );
+                            Assert.assertNotNull(updated);
+                        }
+                        return null;
+                    }));
+                }
+                for (int i = 0; i < allocCount; i++) {
+                    final int idx = i;
+                    futures.add(pool.submit(() -> {
+                        AgentLearningStore local = new AgentLearningStore(ctx);
+                        barrier.await(5, TimeUnit.SECONDS);
+                        AgentLearningStore.CronTask created = local.allocateAndAddSchedule(
+                            "Alloc-" + idx, "https://example.org/alloc/" + idx, 60, 43_000, 44_999);
+                        Assert.assertNotNull(created);
+                        return null;
+                    }));
+                }
+                for (Future<?> f : futures) {
+                    f.get(15, TimeUnit.SECONDS);
+                }
+            } finally {
+                pool.shutdownNow();
+            }
+
+            List<AgentLearningStore.CronTask> all = store.listSchedules();
+            Assert.assertEquals("No schedule creation may be lost", seededCount + allocCount, all.size());
+            Set<String> ids = new HashSet<>();
+            Set<Integer> jobIds = new HashSet<>();
+            for (AgentLearningStore.CronTask t : all) {
+                Assert.assertTrue("Duplicate task id: " + t.id, ids.add(t.id));
+                Assert.assertTrue("Job ID out of range: " + t.jobId, t.jobId >= 43_000 && t.jobId <= 44_999);
+                Assert.assertTrue("Duplicate jobId: " + t.jobId, jobIds.add(t.jobId));
+            }
+            for (AgentLearningStore.CronTask s : seeded) {
+                AgentLearningStore.CronTask persisted = store.findScheduleByJobId(s.jobId);
+                Assert.assertNotNull(persisted);
+                Assert.assertEquals("No run-state attempt update may be lost for " + s.id,
+                    updatesPerTask, persisted.runAttempts);
+                Assert.assertEquals(AgentLearningStore.CronTask.RUN_FAILED, persisted.lastRunState);
+            }
+        } finally {
+            store.clearSchedules();
+        }
+    }
+
+    @Test
+    public void interactiveCronGoalIsReminderOnlyAndRespectsZeroHistory() {
+        AgentLearningStore store = new AgentLearningStore(ctx);
+        store.clearSchedules();
+        JobScheduler js = ctx.getSystemService(JobScheduler.class);
+        Assert.assertNotNull(js);
+        try {
+            ZeroHistoryPolicy.setZeroHistory(ctx, false);
+            AgentLearningStore.CronTask reminder = CronBotScheduler.scheduleTask(
+                ctx, "Daily Draft", "Open mail site, summarize inbox, and draft reply", 60);
+            Assert.assertNotNull(reminder);
+            Assert.assertEquals(AgentLearningStore.CronTask.STATE_REMINDER_ONLY, reminder.scheduleState);
+            Assert.assertEquals(AgentLearningStore.CronTask.RUN_QUEUED, reminder.lastRunState);
+            Assert.assertEquals(0, reminder.runAttempts);
+            Assert.assertEquals(0L, reminder.lastRunMs);
+            Assert.assertTrue("Reminder must be in cron range",
+                reminder.jobId >= 43_000 && reminder.jobId <= 44_999);
+            Assert.assertTrue("Status note must disclose no background WebView",
+                reminder.statusNote.contains("Agent Inbox") && reminder.statusNote.contains("no background WebView"));
+            Assert.assertNotNull("Reminder job must be scheduled for inbox prompt",
+                js.getPendingJob(reminder.jobId));
+
+            // Now enforce Zero History ON: new interactive schedule must pause and NOT register with JobScheduler.
+            ZeroHistoryPolicy.setZeroHistory(ctx, true);
+            Assert.assertNull("Existing reminder job must be cancelled when Zero History turns ON",
+                js.getPendingJob(reminder.jobId));
+
+            AgentLearningStore.CronTask paused = CronBotScheduler.scheduleTask(
+                ctx, "Blocked Interactive", "Click submit on portal", 60);
+            Assert.assertNotNull(paused);
+            Assert.assertEquals(AgentLearningStore.CronTask.STATE_PAUSED_ZERO_HISTORY, paused.scheduleState);
+            Assert.assertEquals(AgentLearningStore.CronTask.RUN_PAUSED_ZERO_HISTORY, paused.lastRunState);
+            Assert.assertNull("Interactive job must NOT be scheduled while Zero History is ON",
+                js.getPendingJob(paused.jobId));
+        } finally {
+            for (AgentLearningStore.CronTask t : store.listSchedules()) {
+                CronBotScheduler.removeCronTask(ctx, t.id);
+            }
+            store.clearSchedules();
         }
     }
 }

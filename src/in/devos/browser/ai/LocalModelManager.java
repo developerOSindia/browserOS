@@ -85,18 +85,16 @@ public final class LocalModelManager {
             "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
             491400032L
         ),
-        // HuggingFaceTB/SmolLM2-360M-Instruct-GGUF only publishes smollm2-360m-instruct-q8_0.gguf
-        // (no q4_k_m file upstream), so expectedSha256 is intentionally empty (unverified).
         new DownloadableModel(
             "smollm2-360m",
-            "SmolLM2 360M Instruct (Q4_K_M)",
-            "smollm2-360m-instruct-q4_k_m.gguf",
-            "https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct-GGUF/resolve/main/smollm2-360m-instruct-q4_k_m.gguf",
-            270, 500, "Apache-2.0",
-            "Ultra-lightweight model for older or low-RAM phones.",
-            "कम RAM वाले फ़ोन के लिए सबसे छोटा मॉडल।",
-            "",
-            0L
+            "SmolLM2 360M Instruct (Q8_0)",
+            "smollm2-360m-instruct-q8_0.gguf",
+            "https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct-GGUF/resolve/593b5a2e04c8f3e4ee880263f93e0bd2901ad47f/smollm2-360m-instruct-q8_0.gguf",
+            369, 650, "Apache-2.0",
+            "Ultra-lightweight Q8_0 model for older or low-RAM phones.",
+            "कम RAM वाले फ़ोन के लिए सबसे छोटा Q8_0 मॉडल।",
+            "48ab3034d0dd401fbc721eb1df3217902fee7dab9078992d66431f09b7750201",
+            386404992L
         ),
         new DownloadableModel(
             "qwen3-1.7b",

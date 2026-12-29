@@ -128,19 +128,10 @@ fun AiHubComposeScreen(
             }
         ),
         AiHubItem(
-            R.drawable.assistant, BrandPalette.Red, "8 AGENTS",
-            t("Agent Studio Profiles", "एजेंट स्टूडियो"),
-            t("Research, Study, Shopping, Coding, News & Files", "विशेषज्ञ एजेंट प्रोफ़ाइल"),
-            {
-                val sb = StringBuilder()
-                AgentStudio().all().forEach { p ->
-                    sb.append("• ").append(p.name).append(" (max ").append(p.maxSteps).append(" steps)\n  ")
-                        .append(p.role).append("\n  Tools: ").append(p.allowedTools.joinToString(", ")).append("\n\n")
-                }
-                showInfo(t("browserOS Agent Studio", "एजेंट स्टूडियो"), sb.toString().trim(), t("Open Agent", "एजेंट खोलें")) {
-                    onRequestAction("agent")
-                }
-            }
+            R.drawable.assistant, BrandPalette.Red, "BOT TEAM",
+            t("Bot Team & Mission Board", "बॉट टीम व मिशन बोर्ड"),
+            t("8 named coworkers, custom bots, scoped memory & handoffs", "नाम वाले बॉट्स, मेमोरी, मिशन व हैंडऑफ़"),
+            { onOpenRoute(ComposeHostActivity.ROUTE_BOT_TEAM) }
         ),
         AiHubItem(
             R.drawable.lock, BrandPalette.Cyan, "OFFLINE",
@@ -180,7 +171,7 @@ fun AiHubComposeScreen(
             { onOpenRoute(ComposeHostActivity.ROUTE_SETTINGS) }
         ),
         AiHubItem(
-            R.drawable.shield, BrandPalette.Emerald, "FREE",
+            R.drawable.ic_browseros_mono, BrandPalette.Emerald, "FREE",
             t("Support browserOS", "browserOS का समर्थन करें"),
             MonetizationManager.statusSummary(ctx, hindi),
             {

@@ -1,5 +1,6 @@
 package in.devos.browser.agent;
 
+import in.devos.browser.privacy.PinnedHttpsClient;
 import in.devos.browser.privacy.PrivacyEngine;
 import java.io.*;
 import java.net.*;
@@ -83,21 +84,11 @@ public final class McpClient {
             throw new IOException("MCP host validation mismatch");
         }
         final String host = url.getHost();
-        final InetAddress[] resolved = InetAddress.getAllByName(host);
-        if (resolved == null || resolved.length == 0) {
-            throw new IOException("Unable to resolve MCP host");
-        }
-        for (InetAddress addr : resolved) {
-            if (addr.isAnyLocalAddress() || addr.isLoopbackAddress() || addr.isLinkLocalAddress()
-                    || addr.isSiteLocalAddress() || addr.isMulticastAddress()
-                    || PrivacyEngine.isPrivateOrLocalHost(addr.getHostAddress())) {
-                throw new IOException("MCP host resolves to non-public address");
-            }
-        }
-        final InetAddress pinned = resolved[0];
+        final InetAddress pinned = PinnedHttpsClient.resolveAndVerifyPublic(host, null);
         javax.net.ssl.HttpsURLConnection c = (javax.net.ssl.HttpsURLConnection) url.openConnection(Proxy.NO_PROXY);
         final javax.net.ssl.SSLSocketFactory baseFactory = javax.net.ssl.HttpsURLConnection.getDefaultSSLSocketFactory();
         c.setSSLSocketFactory(new PinnedHostSocketFactory(baseFactory, host, pinned));
+        c.setHostnameVerifier(PinnedHttpsClient.strictHostnameVerifier(host));
         c.setConnectTimeout(CONNECT_TIMEOUT_MS);
         c.setReadTimeout(READ_TIMEOUT_MS);
         c.setInstanceFollowRedirects(false);
@@ -134,57 +125,59 @@ public final class McpClient {
         }
     }
 
-    /** Pins a pre-validated InetAddress to eliminate DNS-rebinding TOCTOU while keeping TLS SNI/hostname checks. */
+    /** Delegates to {@link PinnedHttpsClient.PinnedSslSocketFactory} for full peer-address and TLS enforcement. */
     private static final class PinnedHostSocketFactory extends javax.net.ssl.SSLSocketFactory {
-        private final javax.net.ssl.SSLSocketFactory delegate;
-        private final String expectedHost;
-        private final InetAddress pinnedAddress;
+        private final PinnedHttpsClient.PinnedSslSocketFactory pinnedDelegate;
 
         PinnedHostSocketFactory(javax.net.ssl.SSLSocketFactory delegate, String expectedHost, InetAddress pinnedAddress) {
-            this.delegate = delegate;
-            this.expectedHost = expectedHost;
-            this.pinnedAddress = pinnedAddress;
+            this.pinnedDelegate = new PinnedHttpsClient.PinnedSslSocketFactory(
+                delegate, expectedHost, pinnedAddress, CONNECT_TIMEOUT_MS);
         }
 
-        @Override public String[] getDefaultCipherSuites() { return delegate.getDefaultCipherSuites(); }
-        @Override public String[] getSupportedCipherSuites() { return delegate.getSupportedCipherSuites(); }
+        private void requireExpectedHost(String host, String prefix) throws IOException {
+            String expected = pinnedDelegate.expectedHost();
+            if (host == null) throw new IOException(prefix + host);
+            String h = host.trim();
+            if (h.endsWith(".")) h = h.substring(0, h.length() - 1);
+            if (h.isEmpty() || h.endsWith(".") || h.contains("..") || !expected.equalsIgnoreCase(h)) {
+                throw new IOException(prefix + host);
+            }
+        }
+
+        @Override public String[] getDefaultCipherSuites() { return pinnedDelegate.getDefaultCipherSuites(); }
+        @Override public String[] getSupportedCipherSuites() { return pinnedDelegate.getSupportedCipherSuites(); }
+
+        @Override
+        public Socket createSocket() throws IOException {
+            return pinnedDelegate.createSocket();
+        }
 
         @Override
         public Socket createSocket(Socket s, String host, int port, boolean autoClose) throws IOException {
-            if (!expectedHost.equalsIgnoreCase(host)) throw new IOException("Unexpected TLS host: " + host);
-            return delegate.createSocket(s, host, port, autoClose);
+            requireExpectedHost(host, "Unexpected TLS host: ");
+            return pinnedDelegate.createSocket(s, host, port, autoClose);
         }
 
         @Override
         public Socket createSocket(String host, int port) throws IOException {
-            if (!expectedHost.equalsIgnoreCase(host)) throw new IOException("Unexpected redirect host: " + host);
-            Socket raw = new Socket();
-            raw.connect(new InetSocketAddress(pinnedAddress, port), CONNECT_TIMEOUT_MS);
-            return delegate.createSocket(raw, expectedHost, port, true);
+            requireExpectedHost(host, "Unexpected redirect host: ");
+            return pinnedDelegate.createSocket(host, port);
         }
 
         @Override
         public Socket createSocket(String host, int port, InetAddress localHost, int localPort) throws IOException {
-            if (!expectedHost.equalsIgnoreCase(host)) throw new IOException("Unexpected redirect host: " + host);
-            Socket raw = new Socket();
-            raw.bind(new InetSocketAddress(localHost, localPort));
-            raw.connect(new InetSocketAddress(pinnedAddress, port), CONNECT_TIMEOUT_MS);
-            return delegate.createSocket(raw, expectedHost, port, true);
+            requireExpectedHost(host, "Unexpected redirect host: ");
+            return pinnedDelegate.createSocket(host, port, localHost, localPort);
         }
 
         @Override
         public Socket createSocket(InetAddress address, int port) throws IOException {
-            Socket raw = new Socket();
-            raw.connect(new InetSocketAddress(pinnedAddress, port), CONNECT_TIMEOUT_MS);
-            return delegate.createSocket(raw, expectedHost, port, true);
+            return pinnedDelegate.createSocket(address, port);
         }
 
         @Override
         public Socket createSocket(InetAddress address, int port, InetAddress localAddress, int localPort) throws IOException {
-            Socket raw = new Socket();
-            raw.bind(new InetSocketAddress(localAddress, localPort));
-            raw.connect(new InetSocketAddress(pinnedAddress, port), CONNECT_TIMEOUT_MS);
-            return delegate.createSocket(raw, expectedHost, port, true);
+            return pinnedDelegate.createSocket(address, port, localAddress, localPort);
         }
     }
 }

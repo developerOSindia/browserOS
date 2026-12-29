@@ -50,11 +50,14 @@ fun rememberReduceMotion(): Boolean {
     val ctx = LocalContext.current
     return remember(ctx) {
         try {
-            Settings.Global.getFloat(
+            val appReduced = ctx.getSharedPreferences("devos_browser_prefs", android.content.Context.MODE_PRIVATE)
+                .getBoolean("reduced_motion", false)
+            val sysZero = Settings.Global.getFloat(
                 ctx.contentResolver,
                 Settings.Global.ANIMATOR_DURATION_SCALE,
                 1f
             ) == 0f
+            appReduced || sysZero
         } catch (_: Exception) {
             false
         }

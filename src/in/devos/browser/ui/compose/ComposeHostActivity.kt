@@ -20,7 +20,18 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import `in`.devos.browser.ui.Theme as LegacyTheme
 
 /**
@@ -61,11 +72,13 @@ class ComposeHostActivity : ComponentActivity() {
         const val ROUTE_AI_HUB = "ai_hub"
         const val ROUTE_MCP = "mcp"
         const val ROUTE_WORKFLOWS = "workflows"
+        const val ROUTE_BOT_TEAM = "bot_team"
         const val ROUTE_EXTENSIONS = "extensions"
         const val ROUTE_AGENT = "agent"
         const val EXTRA_CURRENT_URL = "current_url"
         const val EXTRA_INITIAL_GOAL = "initial_goal"
         const val EXTRA_AUTO_START = "auto_start"
+        const val EXTRA_BOT_ID = "bot_id"
 
         const val RESULT_THEME_CHANGED = "theme_changed"
         const val RESULT_CLEAR_DATA = "clear_data"
@@ -119,6 +132,10 @@ class ComposeHostActivity : ComponentActivity() {
                 .putExtra(EXTRA_HINDI, hindi)
 
         @JvmStatic
+        fun isRegularOnlyRoute(route: String): Boolean =
+            route == ROUTE_HISTORY || route == ROUTE_KNOWLEDGE || route == ROUTE_INBOX || route == ROUTE_WORKFLOWS
+
+        @JvmStatic
         fun knowledgeIntent(context: Context, hindi: Boolean): Intent =
             Intent(context, ComposeHostActivity::class.java)
                 .putExtra(EXTRA_ROUTE, ROUTE_KNOWLEDGE)
@@ -139,10 +156,12 @@ class ComposeHostActivity : ComponentActivity() {
                 .putExtra(EXTRA_HINDI, hindi)
 
         @JvmStatic
-        fun inboxIntent(context: Context, hindi: Boolean): Intent =
+        @JvmOverloads
+        fun inboxIntent(context: Context, hindi: Boolean, guest: Boolean = false): Intent =
             Intent(context, ComposeHostActivity::class.java)
                 .putExtra(EXTRA_ROUTE, ROUTE_INBOX)
                 .putExtra(EXTRA_HINDI, hindi)
+                .putExtra(EXTRA_GUEST, guest)
 
         @JvmStatic
         fun helpIntent(context: Context, hindi: Boolean): Intent =
@@ -163,10 +182,12 @@ class ComposeHostActivity : ComponentActivity() {
                 .putExtra(EXTRA_HINDI, hindi)
 
         @JvmStatic
-        fun hubIntent(context: Context, hindi: Boolean): Intent =
+        @JvmOverloads
+        fun hubIntent(context: Context, hindi: Boolean, guest: Boolean = false): Intent =
             Intent(context, ComposeHostActivity::class.java)
                 .putExtra(EXTRA_ROUTE, ROUTE_HUB)
                 .putExtra(EXTRA_HINDI, hindi)
+                .putExtra(EXTRA_GUEST, guest)
 
         @JvmStatic
         fun aiHubIntent(context: Context, hindi: Boolean, guest: Boolean): Intent =
@@ -183,10 +204,19 @@ class ComposeHostActivity : ComponentActivity() {
                 .putExtra(EXTRA_GUEST, guest)
 
         @JvmStatic
-        fun workflowsIntent(context: Context, hindi: Boolean): Intent =
+        @JvmOverloads
+        fun workflowsIntent(context: Context, hindi: Boolean, guest: Boolean = false): Intent =
             Intent(context, ComposeHostActivity::class.java)
                 .putExtra(EXTRA_ROUTE, ROUTE_WORKFLOWS)
                 .putExtra(EXTRA_HINDI, hindi)
+                .putExtra(EXTRA_GUEST, guest)
+
+        @JvmStatic
+        fun botTeamIntent(context: Context, hindi: Boolean, guest: Boolean): Intent =
+            Intent(context, ComposeHostActivity::class.java)
+                .putExtra(EXTRA_ROUTE, ROUTE_BOT_TEAM)
+                .putExtra(EXTRA_HINDI, hindi)
+                .putExtra(EXTRA_GUEST, guest)
 
         @JvmStatic
         fun extensionsIntent(context: Context, hindi: Boolean, guest: Boolean, currentUrl: String): Intent =
@@ -259,6 +289,8 @@ class ComposeHostActivity : ComponentActivity() {
             var themeMode by remember { mutableIntStateOf(initialTheme.mode) }
             var accentIdx by remember { mutableIntStateOf(LegacyTheme.getAccentIndex(this)) }
             var activeRoute by remember { mutableStateOf(initialRoute) }
+            var selectedBotId by remember { mutableStateOf(intent.getStringExtra(EXTRA_BOT_ID) ?: "") }
+            var pendingAgentGoal by remember { mutableStateOf(intent.getStringExtra(EXTRA_INITIAL_GOAL) ?: "") }
 
             val isDarkNow = themeMode != LegacyTheme.MODE_LIGHT
             LaunchedEffect(isDarkNow) {
@@ -294,7 +326,16 @@ class ComposeHostActivity : ComponentActivity() {
                     },
                     label = "appleRouteTransition"
                 ) { route ->
-                    when (route) {
+                    if (guest && isRegularOnlyRoute(route)) {
+                        PrivateModeBlockedRouteScreen(
+                            hindi = hindi,
+                            route = route,
+                            onBack = {
+                                if (initialRoute != route && !isRegularOnlyRoute(initialRoute)) activeRoute = initialRoute
+                                else finish()
+                            }
+                        )
+                    } else when (route) {
                         ROUTE_CHAT -> AiChatComposeScreen(
                             hindi = hindi,
                             guest = guest,
@@ -397,7 +438,15 @@ class ComposeHostActivity : ComponentActivity() {
                             hindi = hindi,
                             guest = guest,
                             onBack = { finish() },
-                            onOpenRoute = { next -> activeRoute = next },
+                            onOpenRoute = { next ->
+                                if (guest && isRegularOnlyRoute(next)) {
+                                    android.widget.Toast.makeText(
+                                        this@ComposeHostActivity,
+                                        if (hindi) "यह सुविधा केवल सामान्य मोड में उपलब्ध है" else "Available in regular mode only",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                } else activeRoute = next
+                            },
                             onRequestAction = { action ->
                                 if (action == "agent") activeRoute = ROUTE_AGENT
                                 else {
@@ -410,10 +459,44 @@ class ComposeHostActivity : ComponentActivity() {
                         ROUTE_AGENT -> AgentComposeScreen(
                             hindi = hindi,
                             guest = guest,
-                            initialGoal = if (initialRoute == ROUTE_AGENT) (intent.getStringExtra(EXTRA_INITIAL_GOAL) ?: "") else "",
+                            initialGoal = if (initialRoute == ROUTE_AGENT) (intent.getStringExtra(EXTRA_INITIAL_GOAL) ?: "") else pendingAgentGoal,
                             autoStart = if (initialRoute == ROUTE_AGENT) intent.getBooleanExtra(EXTRA_AUTO_START, false) else false,
+                            initialBotId = selectedBotId,
+                            onBack = {
+                                if (initialRoute == ROUTE_AI_HUB || initialRoute == ROUTE_BOT_TEAM) activeRoute = initialRoute
+                                else finish()
+                            },
+                            onOpenModels = { activeRoute = ROUTE_MODELS },
+                            onOpenBotTeam = { activeRoute = ROUTE_BOT_TEAM }
+                        )
+
+                        ROUTE_BOT_TEAM -> BotTeamComposeScreen(
+                            hindi = hindi,
+                            guest = guest,
                             onBack = { if (initialRoute == ROUTE_AI_HUB) activeRoute = ROUTE_AI_HUB else finish() },
-                            onOpenModels = { activeRoute = ROUTE_MODELS }
+                            onRunBot = { botId, goal ->
+                                selectedBotId = botId
+                                pendingAgentGoal = goal
+                                activeRoute = ROUTE_AGENT
+                            },
+                            onOpenWorkflows = {
+                                if (guest) {
+                                    android.widget.Toast.makeText(
+                                        this@ComposeHostActivity,
+                                        if (hindi) "ऑटोमेशन स्टूडियो केवल सामान्य मोड में उपलब्ध है" else "Automation Studio is available in regular mode only",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                } else activeRoute = ROUTE_WORKFLOWS
+                            },
+                            onOpenWatches = {
+                                if (guest) {
+                                    android.widget.Toast.makeText(
+                                        this@ComposeHostActivity,
+                                        if (hindi) "पेज वॉच केवल सामान्य मोड में उपलब्ध है" else "Page Watches are available in regular mode only",
+                                        android.widget.Toast.LENGTH_SHORT
+                                    ).show()
+                                } else activeRoute = ROUTE_KNOWLEDGE
+                            }
                         )
 
                         ROUTE_MCP -> McpComposeScreen(
@@ -469,7 +552,7 @@ class ComposeHostActivity : ComponentActivity() {
                                         .putExtra(EXTRA_SHIELD, shield)
                                         .putExtra(EXTRA_POPUP_BLOCK, popup)
                                         .putExtra(EXTRA_STRICT, strict)
-                                        .putExtra(EXTRA_ALLOW_SITE, allowSite)
+                                        .putExtra(EXTRA_ALLOW_SITE, PrivateModeSettingsGuard.effectiveAllowSite(guest, allowSite))
                                 )
                                 finish()
                             }
@@ -497,13 +580,17 @@ class ComposeHostActivity : ComponentActivity() {
                             accentIdx = accentIdx,
                             onBack = { finish() },
                             onThemeChanged = { newMode, newAccent ->
-                                themeMode = newMode
-                                accentIdx = newAccent
-                                LegacyTheme.save(this@ComposeHostActivity, newMode, newAccent)
-                                setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_THEME_CHANGED, true))
+                                if (PrivateModeSettingsGuard.canModifyGlobalPreferences(guest)) {
+                                    themeMode = newMode
+                                    accentIdx = newAccent
+                                    LegacyTheme.save(this@ComposeHostActivity, newMode, newAccent)
+                                    setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_THEME_CHANGED, true))
+                                }
                             },
                             onClearBrowsingData = {
-                                setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_CLEAR_DATA, true))
+                                if (PrivateModeSettingsGuard.canClearBrowsingData(guest)) {
+                                    setResult(Activity.RESULT_OK, Intent().putExtra(RESULT_CLEAR_DATA, true))
+                                }
                             }
                         )
                     }
@@ -516,5 +603,53 @@ class ComposeHostActivity : ComponentActivity() {
     override fun finish() {
         super.finish()
         overridePendingTransition(`in`.devos.browser.R.anim.apple_pop_in, `in`.devos.browser.R.anim.apple_pop_out)
+    }
+}
+
+@Composable
+private fun PrivateModeBlockedRouteScreen(
+    hindi: Boolean,
+    route: String,
+    onBack: () -> Unit
+) {
+    val c = LocalBrowserOsColors.current
+    val nameEn = when (route) {
+        ComposeHostActivity.ROUTE_HISTORY -> "History"
+        ComposeHostActivity.ROUTE_KNOWLEDGE -> "Collections & Page Watches"
+        ComposeHostActivity.ROUTE_INBOX -> "Agent Inbox"
+        ComposeHostActivity.ROUTE_WORKFLOWS -> "Automation Studio"
+        else -> "This screen"
+    }
+    val nameHi = when (route) {
+        ComposeHostActivity.ROUTE_HISTORY -> "इतिहास"
+        ComposeHostActivity.ROUTE_KNOWLEDGE -> "कलेक्शन व पेज वॉच"
+        ComposeHostActivity.ROUTE_INBOX -> "एजेंट इनबॉक्स"
+        ComposeHostActivity.ROUTE_WORKFLOWS -> "ऑटोमेशन स्टूडियो"
+        else -> "यह स्क्रीन"
+    }
+    AmbientScaffold {
+        Column(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
+            ComposeTopBar(
+                title = if (hindi) nameHi else nameEn,
+                subtitle = if (hindi) "निजी सत्र में बंद" else "Unavailable in private mode",
+                onBack = onBack
+            )
+            Column(modifier = Modifier.padding(16.dp)) {
+                GlassCard(borderColor = BrandPalette.Cyan.copy(alpha = 0.45f)) {
+                    StatusPill(if (hindi) "निजी सत्र" else "PRIVATE SESSION", BrandPalette.Cyan)
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        if (hindi) {
+                            "$nameHi सामान्य ब्राउज़िंग डेटा का उपयोग करता है। निजी सत्र को अलग रखने के लिए इसे सामान्य मोड से खोलें।"
+                        } else {
+                            "$nameEn reads and modifies regular browsing data. Open it from a regular tab to keep private sessions isolated."
+                        },
+                        color = c.textMuted,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
     }
 }

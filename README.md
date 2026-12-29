@@ -1,48 +1,70 @@
 <p align="center">
-  <img src="branding/browseros-logo-dark.svg" alt="browserOS logo" width="460"/>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="branding/browseros-logo-dark.svg"/>
+    <source media="(prefers-color-scheme: light)" srcset="branding/browseros-logo-light.svg"/>
+    <img src="branding/browseros-logo-dark.svg" alt="browserOS logo" width="460"/>
+  </picture>
 </p>
 
 # browserOS
 
-**browserOS** (by **developerOS**) is a free, lightweight, local-first Android 10+ autonomous AI browser built on Android System WebView and Media3 ExoPlayer.
+**browserOS** (by **developerOS**) is a free, lightweight, local-first Android 10+ autonomous AI browser built on Android System WebView, Media3 ExoPlayer, and prebuilt ARM64 `llama.cpp` inference (`llamacpp-kotlin`).
 
 - **100% Free** — no mandatory accounts, subscriptions, paywalls, or advertising SDKs.
-- **Privacy-first** — HTTPS-only navigation, tracking parameter stripping, HaGeZi Multi LIGHT filter list, and isolated `:private` browsing.
-- **Bring Your Own AI** — connect local servers (Ollama, LM Studio, llama.cpp server) or your own API keys (xAI Grok, Gemini, OpenAI, Claude, Groq, OpenRouter, Cloudflare Workers AI, Custom HTTPS), encrypted via Android Keystore.
+- **Privacy-first** — HTTPS-only navigation, tracking parameter stripping, HaGeZi Multi LIGHT filter list, on-device Scam Link Gate, and isolated `:private` browsing.
+- **On-device or BYO AI** — download optional GGUF models (Qwen3, Qwen2.5, Llama 3.2, SmolLM2, DeepSeek-R1, Gemma 2, Phi-3.5) to run offline in-process on ARM64, OR connect localhost servers (Ollama, LM Studio, llama.cpp server) or your own API keys (xAI Grok, Gemini, OpenAI, Claude, Groq, OpenRouter, Cloudflare Workers AI, Custom HTTPS) encrypted via Android Keystore.
 - **Application ID preserved**: `in.devos.browser` (keeps installed upgrades & user data compatible).
 
 ## Download for Android
 
 [Download the browserOS alpha preview](https://github.com/developerOSindia/browserOS/releases/download/alpha-preview/browserOS-alpha-preview.apk) · [SHA-256 checksum](https://github.com/developerOSindia/browserOS/releases/download/alpha-preview/SHA256SUMS)
 
-This ARM64 APK requires Android 10 or later.
+This ARM64 APK requires Android 10 or later (`minSdk 29`, `targetSdk 36`).
 
-## Implemented Features (`1.0.0-alpha.1`)
+## Core Capabilities (`1.0.0-alpha.1`, `versionCode 11`)
 
-- **Core Browser**: Multi-tab browsing, recently closed tabs, persistent tab saving, browsing history, bookmarks, find in page, per-tab desktop mode, print to PDF, save articles offline, Share menu (`ACTION_SEND`), document-picker file upload, configurable search engines, `FeatureRegistry`-powered searchable Main Menu, Onboarding, Help Center, English & Hindi UI.
-- **Themes & Design System**: Light, Dark, and AMOLED Black themes using developerOS brand tokens (`#000000`, `#1B1B1B`, `#FF3030`, `#FF914D`, `#FFFFFF`, `#00CBE5`).
-- **Privacy & Security**: HTTPS upgrade, mixed-content blocking, SSL certificate error rejection, website permission prompts, tracking-parameter stripping (`utm_*`, `fbclid`, `gclid`, etc.), HaGeZi Multi LIGHT static blocklist (`assets/light.txt`, GPLv3), UC-style popup/popunder/redirect blocker with redirect-loop burst guard, custom user block domains (`Policy`), Privacy Shield dashboard, strict JS toggle, isolated `:private` process with `FLAG_SECURE`.
-- **Media3 Video Player**: Picture-in-Picture (PiP), buffering spinner, buffered progress bar, live SeekBar preview, system media volume/brightness/pinch-to-zoom/hold-to-2×/accumulating double-tap gestures, screen lock, audio/subtitle track picker, sorted quality picker, HTTP 403/404 retry overlay, resume position, HLS VOD download & AAC muxing.
-- **Offline Files & Downloads**: Concurrent download library with HLS segment checkpointing, pause/resume across restarts, virtual folders, rename, search, and `FileProvider` sharing.
-- **Extensions & browserOS Hub**: Declarative v1 extension runtime with permission review, isolated storage, ZIP import validation, audit log, 6 built-in extensions (`Dark Mode`, `Reader Focus`, `Privacy Shield`, `URL Cleaner`, `Web Clipper`, `Developer Tools`), `browserOS Hub`, SDK examples, and CLI validator/packager.
-- **browserOS AI & Agent**: Unified AI Workspace (`browserOS AI`), guided `Qwen`/GGUF downloader (`LocalModelManager` for Termux `llama-server` / Ollama / LM Studio), Autonomous Agent (`Assistant`, `Copilot`, `Research`, `Scheduled`) with deterministic `PermissionGateway` & audit log, **browserOS Studio** (8 specialized agents), **11 Declarative Skills**, **Streamable HTTP MCP Client & `McpScreen`**, **SmartModelRouter** (6 modes), **browserOS Pulse** (live device & RAM budget inspector), **ResourceManager** (`Eco`/`Balanced`/`Turbo` with safety caps), **Knowledge Library** (SQLite FTS4), **browserOS Search**, **browserOS Spaces** (logical), **Developer Tools** (JSON, SHA-256, Base64, Regex), and **browserOS Lab** flags.
+- **Core Capabilities**: Multi-tab grid, bookmarks, history, Reader Mode with **Read Aloud & live sentence highlighting**, **Contextual Page Actions** (Concise/Detailed/Simple summarize, Explain Term, Translate with consent, Key Details, Study/Quiz, Explain Form, caption-gated Video Summary), **Collections, Compare, Goal Checklists & Consent-Gated Page Watch**, Scam Link Gate, **Accessibility & Reading Comfort** controls (`85%–180%` zoom, High Contrast, Extra Spacing, Reduce Motion, Simple/Family Mode), Data Saver, English & Hindi UI.
+- **Themes & Design System**: Light, Dark, and AMOLED Black themes using developerOS brand tokens (`#000000`, `#1B1B1B`, `#FF3030`, `#FF914D`, `#FFFFFF`, `#00CBE5`) and `Plus Jakarta Sans` (SIL OFL 1.1).
+- **Privacy & Security**: HTTPS upgrade, mixed-content blocking, SSL rejection, SSRF & DNS-rebinding guards, tracking-parameter stripping, HaGeZi Multi LIGHT static blocklist (`assets/light.txt`, GPLv3), per-site `STRICT`/`BALANCED`/`OFF` protection synced to `Policy`/`DevOsDb`, popup and overlay protection, custom blocked domains, isolated `:private` process with `FLAG_SECURE` and private-mode guards blocking global Zero History toggles, data wipes, History, Knowledge/Watches, Workflows, and Agent Inbox mutations.
+- **Media3 Video Player & Downloads**: Picture-in-Picture (PiP), `MediaSession` background audio service, buffering/seek/brightness/volume/zoom/speed (`0.5×–3×`) controls, external subtitles (`.srt/.vtt/.ass/.ttml`), multi-source Video Sniffer, concurrent download library with hop-by-hop `PinnedHttpsClient` redirect validation, strict Range/`If-Range`/validator resume checks, HLS segment checkpointing & DNS IP pinning, virtual folders, rename, search, and `FileProvider` sharing.
+- **Extensions & browserOS Hub**: Declarative v1 extension runtime, permission review, isolated storage, ZIP import validation, audit log, 6 built-in extensions, `browserOS Hub`, SDK examples, and CLI validator/packager.
+- **Autonomous Agent & Local AI**:
+  - Reusable pure-Java `AgentController` state machine (`QUEUED`, `RUNNING`, `PAUSED`, `AWAITING_APPROVAL`, `COMPLETED`, `FAILED`, `CANCELLED`, `TIMED_OUT`, `STEP_LIMIT_REACHED`) wired via `AgentTaskRunner`.
+  - Structured `ToolResult` outcomes, strict JSON click/fill parsing (`JsActionOutcome`, no side-effect retry on misparse/unknown status), observation-bound element references (`data-bos-obs`), tab- & generation-scoped `NavigationTracker` (pre-registered search/navigation, old finish callback filtering, partial loads never reported as success), user-configurable **Task Scope** (`allowAnyDomain` distinct from fail-closed empty restricted allowlists, validated/normalized domains, one-time exact-URL out-of-scope approval that never widens task scope, tool categories, `DENY`/`ASK`), bounded retries, prompt cancellation, approval revalidation (`APPROVAL_STALE`), secret-redacted `AgentAuditLog`, universal untrusted-data handling across all modes, and CAPTCHA/login auto-pause.
+  - Persistent SQLite-backed `AgentInbox` with crash-recoverable single-use **Workflow Approval & Resume** (`DevOsDb` v4 + `WorkflowLiveExecutor` with atomic `finalizeAttemptAndSaveNext` checkpoint transitions, distinguishing `interrupted` vs `outcome_unknown; review required` without auto-retrying ambiguous side effects), race-safe `CronBotScheduler` (unique persisted Cron Bot job IDs in `43_000..44_999` + collision-free watch slots in `45_001..61_000` + `PageWatchStore.WatchCoordinator` + generation checks + `.commit()` writes + post-fetch Zero History re-checks + pinned HTTPS title checks + runtime `24/day` cap), and permissioned `WorkflowEngine` execution.
+  - **Security scope note**: Direct HTTPS callers (`McpClient`, `Hls`, `DownloadLibrary`, `ModelDownloadVerifier`, `CronBotScheduler`, non-loopback `AiProvider`) use `PinnedHttpsClient` (verifying the connected peer matches the exact validated public address across all `SSLSocketFactory` paths, including layered `createSocket(Socket, host, port, autoClose)`). Commit-pinned Hugging Face GGUF downloads verify SHA-256 and exact byte size before rollback-safe replacement; `SmolLM2 360M Q4_K_M` lacks upstream SHA-256 and stays honestly unverified (opt-in only). Android System WebView does not expose Chromium socket DNS-rebinding pinning, so WebView navigation enforces URL/DNS pre-checks and main-frame redirect/scope checks only.
+  - **Bot Team & Mission Board** (adapted local-first patterns from open-source `grok-bot-alternative` tools): 8 named coworkers (`@research`, `@study`, `@shopping`, `@coding`, `@news`, `@translator`, `@files`, `@productivity`) + validated custom bots, leading **`@mention` routing**, privacy-synchronized per-bot isolated memory (`BotTeamPrefs` + `BotMemoryStore.MemoryCoordinator`), bounded narrow-only **`Hand off ↗`** work packets preserving originating report provenance and non-overridable bot/handoff domain restrictions (max 2 hops), and Mission Board status tracking (respecting Zero History & Private Mode).
+
+## Brand Assets
+
+| Asset | Preview | Usage |
+| --- | --- | --- |
+| [`branding/browseros-icon.svg`](branding/browseros-icon.svg) | <img src="branding/browseros-icon.svg" alt="browserOS app icon" width="40"/> | Master app icon (mirrored in `res/drawable/browseros_icon.xml`, `browseros_fg.xml`, and `browseros_bg.xml`) |
+| [`branding/browseros-logo-dark.svg`](branding/browseros-logo-dark.svg) | <img src="branding/browseros-logo-dark.svg" alt="browserOS dark logo" width="180"/> | Dark-background wordmark lockup (README dark theme & dark UI colors) |
+| [`branding/browseros-logo-light.svg`](branding/browseros-logo-light.svg) | <img src="branding/browseros-logo-light.svg" alt="browserOS light logo" width="180"/> | Light-background wordmark lockup (README light theme & light UI colors) |
+| [`branding/browseros-monochrome.svg`](branding/browseros-monochrome.svg) | <img src="branding/browseros-monochrome.svg" alt="browserOS monochrome mark" width="40"/> | Single-color white silhouette on transparent background (mirrored in `res/drawable/browseros_mono.xml` for Android themed icons and `res/drawable/ic_browseros_mono.xml` for badges/notifications) |
 
 ## Build & Test
 
-Requires JDK 17, Gradle 8.13, Android SDK Platform 36, Build Tools 35.0.1.
+Requires **JDK 17**, **Gradle 8.13** (via checked-in `./gradlew`), **Android SDK Platform 36**, and **Build Tools 35.0.1**.
 
 ```sh
 sh test.sh
+python3 scripts/check-repository
 export ANDROID_HOME=/path/to/android-sdk
-FLAVOR=Foss sh build.sh      # or FLAVOR=Standard sh build.sh
+BROWSEROS_CI_DEBUG=true ./gradlew --no-daemon lintStandardDebug assembleFossDebug assembleStandardDebug
 ```
 
-See [BUILD.md](BUILD.md), [ARCHITECTURE.md](ARCHITECTURE.md), [SECURITY.md](SECURITY.md), [AGENT_PERMISSIONS.md](AGENT_PERMISSIONS.md), [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md), [CHANGELOG.md](CHANGELOG.md), [TESTING.md](TESTING.md), [ROADMAP.md](ROADMAP.md), and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+See [BUILD.md](BUILD.md), [ACCESSIBILITY.md](ACCESSIBILITY.md), [ARCHITECTURE.md](ARCHITECTURE.md), [SECURITY.md](SECURITY.md), [AGENT_PERMISSIONS.md](AGENT_PERMISSIONS.md), [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md), [CHANGELOG.md](CHANGELOG.md), [TESTING.md](TESTING.md), [ROADMAP.md](ROADMAP.md), and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
-## Licensing
+## Component & Licensing Summary
 
-Original browserOS code is licensed under MIT (`LICENSE`). `assets/light.txt` is the unmodified HaGeZi Multi LIGHT list distributed under GPLv3 (`assets/FILTER-LICENSE.txt`). See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+Do not assume every bundled or optional component shares a single license:
+- **Original `browserOS` source code**: MIT (`LICENSE`).
+- **HaGeZi Multi LIGHT (`assets/light.txt`)**: GPLv3 (`assets/FILTER-LICENSE.txt`). Review GPLv3 obligations before distributing bundled binaries.
+- **`Plus Jakarta Sans` (`res/font/plus_jakarta_sans.ttf`)**: SIL OFL 1.1 (`assets/FONT-OFL-PlusJakartaSans.txt`).
+- **Prebuilt native inference (`io.github.ljcamargo:llamacpp-kotlin:0.5.3`)**: Apache-2.0 AAR bundling prebuilt ARM64 shared libraries.
+- **Android System WebView**: Platform-provided system component outside this repository.
+- **Optional downloadable AI models**: Stored outside Git and the base APK; each carries its own upstream license (Apache-2.0, MIT, Llama 3.2 Community, Gemma Terms).
 
-The canonical project is the `browserOS/` root. The Gradle wrapper is the
-default for local builds. See [BUILD.md](BUILD.md) for signing, APK storage,
-and cleanup.
+See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) and [docs/audits/DEPENDENCY_INVENTORY.md](docs/audits/DEPENDENCY_INVENTORY.md) for the full dependency & SBOM inventory.

@@ -1,15 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <defs>
-    <linearGradient id="brandGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#FF3030"/>
-      <stop offset="100%" stop-color="#FF914D"/>
-    </linearGradient>
-  </defs>
-  <rect width="512" height="512" rx="112" fill="#000000"/>
-  <rect x="44" y="44" width="424" height="424" rx="92" fill="#1B1B1B"/>
-  <circle cx="256" cy="256" r="144" fill="none" stroke="url(#brandGrad)" stroke-width="26"/>
-  <polygon points="256,144 318,256 256,368 194,256" fill="none" stroke="#FFFFFF" stroke-width="18" stroke-linejoin="round"/>
-  <polygon points="256,162 292,256 256,256" fill="url(#brandGrad)"/>
-  <polygon points="256,350 220,256 256,256" fill="#00CBE5"/>
-  <circle cx="256" cy="256" r="14" fill="#FFFFFF"/>
+  <rect width="512" height="512" rx="112" fill="#35062E"/>
+  <g transform="translate(-102 -102) scale(1.4)">
+    <path d="M166,220 C166,205 173,195 186,188 L235,160 C248,153 264,153 277,160 L326,188 C339,195 346,205 346,220 L346,292 C346,307 339,317 326,324 L277,352 C264,359 248,359 235,352 L186,324 C173,317 166,307 166,292 Z M224,231 L224,298 L288,270 L288,221 C288,211 280,205 270,209 Z" fill="#FFAA62" fill-rule="evenodd"/>
+    <path d="M166,264 C166,250 174,241 187,235 L224,218 L224,298 L270,278 L270,352 C259,358 248,357 235,352 L186,324 C173,317 166,307 166,292 Z" fill="#FF6B1A"/>
+    <path d="M242,174 C254,166 267,166 280,173 L326,195 C339,202 346,212 346,226 L346,251 C346,265 339,273 326,279 L288,296 L288,221 C288,211 280,205 270,209 L242,221 Z" fill="#FF6B1A"/>
+  </g>
 </svg>

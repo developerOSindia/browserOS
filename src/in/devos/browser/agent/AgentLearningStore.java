@@ -10,6 +10,10 @@ import org.json.*;
  * Stores ONLY user-approved facts, optional Job Application profile,
  * reusable playbooks, and scheduled watch tasks (cron-style metadata).
  * Never stores browsing history, passwords, OTPs, or payment details.
+ *
+ * <p>Single-process only: schedule coordination relies on the in-process
+ * {@code SCHEDULE_LOCK} and is not intended for the {@code :private} process
+ * (private mode disables scheduled bots).
  */
 public final class AgentLearningStore {
     private static final String PREFS = "browseros_agent_learning";
@@ -17,6 +21,7 @@ public final class AgentLearningStore {
     private static final String KEY_FACTS = "learned_facts";
     private static final String KEY_PLAYBOOKS = "playbooks";
     private static final String KEY_SCHEDULES = "cron_schedules";
+    private static final Object SCHEDULE_LOCK = new Object();
 
     public static final class JobProfile {
         public String fullName = "";
@@ -84,17 +89,39 @@ public final class AgentLearningStore {
     }
 
     public static final class CronTask {
+        public static final String STATE_SCHEDULED = "SCHEDULED";
+        public static final String STATE_FAILED = "FAILED";
+        public static final String STATE_DISABLED = "DISABLED";
+        public static final String STATE_REMINDER_ONLY = "REMINDER_ONLY";
+        public static final String STATE_PAUSED_ZERO_HISTORY = "PAUSED_ZERO_HISTORY";
+
         public final String id;
         public final String name;
         public final String goal;
         public final int intervalMinutes;
         public final boolean enabled;
+        /** Stable unique JobScheduler ID allocated from the dedicated cron range (0 = unassigned legacy). */
+        public final int jobId;
+        public final String scheduleState;
+        public final String statusNote;
+
         public CronTask(String id, String name, String goal, int intervalMinutes, boolean enabled) {
-            this.id = id;
-            this.name = name;
-            this.goal = goal;
-            this.intervalMinutes = intervalMinutes;
+            this(id, name, goal, intervalMinutes, enabled, 0,
+                enabled ? STATE_SCHEDULED : STATE_DISABLED, "");
+        }
+
+        public CronTask(String id, String name, String goal, int intervalMinutes, boolean enabled,
+                        int jobId, String scheduleState, String statusNote) {
+            this.id = id == null ? "" : id.trim();
+            this.name = name == null ? "" : name.trim();
+            this.goal = goal == null ? "" : goal.trim();
+            this.intervalMinutes = Math.max(15, intervalMinutes);
             this.enabled = enabled;
+            this.jobId = Math.max(0, jobId);
+            this.scheduleState = (scheduleState == null || scheduleState.trim().isEmpty())
+                ? (enabled ? STATE_SCHEDULED : STATE_DISABLED)
+                : scheduleState.trim();
+            this.statusNote = statusNote == null ? "" : statusNote.trim();
         }
     }
 
@@ -178,31 +205,258 @@ public final class AgentLearningStore {
     }
 
     public List<CronTask> listSchedules() {
+        synchronized (SCHEDULE_LOCK) {
+            return listSchedulesLocked();
+        }
+    }
+
+    private List<CronTask> listSchedulesLocked() {
         List<CronTask> out = new ArrayList<>();
         try {
             JSONArray arr = new JSONArray(prefs.getString(KEY_SCHEDULES, "[]"));
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
-                out.add(new CronTask(o.optString("id"), o.optString("name"),
-                    o.optString("goal"), o.optInt("interval", 360), o.optBoolean("enabled", true)));
+                out.add(new CronTask(
+                    o.optString("id"),
+                    o.optString("name"),
+                    o.optString("goal"),
+                    o.optInt("interval", 360),
+                    o.optBoolean("enabled", true),
+                    o.optInt("jobId", 0),
+                    o.optString("scheduleState", o.optBoolean("enabled", true)
+                        ? CronTask.STATE_SCHEDULED : CronTask.STATE_DISABLED),
+                    o.optString("statusNote", "")
+                ));
             }
         } catch (Exception ignored) {}
         return out;
     }
 
-    public void addSchedule(String name, String goal, int intervalMinutes) {
-        if (name == null || name.trim().isEmpty() || goal == null || goal.trim().isEmpty()) return;
-        List<CronTask> list = listSchedules();
-        list.add(0, new CronTask(UUID.randomUUID().toString(), name.trim(), goal.trim(),
-            Math.max(15, intervalMinutes), true));
+    private void saveSchedulesCommit(List<CronTask> list) {
         try {
             JSONArray arr = new JSONArray();
             for (CronTask t : list) {
-                arr.put(new JSONObject().put("id", t.id).put("name", t.name)
-                    .put("goal", t.goal).put("interval", t.intervalMinutes).put("enabled", t.enabled));
+                arr.put(new JSONObject()
+                    .put("id", t.id)
+                    .put("name", t.name)
+                    .put("goal", t.goal)
+                    .put("interval", t.intervalMinutes)
+                    .put("enabled", t.enabled)
+                    .put("jobId", t.jobId)
+                    .put("scheduleState", t.scheduleState)
+                    .put("statusNote", t.statusNote));
             }
-            prefs.edit().putString(KEY_SCHEDULES, arr.toString()).apply();
+            prefs.edit().putString(KEY_SCHEDULES, arr.toString()).commit();
         } catch (Exception ignored) {}
+    }
+
+    /** Allocates the lowest unused JobScheduler ID in [base, max] avoiding all existing persisted tasks. */
+    public static int allocateUniqueJobId(Collection<Integer> usedIds, int base, int max) {
+        Set<Integer> used = new HashSet<>();
+        if (usedIds != null) {
+            for (Integer id : usedIds) {
+                if (id != null && id >= base && id <= max) used.add(id);
+            }
+        }
+        for (int candidate = base; candidate <= max; candidate++) {
+            if (!used.contains(candidate)) return candidate;
+        }
+        return -1;
+    }
+
+    public void addSchedule(String name, String goal, int intervalMinutes) {
+        addScheduleWithState(name, goal, intervalMinutes, 0, CronTask.STATE_DISABLED, "Pending schedule");
+    }
+
+    public CronTask addScheduleWithState(String name, String goal, int intervalMinutes,
+                                         int jobId, String scheduleState, String statusNote) {
+        if (name == null || name.trim().isEmpty() || goal == null || goal.trim().isEmpty()) return null;
+        synchronized (SCHEDULE_LOCK) {
+            List<CronTask> list = listSchedulesLocked();
+            CronTask created = new CronTask(
+                UUID.randomUUID().toString(),
+                name.trim(),
+                goal.trim(),
+                Math.max(15, intervalMinutes),
+                true,
+                jobId,
+                scheduleState,
+                statusNote
+            );
+            list.add(0, created);
+            saveSchedulesCommit(list);
+            return created;
+        }
+    }
+
+    public CronTask allocateAndAddSchedule(String name, String goal, int intervalMinutes,
+                                           int base, int max) {
+        if (name == null || name.trim().isEmpty() || goal == null || goal.trim().isEmpty()) return null;
+        synchronized (SCHEDULE_LOCK) {
+            List<CronTask> list = listSchedulesLocked();
+            Set<Integer> used = new HashSet<>();
+            for (CronTask t : list) if (t.jobId > 0) used.add(t.jobId);
+            int jobId = allocateUniqueJobId(used, base, max);
+            String state = jobId > 0 ? CronTask.STATE_DISABLED : CronTask.STATE_FAILED;
+            String note = jobId > 0 ? "" : "Scheduled bot ID range exhausted.";
+            CronTask created = new CronTask(
+                UUID.randomUUID().toString(),
+                name.trim(),
+                goal.trim(),
+                Math.max(15, intervalMinutes),
+                true,
+                Math.max(0, jobId),
+                state,
+                note
+            );
+            list.add(0, created);
+            saveSchedulesCommit(list);
+            return created;
+        }
+    }
+
+    /**
+     * Atomically migrates legacy entries, looks up an existing schedule matching {@code id} or
+     * ({@code name}, {@code goal}), or allocates and persists a new schedule with a unique jobId.
+     */
+    public CronTask findOrAllocateSchedule(String id, String name, String goal, int intervalMinutes,
+                                           int base, int max) {
+        String cleanId = id == null ? "" : id.trim();
+        String cleanName = name == null ? "" : name.trim();
+        String cleanGoal = goal == null ? "" : goal.trim();
+        if (cleanName.isEmpty() || cleanGoal.isEmpty()) return null;
+        synchronized (SCHEDULE_LOCK) {
+            List<CronTask> list = new ArrayList<>(migrateMissingJobIdsLocked(base, max));
+            for (CronTask t : list) {
+                boolean matchesId = !cleanId.isEmpty() && cleanId.equals(t.id);
+                boolean matchesContent = cleanName.equals(t.name) && cleanGoal.equals(t.goal);
+                if (matchesId || matchesContent) {
+                    return t;
+                }
+            }
+            Set<Integer> used = new HashSet<>();
+            for (CronTask t : list) {
+                if (t.jobId >= base && t.jobId <= max) used.add(t.jobId);
+            }
+            int jobId = allocateUniqueJobId(used, base, max);
+            String state = jobId > 0 ? CronTask.STATE_DISABLED : CronTask.STATE_FAILED;
+            String note = jobId > 0 ? "" : "Scheduled bot ID range exhausted.";
+            CronTask created = new CronTask(
+                cleanId.isEmpty() ? UUID.randomUUID().toString() : cleanId,
+                cleanName,
+                cleanGoal,
+                Math.max(15, intervalMinutes),
+                true,
+                Math.max(0, jobId),
+                state,
+                note
+            );
+            list.add(0, created);
+            saveSchedulesCommit(list);
+            return created;
+        }
+    }
+
+    /** Migrates any legacy schedules lacking a unique jobId and persists the assigned IDs. */
+    public List<CronTask> migrateMissingJobIds(int base, int max) {
+        synchronized (SCHEDULE_LOCK) {
+            return migrateMissingJobIdsLocked(base, max);
+        }
+    }
+
+    private List<CronTask> migrateMissingJobIdsLocked(int base, int max) {
+        List<CronTask> list = listSchedulesLocked();
+        Set<Integer> used = new HashSet<>();
+        for (CronTask t : list) {
+            if (t.jobId >= base && t.jobId <= max && !used.contains(t.jobId)) {
+                used.add(t.jobId);
+            }
+        }
+        boolean changed = false;
+        Set<Integer> seen = new HashSet<>();
+        List<CronTask> migrated = new ArrayList<>(list.size());
+        for (CronTask t : list) {
+            int jid = t.jobId;
+            if (jid < base || jid > max || !seen.add(jid)) {
+                int next = allocateUniqueJobId(used, base, max);
+                if (next > 0) {
+                    jid = next;
+                    used.add(next);
+                    seen.add(next);
+                    changed = true;
+                } else {
+                    jid = 0;
+                    changed = true;
+                }
+            }
+            migrated.add(jid == t.jobId ? t : new CronTask(
+                t.id, t.name, t.goal, t.intervalMinutes, t.enabled, jid, t.scheduleState, t.statusNote));
+        }
+        if (changed) saveSchedulesCommit(migrated);
+        return migrated;
+    }
+
+    public CronTask updateScheduleState(String taskId, int jobId, String scheduleState, String statusNote) {
+        if (taskId == null || taskId.isEmpty()) return null;
+        synchronized (SCHEDULE_LOCK) {
+            List<CronTask> list = listSchedulesLocked();
+            for (int i = 0; i < list.size(); i++) {
+                CronTask t = list.get(i);
+                if (taskId.equals(t.id)) {
+                    CronTask next = new CronTask(
+                        t.id, t.name, t.goal, t.intervalMinutes, t.enabled,
+                        jobId > 0 ? jobId : t.jobId, scheduleState, statusNote);
+                    list.set(i, next);
+                    saveSchedulesCommit(list);
+                    return next;
+                }
+            }
+            return null;
+        }
+    }
+
+    public CronTask setScheduleEnabled(String taskId, boolean enabled) {
+        if (taskId == null || taskId.isEmpty()) return null;
+        synchronized (SCHEDULE_LOCK) {
+            List<CronTask> list = listSchedulesLocked();
+            for (int i = 0; i < list.size(); i++) {
+                CronTask t = list.get(i);
+                if (taskId.equals(t.id)) {
+                    // Stay DISABLED until CronBotScheduler actually schedules the job.
+                    String nextState = CronTask.STATE_DISABLED;
+                    CronTask next = new CronTask(
+                        t.id, t.name, t.goal, t.intervalMinutes, enabled, t.jobId, nextState, enabled ? "" : "Disabled by user");
+                    list.set(i, next);
+                    saveSchedulesCommit(list);
+                    return next;
+                }
+            }
+            return null;
+        }
+    }
+
+    public CronTask removeSchedule(String taskId) {
+        if (taskId == null || taskId.isEmpty()) return null;
+        synchronized (SCHEDULE_LOCK) {
+            List<CronTask> list = listSchedulesLocked();
+            CronTask removed = null;
+            for (Iterator<CronTask> it = list.iterator(); it.hasNext(); ) {
+                CronTask t = it.next();
+                if (taskId.equals(t.id)) {
+                    removed = t;
+                    it.remove();
+                    break;
+                }
+            }
+            if (removed != null) saveSchedulesCommit(list);
+            return removed;
+        }
+    }
+
+    public void clearSchedules() {
+        synchronized (SCHEDULE_LOCK) {
+            prefs.edit().remove(KEY_SCHEDULES).commit();
+        }
     }
 
     public String buildAgentMemoryPrompt() {
@@ -221,6 +475,8 @@ public final class AgentLearningStore {
     }
 
     public void wipeAll() {
-        prefs.edit().clear().apply();
+        synchronized (SCHEDULE_LOCK) {
+            prefs.edit().clear().commit();
+        }
     }
 }

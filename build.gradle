@@ -23,6 +23,7 @@ android {
         targetSdk 36
         versionCode 11
         versionName '1.0.0-alpha.1'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         resourceConfigurations += ['en', 'hi']
         ndk {
             abiFilters 'arm64-v8a'
@@ -74,6 +75,10 @@ android {
         res.srcDirs = ['res']
         assets.srcDirs = ['assets']
     }
+    sourceSets.androidTest {
+        java.srcDirs = ['androidTest']
+        kotlin.srcDirs = ['androidTest']
+    }
     signingConfigs {
         local {
             storeFile file(providers.environmentVariable('BROWSEROS_KEYSTORE').orElse('signing/test.jks').get())
@@ -108,4 +113,9 @@ dependencies {
     implementation 'androidx.compose.animation:animation'
     implementation 'androidx.compose.material3:material3'
     implementation 'androidx.activity:activity-compose:1.12.4'
+
+    androidTestImplementation 'androidx.test:core:1.6.1'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.test.espresso:espresso-core:3.6.1'
 }

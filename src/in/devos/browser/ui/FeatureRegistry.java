@@ -66,10 +66,10 @@ public final class FeatureRegistry {
     }
 
     public static final List<Feature> FEATURES = Collections.unmodifiableList(Arrays.asList(
-        // This Page (Brave + UC + Comet)
-        new Feature("page_summarize", "This Page", "यह पेज", "Summarize / Ask AI", "सारांश / AI से पूछें",
-            "Comet-style instant AI quick-sheet summary & Q&A about this page", "इस पेज का त्वरित AI सारांश या प्रश्नोत्तर",
-            "assistant", Theme.BRAND_ORANGE, "summarize comet ask ai page explain quick sheet", true, false, Stage.BETA),
+        // This Page
+        new Feature("page_summarize", "This Page", "यह पेज", "Page Actions & AI Helper", "पेज क्रियाएँ व AI सहायक",
+            "Summarize, explain simply, translate, read aloud, key details, study quiz & explain form", "सारांश, सरल भाषा, सुनें, अनुवाद, विवरण व फ़ॉर्म सहायता",
+            "assistant", Theme.BRAND_ORANGE, "summarize ask ai page explain quick sheet translate read aloud listen tts key dates fees form quiz learning study video captions", true, false, Stage.BETA),
         new Feature("page_player", "This Page", "यह पेज", "Video Player", "वीडियो प्लेयर",
             "Multi-source HLS/MP4 sniffer with gestures, PiP, subtitles & save", "ऑटो-रोटेट, जेस्चर व डाउनलोड प्लेयर",
             "play", Theme.BRAND_ORANGE, "video watch stream hls mp4 webm pip captions rotate sniff", true, false, Stage.LIVE),
@@ -77,7 +77,7 @@ public final class FeatureRegistry {
             "UC/Brave-style 1-tap dark reading CSS on HTTPS pages", "वेबसाइट के लिए 1-टैप डार्क मोड",
             "shield", Theme.BRAND_CYAN, "dark mode night reading css eye comfort", false, false, Stage.LIVE),
         new Feature("page_datasaver", "This Page", "यह पेज", "Data Saver (No Images)", "डेटा सेवर (बिना इमेज)",
-            "UC-style fast browsing by blocking webpage images", "तेज़ ब्राउज़िंग व डेटा बचत",
+            "Browse faster by blocking webpage images", "तेज़ ब्राउज़िंग व डेटा बचत",
             "download", 0xff10b981, "data saver no image fast mode uc lite", false, false, Stage.LIVE),
         new Feature("page_zoom", "This Page", "यह पेज", "Text Size / Zoom", "फ़ॉन्ट आकार / ज़ूम",
             "Adjust webpage text zoom (85%–150%) for comfort", "वेबपेज टेक्स्ट ज़ूम बदलें",
@@ -121,8 +121,8 @@ public final class FeatureRegistry {
             "Download GGUF models in background & run directly in-app", "बैकग्राउंड डाउनलोड करें और सीधे ऐप में चलाएँ",
             "assistant", Theme.BRAND_RED, "qwen llama smollm gguf offline local model ai download plug play", false, false, Stage.BETA),
         new Feature("chat_tabs", "AI & Local Models", "AI और लोकल मॉडल", "Chat With Open Tabs", "खुले टैब से चैट करें",
-            "Comet-style AI context across all open browser tabs", "सभी खुले टैब की तुलना व प्रश्नोत्तर",
-            "assistant", Theme.BRAND_CYAN, "comet tabs compare synthesis multi-tab chat", false, false, Stage.BETA),
+            "AI assistance across all open browser tabs", "सभी खुले टैब की तुलना व प्रश्नोत्तर",
+            "assistant", Theme.BRAND_CYAN, "tabs compare synthesis multi-tab chat", false, false, Stage.BETA),
         new Feature("classic_ai", "AI & Local Models", "AI और लोकल मॉडल", "Ask browserOS", "browserOS से पूछें",
             "Chat with built-in local AI, offline search, or BYOK keys", "लोकल AI या अपनी API कुंजी से चैट करें",
             "assistant", 0xff10b981, "chat ask grok gemini openai claude byok api key local", false, false, Stage.BETA),
@@ -130,20 +130,23 @@ public final class FeatureRegistry {
             "Pulse, Studio (8 agents), Skills (11), Dev Tools & Lab", "पल्स, स्टूडियो, कौशल और लैब",
             "assistant", Theme.BRAND_ORANGE, "ai workspace pulse studio skills lab", false, false, Stage.BETA),
         new Feature("agent", "AI & Local Models", "AI और लोकल मॉडल", "browserOS Agent", "browserOS एजेंट",
-            "Autonomous browser research tasks with approval checks", "अनुमति-आधारित स्वायत्त शोध एजेंट",
-            "globe", Theme.BRAND_CYAN, "agent autonomous research task bot", false, false, Stage.BETA),
+            "Autonomous browser research tasks with @bot routing & approvals", "अनुमति-आधारित स्वायत्त शोध एजेंट व @बॉट रूटिंग",
+            "globe", Theme.BRAND_CYAN, "agent autonomous research task bot mention handoff", false, false, Stage.BETA),
+        new Feature("bot_team", "AI & Local Models", "AI और लोकल मॉडल", "Bot Team & Mission Board", "बॉट टीम व मिशन बोर्ड",
+            "Named AI coworkers, custom bots, scoped memory, handoffs & missions", "नाम वाले AI सहयोगी, कस्टम बॉट, मेमोरी व मिशन बोर्ड",
+            "assistant", Theme.BRAND_RED, "bot team coworkers grok alternative studio custom memory handoff mission @research @study", false, false, Stage.BETA),
         new Feature("workflow_studio", "AI & Local Models", "AI और लोकल मॉडल", "Automation Studio", "ऑटोमेशन स्टूडियो",
             "Declarative templates (dry-run simulation; live runner pending)", "ड्राई-रन सिमुलेशन व अनुमति टेम्पलेट",
-            "plus", Theme.BRAND_ORANGE, "automation workflow flow schedule trigger template", false, false, Stage.ALPHA),
+            "plus", Theme.BRAND_ORANGE, "automation workflow flow schedule trigger template", false, true, Stage.ALPHA),
         new Feature("agent_inbox", "AI & Local Models", "AI और लोकल मॉडल", "Agent Inbox", "एजेंट इनबॉक्स",
             "Reports, simulations, alerts & pending approvals", "रिपोर्ट, सिमुलेशन व अलर्ट",
-            "news", Theme.BRAND_RED, "inbox alerts reports approvals notifications", false, false, Stage.BETA),
+            "news", Theme.BRAND_RED, "inbox alerts reports approvals notifications", false, true, Stage.BETA),
         new Feature("mcp", "AI & Local Models", "AI और लोकल मॉडल", "External Tools (MCP)", "बाहरी टूल्स (MCP)",
             "Opt-in HTTPS MCP servers with DNS pinning & Keystore auth", "ऑप्ट-इन HTTPS MCP सर्वर जोड़ें",
             "plus", Theme.BRAND_CYAN, "mcp model context protocol external tools server", false, true, Stage.BETA),
-        new Feature("knowledge", "AI & Local Models", "AI और लोकल मॉडल", "Knowledge Library", "नॉलेज लाइब्रेरी",
-            "Search your saved articles, notes & research reports", "सहेजे लेख, नोट्स और रिपोर्ट खोजें",
-            "book", Theme.BRAND_CYAN, "knowledge notes articles fts search rag", false, true, Stage.LIVE),
+        new Feature("knowledge", "AI & Local Models", "AI और लोकल मॉडल", "Collections, Compare & Checklists", "कलेक्शन, तुलना व चेकलिस्ट",
+            "Saved pages, collections, side-by-side compare, goal checklists & page watches", "सहेजे लेख, तुलना, चेकलिस्ट और पेज वॉच",
+            "book", Theme.BRAND_CYAN, "knowledge notes articles fts search rag collections projects compare checklist goals watch monitor", false, true, Stage.LIVE),
 
         // Extensions & Hub
         new Feature("extensions", "Extensions & Hub", "एक्सटेंशन व हब", "Extensions", "एक्सटेंशन",
@@ -187,7 +190,7 @@ public final class FeatureRegistry {
             "Check any WhatsApp/SMS link offline before opening it", "खोलने से पहले कोई भी संदिग्ध लिंक जाँचें",
             "shield", 0xff10b981, "check link scam phishing fishy otp kyc whatsapp sms gate parent family safe", false, false, Stage.LIVE),
         new Feature("privacy", "Privacy & App", "गोपनीयता व सेटिंग्स", "Privacy Shield", "प्राइवेसी शील्ड",
-            "Brave/UC-style ad, tracker, popup, overlay & custom domain shield", "विज्ञापन, ट्रैकर व पॉपअप ब्लॉकर",
+            "Block ads, trackers, popups, overlays & custom domains", "विज्ञापन, ट्रैकर व पॉपअप ब्लॉकर",
             "shield", 0xff10b981, "privacy ad blocker popup redirect filter hagezi shield brave uc overlay", false, false, Stage.LIVE),
         new Feature("private", "Privacy & App", "गोपनीयता व सेटिंग्स", "Private Browsing", "निजी ब्राउज़िंग",
             "Isolated :private process, disk wipe & screenshot lock", "अलग प्रक्रिया व स्क्रीनशॉट लॉक",
@@ -202,4 +205,12 @@ public final class FeatureRegistry {
             "Plain-language guides & replay welcome tour", "कैसे उपयोग करें — गाइड",
             "book", Theme.BRAND_CYAN, "help guide tutorial onboarding docs faq", false, false, Stage.LIVE)
     ));
+
+    public static Feature find(String id) {
+        if (id == null) return null;
+        for (Feature f : FEATURES) {
+            if (id.equals(f.id)) return f;
+        }
+        return null;
+    }
 }

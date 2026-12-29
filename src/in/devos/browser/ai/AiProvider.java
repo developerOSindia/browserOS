@@ -157,9 +157,23 @@ public final class AiProvider {
         if (endpoint == null || endpoint.isEmpty()) throw new IOException("Endpoint not configured");
         if (kind == Kind.LOCAL || kind == Kind.LM_STUDIO || kind == Kind.OLLAMA) {
             URI u = URI.create(endpoint);
+            String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase(Locale.ROOT);
+            if (!("http".equals(scheme) || "https".equals(scheme)) || u.getRawUserInfo() != null) {
+                throw new IOException("Local server endpoint must be HTTP/HTTPS without credentials");
+            }
             String host = u.getHost() == null ? "" : u.getHost().toLowerCase(Locale.ROOT);
-            if (!("127.0.0.1".equals(host) || "localhost".equals(host) || "::1".equals(host))) {
-                throw new IOException("Local server endpoint must point to loopback (127.0.0.1 / localhost)");
+            if (!("127.0.0.1".equals(host) || "localhost".equals(host) || "::1".equals(host) || "[::1]".equals(host))) {
+                throw new IOException("Local server endpoint must point to loopback (127.0.0.1 / localhost / [::1])");
+            }
+            String lookupHost = host.startsWith("[") && host.endsWith("]") ? host.substring(1, host.length() - 1) : host;
+            InetAddress[] resolved = InetAddress.getAllByName(lookupHost);
+            if (resolved == null || resolved.length == 0) {
+                throw new IOException("Local server endpoint did not resolve");
+            }
+            for (InetAddress addr : resolved) {
+                if (!addr.isLoopbackAddress()) {
+                    throw new IOException("Local server endpoint must resolve strictly to loopback");
+                }
             }
         } else if (!in.devos.browser.privacy.PrivacyEngine.isPublicHttpsUrl(endpoint)) {
             throw new IOException("Cloud AI endpoint must be a public HTTPS URL");
@@ -185,13 +199,23 @@ public final class AiProvider {
             payload = body.toString().getBytes(StandardCharsets.UTF_8);
         }
 
-        HttpURLConnection c = (HttpURLConnection) new URL(endpoint).openConnection(Proxy.NO_PROXY);
-        activeConnection = c;
-        try {
+        HttpURLConnection c;
+        if (kind == Kind.LOCAL || kind == Kind.LM_STUDIO || kind == Kind.OLLAMA) {
+            // Explicitly configured loopback-only local AI server path (never reachable from untrusted agent tools)
+            c = (HttpURLConnection) new URL(endpoint).openConnection(Proxy.NO_PROXY);
             c.setConnectTimeout(12_000);
             c.setReadTimeout(90_000);
             c.setInstanceFollowRedirects(false);
             c.setUseCaches(false);
+        } else {
+            // Single DNS resolution + pinned InetAddress + no redirects for external cloud providers
+            in.devos.browser.privacy.PinnedHttpsClient.PreparedConnection prep =
+                in.devos.browser.privacy.PinnedHttpsClient.openValidated(
+                    endpoint, 12_000, 90_000, 0, false, null, null);
+            c = prep.connection;
+        }
+        activeConnection = c;
+        try {
             c.setDoOutput(true);
             c.setRequestMethod("POST");
             c.setRequestProperty("Content-Type", "application/json");

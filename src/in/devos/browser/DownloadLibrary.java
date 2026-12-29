@@ -3,15 +3,22 @@ package in.devos.browser;
 import android.content.Context;
 import android.net.Uri;
 import android.util.AtomicFile;
+import in.devos.browser.privacy.PinnedHttpsClient;
+import in.devos.browser.privacy.PrivacyEngine;
 import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.*;
 import java.util.concurrent.*;
+import javax.net.ssl.HttpsURLConnection;
 import org.json.*;
 
 public final class DownloadLibrary {
+    static final int MAX_REDIRECTS = 5;
+    static final long MAX_VIDEO_BYTES = 2147483648L;
+    private static final String LAST_MODIFIED_PREFIX = "LM:";
+
     private static DownloadLibrary instance;
     public static synchronized DownloadLibrary get(Context context){
         if(instance==null)instance=new DownloadLibrary(context.getApplicationContext());
@@ -38,10 +45,25 @@ public final class DownloadLibrary {
     final File base;
     final ExecutorService workers=Executors.newFixedThreadPool(4);
     final List<Job> jobs=new ArrayList<>();
+    private final PinnedHttpsClient.DnsResolver dnsResolver;
+    private final PinnedHttpsClient.ConnectionOpener connectionOpener;
 
     DownloadLibrary(Context context){
-        base=new File(context.getFilesDir(),"video-library");
-        base.mkdirs();
+        this(new File(context.getFilesDir(),"video-library"), null, null);
+        loadPersistedJobs();
+    }
+
+    /** Testing seam allowing deterministic DNS/connection injection without weakening production defaults. */
+    DownloadLibrary(File baseDir,
+                    PinnedHttpsClient.DnsResolver dnsResolver,
+                    PinnedHttpsClient.ConnectionOpener connectionOpener){
+        this.base=baseDir;
+        this.base.mkdirs();
+        this.dnsResolver=dnsResolver;
+        this.connectionOpener=connectionOpener;
+    }
+
+    private void loadPersistedJobs(){
         File[] directories=base.listFiles();
         if(directories==null)return;
         Arrays.sort(directories,Comparator.comparingLong(File::lastModified).reversed());
@@ -60,6 +82,8 @@ public final class DownloadLibrary {
     public synchronized List<Job> list(){return new ArrayList<>(jobs);}
 
     Job add(String url,boolean hls,String fileName,URI audio)throws IOException {
+        validateDownloadUrl(url);
+        if(audio!=null)validateDownloadUrl(audio.toString());
         File folder=new File(base,UUID.randomUUID().toString());
         if(!folder.mkdir())throw new IOException("Cannot create job directory");
         String safe=fileName.replaceAll("[^A-Za-z0-9._-]","_");
@@ -252,37 +276,293 @@ public final class DownloadLibrary {
     }
 
     static HttpURLConnection openHttpsConnection(String rawUrl, int connectMs, int readMs, String range, String ifRange) throws IOException {
-        String currentUrl = rawUrl;
-        for (int hops = 0; hops < 4; hops++) {
-            URL u = new URL(currentUrl);
-            if (!"https".equalsIgnoreCase(u.getProtocol()) || u.getHost() == null || u.getUserInfo() != null)
-                throw new IOException("HTTPS required");
-            if (in.devos.browser.privacy.PrivacyEngine.isPrivateOrLocalHost(u.getHost()))
-                throw new IOException("Blocked private host");
-            for (InetAddress addr : InetAddress.getAllByName(u.getHost())) {
-                if (addr.isAnyLocalAddress() || addr.isLoopbackAddress() || addr.isLinkLocalAddress()
-                        || addr.isSiteLocalAddress() || addr.isMulticastAddress()) {
-                    throw new IOException("Blocked private IP redirect");
+        return openHttpsConnection(rawUrl, connectMs, readMs, range, ifRange, null, null);
+    }
+
+    /**
+     * Opens a pinned HTTPS download connection with hop-by-hop redirect validation.
+     * Each hop validates URL syntax/control chars/public-HTTPS rules, resolves DNS once via
+     * {@link PinnedHttpsClient}, pins the resolved public IP in TLS socket creation, attaches
+     * {@code Accept-Encoding: identity}, {@code Range}, and {@code If-Range} before requesting the
+     * response code, and disconnects intermediate hops.
+     */
+    static HttpURLConnection openHttpsConnection(
+            String rawUrl,
+            int connectMs,
+            int readMs,
+            String range,
+            String ifRange,
+            PinnedHttpsClient.DnsResolver dnsResolver,
+            PinnedHttpsClient.ConnectionOpener connectionOpener) throws IOException {
+        if (range != null && containsControlChars(range)) {
+            throw new IOException("Blocked Range header containing control characters");
+        }
+        if (ifRange != null && containsControlChars(ifRange)) {
+            throw new IOException("Blocked If-Range header containing control characters");
+        }
+        validateDownloadUrl(rawUrl);
+        String currentUrl = rawUrl.trim();
+        PinnedHttpsClient.DnsResolver strictResolver = wrapStrictResolver(dnsResolver);
+
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            validateDownloadUrl(currentUrl);
+            final PinnedHttpsClient.PreparedConnection prepared;
+            if (connectionOpener != null) {
+                prepared = PinnedHttpsClient.openValidated(
+                    currentUrl, connectMs, readMs, 0, false, strictResolver, null, connectionOpener);
+            } else {
+                prepared = PinnedHttpsClient.openValidated(
+                    currentUrl, connectMs, readMs, 0, false, strictResolver, null);
+            }
+            HttpsURLConnection c = prepared.connection;
+            boolean handOff = false;
+            try {
+                if (!isStrictlyPublicAddress(prepared.pinnedAddress)) {
+                    throw new IOException("Blocked non-public pinned address");
+                }
+                c.setInstanceFollowRedirects(false);
+                c.setUseCaches(false);
+                c.setConnectTimeout(connectMs);
+                c.setReadTimeout(readMs);
+                c.setRequestProperty("Accept-Encoding", "identity");
+                if (range != null && !range.isEmpty()) c.setRequestProperty("Range", range);
+                if (ifRange != null && !ifRange.isEmpty()) c.setRequestProperty("If-Range", ifRange);
+                int code = c.getResponseCode();
+                if (isRedirectStatus(code)) {
+                    String loc = c.getHeaderField("Location");
+                    if (loc == null) {
+                        throw new IOException("Redirect HTTP " + code + " missing Location header");
+                    }
+                    if (containsControlChars(loc)) {
+                        throw new IOException("Blocked redirect Location containing control characters");
+                    }
+                    String cleanLoc = loc.trim();
+                    if (cleanLoc.isEmpty()) {
+                        throw new IOException("Redirect HTTP " + code + " missing Location header");
+                    }
+                    if (hop == MAX_REDIRECTS) {
+                        throw new IOException("Too many redirects (>" + MAX_REDIRECTS + ")");
+                    }
+                    final String nextUrl;
+                    try {
+                        nextUrl = URI.create(currentUrl).resolve(cleanLoc).toString();
+                    } catch (IllegalArgumentException e) {
+                        throw new IOException("Malformed redirect Location header", e);
+                    }
+                    validateDownloadUrl(nextUrl);
+                    currentUrl = nextUrl;
+                    continue;
+                }
+                handOff = true;
+                return c;
+            } finally {
+                if (!handOff) {
+                    try { c.disconnect(); } catch (Exception ignored) {}
                 }
             }
-            HttpURLConnection c = (HttpURLConnection) u.openConnection(Proxy.NO_PROXY);
-            c.setInstanceFollowRedirects(false);
-            c.setConnectTimeout(connectMs);
-            c.setReadTimeout(readMs);
-            c.setRequestProperty("Accept-Encoding", "identity");
-            if (range != null) c.setRequestProperty("Range", range);
-            if (ifRange != null && !ifRange.isEmpty()) c.setRequestProperty("If-Range", ifRange);
-            int code = c.getResponseCode();
-            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
-                String loc = c.getHeaderField("Location");
-                c.disconnect();
-                if (loc == null || loc.isEmpty()) throw new IOException("Empty redirect");
-                currentUrl = URI.create(currentUrl).resolve(loc).toString();
-                continue;
-            }
-            return c;
         }
-        throw new IOException("Too many redirects");
+        throw new IOException("Too many redirects (>" + MAX_REDIRECTS + ")");
+    }
+
+    static void validateDownloadUrl(String rawUrl) throws IOException {
+        if (rawUrl == null || rawUrl.isEmpty()) {
+            throw new IOException("Blocked empty download URL");
+        }
+        if (containsControlChars(rawUrl)) {
+            throw new IOException("Blocked URL containing control characters");
+        }
+        String trimmed = rawUrl.trim();
+        if (trimmed.isEmpty() || !PrivacyEngine.isPublicHttpsUrl(trimmed)) {
+            throw new IOException("Blocked non-public or insecure URL: " + trimmed);
+        }
+        final URI uri;
+        try {
+            uri = URI.create(trimmed);
+        } catch (IllegalArgumentException e) {
+            throw new IOException("Malformed download URL", e);
+        }
+        String host = uri.getHost();
+        if (host == null || host.isEmpty()) {
+            throw new IOException("Missing host in download URL");
+        }
+        String unbracketed = host;
+        if (unbracketed.startsWith("[") && unbracketed.endsWith("]")) {
+            unbracketed = unbracketed.substring(1, unbracketed.length() - 1);
+        }
+        if (unbracketed.contains("%")) {
+            throw new IOException("Blocked scoped IPv6 address: " + host);
+        }
+        if (isIpLiteral(unbracketed)) {
+            try {
+                InetAddress addr = InetAddress.getByName(unbracketed);
+                if (!isStrictlyPublicAddress(addr)) {
+                    throw new IOException("Blocked non-public IP literal: " + host);
+                }
+            } catch (UnknownHostException e) {
+                throw new IOException("Invalid IP literal: " + host, e);
+            }
+        }
+    }
+
+    private static PinnedHttpsClient.DnsResolver wrapStrictResolver(PinnedHttpsClient.DnsResolver delegate) {
+        final PinnedHttpsClient.DnsResolver base = delegate != null ? delegate : InetAddress::getAllByName;
+        return host -> {
+            InetAddress[] addrs = base.resolveAll(host);
+            if (addrs == null || addrs.length == 0) {
+                throw new UnknownHostException("No DNS addresses resolved for: " + host);
+            }
+            for (InetAddress addr : addrs) {
+                if (!isStrictlyPublicAddress(addr)) {
+                    throw new UnknownHostException("Blocked non-public address for: " + host);
+                }
+            }
+            return addrs;
+        };
+    }
+
+    static boolean isStrictlyPublicAddress(InetAddress a) {
+        if (a == null || !PinnedHttpsClient.isPublicAddress(a)) return false;
+        byte[] raw = a.getAddress();
+        if (raw == null) return false;
+        if (raw.length == 4) {
+            return isStrictlyPublicIpv4Bytes(raw);
+        }
+        if (raw.length == 16) {
+            if (isIpv4MappedOrCompatibleIpv6(raw)) {
+                return isStrictlyPublicIpv4Bytes(Arrays.copyOfRange(raw, 12, 16));
+            }
+            int b0 = raw[0] & 0xFF;
+            int b1 = raw[1] & 0xFF;
+            if ((b0 & 0xFE) == 0xFC) return false; // fc00::/7 ULA
+            if (b0 == 0xFE && (b1 & 0xC0) == 0x80) return false; // fe80::/10 link-local
+            if (b0 == 0xFF) return false; // ff00::/8 multicast
+        }
+        return true;
+    }
+
+    private static boolean isStrictlyPublicIpv4Bytes(byte[] v4) {
+        if (v4 == null || v4.length != 4) return false;
+        int a = v4[0] & 0xFF;
+        int b = v4[1] & 0xFF;
+        if (a == 0) return false;                          // 0.0.0.0/8
+        if (a == 10) return false;                         // 10.0.0.0/8
+        if (a == 100 && b >= 64 && b <= 127) return false; // 100.64.0.0/10 CGNAT
+        if (a == 127) return false;                        // 127.0.0.0/8 loopback
+        if (a == 169 && b == 254) return false;            // 169.254.0.0/16 link-local
+        if (a == 172 && b >= 16 && b <= 31) return false;  // 172.16.0.0/12
+        if (a == 192 && b == 168) return false;            // 192.168.0.0/16
+        if (a >= 224) return false;                        // 224.0.0.0/4 multicast + 240.0.0.0/4 reserved
+        return true;
+    }
+
+    private static boolean isIpv4MappedOrCompatibleIpv6(byte[] raw) {
+        for (int i = 0; i < 10; i++) {
+            if (raw[i] != 0) return false;
+        }
+        int b10 = raw[10] & 0xFF;
+        int b11 = raw[11] & 0xFF;
+        return (b10 == 0xFF && b11 == 0xFF) || (b10 == 0x00 && b11 == 0x00);
+    }
+
+    private static boolean isIpLiteral(String host) {
+        return host.matches("^\\d{1,3}(?:\\.\\d{1,3}){3}$") || host.contains(":");
+    }
+
+    private static boolean isRedirectStatus(int code) {
+        return code == 301 || code == 302 || code == 303 || code == 307 || code == 308;
+    }
+
+    static boolean containsControlChars(String s) {
+        if (s == null) return false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < 0x20 || c == 0x7F) return true;
+        }
+        return false;
+    }
+
+    static boolean isAllowedContentType(String type) {
+        if (type == null) return false;
+        String norm = type.trim().toLowerCase(Locale.ROOT);
+        return norm.startsWith("video/") || norm.startsWith("application/octet-stream");
+    }
+
+    static String normalizeStrongEtag(String raw) {
+        if (raw == null || containsControlChars(raw)) return "";
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty() || trimmed.startsWith("W/") || trimmed.startsWith("w/")) return "";
+        return trimmed;
+    }
+
+    static String normalizeLastModified(String raw) {
+        if (raw == null || containsControlChars(raw)) return "";
+        String trimmed = raw.trim();
+        return trimmed.isEmpty() ? "" : trimmed;
+    }
+
+    private static boolean isAsciiDigits(String s) {
+        if (s == null || s.isEmpty()) return false;
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c < '0' || c > '9') return false;
+        }
+        return true;
+    }
+
+    static final class ContentRange {
+        final long start;
+        final long end;
+        final long total; // -1 when '*'
+
+        ContentRange(long start, long end, long total) {
+            this.start = start;
+            this.end = end;
+            this.total = total;
+        }
+    }
+
+    static ContentRange parseContentRange(String header) throws IOException {
+        if (header == null || containsControlChars(header)) {
+            throw new IOException("Missing or invalid Content-Range");
+        }
+        String trimmed = header.trim();
+        if (!trimmed.regionMatches(true, 0, "bytes ", 0, 6)) {
+            throw new IOException("Unsupported Content-Range unit: " + trimmed);
+        }
+        String spec = trimmed.substring(6).trim();
+        int slash = spec.indexOf('/');
+        if (slash <= 0 || slash != spec.lastIndexOf('/')) {
+            throw new IOException("Malformed Content-Range: " + trimmed);
+        }
+        String rangePart = spec.substring(0, slash).trim();
+        String totalPart = spec.substring(slash + 1).trim();
+        int dash = rangePart.indexOf('-');
+        if (dash <= 0 || dash != rangePart.lastIndexOf('-')) {
+            throw new IOException("Malformed Content-Range bounds: " + trimmed);
+        }
+        String startStr = rangePart.substring(0, dash).trim();
+        String endStr = rangePart.substring(dash + 1).trim();
+        if (!isAsciiDigits(startStr) || !isAsciiDigits(endStr)
+                || (!"*".equals(totalPart) && !isAsciiDigits(totalPart))) {
+            throw new IOException("Non-numeric Content-Range: " + trimmed);
+        }
+        final long start;
+        final long end;
+        final long total;
+        try {
+            start = Long.parseLong(startStr);
+            end = Long.parseLong(endStr);
+            total = "*".equals(totalPart) ? -1L : Long.parseLong(totalPart);
+        } catch (NumberFormatException e) {
+            throw new IOException("Content-Range overflow: " + trimmed, e);
+        }
+        if (start < 0 || end < start) {
+            throw new IOException("Invalid Content-Range interval: " + trimmed);
+        }
+        if (total != -1L && (total <= 0 || end >= total)) {
+            throw new IOException("Content-Range exceeds total: " + trimmed);
+        }
+        return new ContentRange(start, end, total);
     }
 
     InputStream openCached(Job job,File directory,URI uri)throws IOException {
@@ -399,27 +679,27 @@ public final class DownloadLibrary {
         long totalLen = -1;
         String strongEtag = "";
         boolean supportsRanges = false;
-        HttpURLConnection probe = null;
+        HttpURLConnection probe = openHttpsConnection(
+            job.url, 10000, 12000, "bytes=0-0", null, dnsResolver, connectionOpener);
         try {
-            probe = openHttpsConnection(job.url, 10000, 12000, "bytes=0-0", null);
             int code = probe.getResponseCode();
             String type = probe.getContentType();
-            if (type == null || !(type.startsWith("video/") || type.startsWith("application/octet-stream")))
-                throw new IOException("Unexpected video content type");
-            String etag = probe.getHeaderField("ETag");
-            if (etag != null && !etag.trim().isEmpty() && !etag.startsWith("W/")) strongEtag = etag.trim();
-            String cr = probe.getHeaderField("Content-Range");
-            if (code == 206 && !strongEtag.isEmpty() && cr != null && cr.contains("/")) {
-                String totStr = cr.substring(cr.lastIndexOf('/') + 1).trim();
-                if (!totStr.equals("*")) {
-                    totalLen = Long.parseLong(totStr);
-                    supportsRanges = totalLen >= 1024L * 1024L && totalLen <= 2147483648L;
+            if (isAllowedContentType(type)) {
+                strongEtag = normalizeStrongEtag(probe.getHeaderField("ETag"));
+                if (code == 206 && !strongEtag.isEmpty()) {
+                    ContentRange cr = parseContentRange(probe.getHeaderField("Content-Range"));
+                    long cl = probe.getContentLengthLong();
+                    if (cr.start == 0 && cr.end == 0 && cr.total >= 1024L * 1024L && cr.total <= MAX_VIDEO_BYTES
+                            && (cl < 0 || cl == 1)) {
+                        totalLen = cr.total;
+                        supportsRanges = true;
+                    }
                 }
             }
         } catch (Exception ignored) {
             supportsRanges = false;
         } finally {
-            if (probe != null) probe.disconnect();
+            probe.disconnect();
         }
 
         if (!supportsRanges) {
@@ -489,24 +769,30 @@ public final class DownloadLibrary {
                     if (cur > end) return;
                     HttpURLConnection c = null;
                     try (RandomAccessFile raf = new RandomAccessFile(target, "rw")) {
-                        c = openHttpsConnection(job.url, 12000, 25000, "bytes=" + cur + "-" + end, fEtag);
+                        c = openHttpsConnection(
+                            job.url, 12000, 25000, "bytes=" + cur + "-" + end, fEtag, dnsResolver, connectionOpener);
                         activeConns.add(c);
                         int status = c.getResponseCode();
-                        String respEtag = c.getHeaderField("ETag");
+                        String respEtag = normalizeStrongEtag(c.getHeaderField("ETag"));
                         String respRange = c.getHeaderField("Content-Range");
                         String respType = c.getContentType();
-                        if (status != 206 || respEtag == null || !respEtag.trim().equals(fEtag)
-                                || respRange == null || !respRange.startsWith("bytes " + cur + "-")
-                                || !respRange.endsWith("/" + fTotal)
-                                || respType == null || !(respType.startsWith("video/") || respType.startsWith("application/octet-stream")))
+                        if (status != 206 || respEtag.isEmpty() || !respEtag.equals(fEtag)
+                                || !isAllowedContentType(respType))
                             throw new IOException("Range chunk rejected HTTP " + status);
+                        ContentRange parsedRange = parseContentRange(respRange);
+                        long respCl = c.getContentLengthLong();
+                        if (parsedRange.total != fTotal || parsedRange.start != cur
+                                || parsedRange.end < cur || parsedRange.end > end
+                                || (respCl >= 0 && (parsedRange.end - parsedRange.start + 1) != respCl))
+                            throw new IOException("Range chunk mismatch: " + respRange);
                         raf.seek(cur);
                         byte[] buf = new byte[131072]; // 128 KB turbo buffer
                         try (InputStream in = c.getInputStream()) {
                             for (int n; (n = in.read(buf)) != -1; ) {
                                 check(job);
                                 if (failure.get() != null) throw new InterruptedIOException("Sibling worker failed");
-                                if (cur + n > end + 1) throw new IOException("Range chunk overflow");
+                                if (n > (end - cur + 1) || n > (parsedRange.end - cur + 1))
+                                    throw new IOException("Range chunk overflow");
                                 raf.write(buf, 0, n);
                                 cur += n;
                                 offsets.set(ti, cur);
@@ -591,50 +877,86 @@ public final class DownloadLibrary {
     void downloadFile(Job job,File target)throws IOException {
         check(job);
         File validator=new File(job.folder,"validator");
-        long start=target.length();
-        String tag=validator.exists()?new String(Files.readAllBytes(validator.toPath()),StandardCharsets.UTF_8).trim():"";
-        if(tag.isEmpty() || tag.startsWith("W/"))start=0;
-        HttpURLConnection c=openHttpsConnection(job.url,12000,20000,start>0?"bytes="+start+"-":null,start>0?tag:null);
+        long start=target.isFile()?target.length():0L;
+        String savedTag=validator.isFile()?new String(Files.readAllBytes(validator.toPath()),StandardCharsets.UTF_8):"";
+        boolean usingLastModified=false;
+        String tag="";
+        if(!containsControlChars(savedTag)){
+            String trimmedTag=savedTag.trim();
+            if(trimmedTag.startsWith(LAST_MODIFIED_PREFIX)){
+                String lm=normalizeLastModified(trimmedTag.substring(LAST_MODIFIED_PREFIX.length()));
+                if(!lm.isEmpty()){tag=lm;usingLastModified=true;}
+            }else{
+                tag=normalizeStrongEtag(trimmedTag);
+            }
+        }
+        if(tag.isEmpty())start=0L;
+        HttpURLConnection c=openHttpsConnection(
+            job.url,12000,20000,start>0?"bytes="+start+"-":null,start>0?tag:null,dnsResolver,connectionOpener);
         try{
             int status=c.getResponseCode();
             if(status!=200 && status!=206)throw new IOException("HTTP "+status);
-            String type=c.getContentType();
-            if(type==null || !(type.startsWith("video/") || type.startsWith("application/octet-stream")))
+            if(!isAllowedContentType(c.getContentType()))
                 throw new IOException("Unexpected video content type");
-            if(status==200){
-                start=0;
-                try(RandomAccessFile file=new RandomAccessFile(target,"rw")){file.setLength(0);}
-                String etag=c.getHeaderField("ETag");
-                Files.write(validator.toPath(),(etag!=null && !etag.startsWith("W/")?etag.trim():"").getBytes(StandardCharsets.UTF_8));
-            }else{
-                String range=c.getHeaderField("Content-Range");
-                String respEtag=c.getHeaderField("ETag");
-                if(tag.isEmpty()||respEtag==null||!tag.equals(respEtag.trim())||range==null||!range.startsWith("bytes "+start+"-"))throw new IOException();
-                String end=range.substring(range.indexOf('-')+1);
-                String[] bounds=end.split("/");
-                long cl=c.getContentLengthLong();
-                if(bounds.length!=2 || Long.parseLong(bounds[0])+1!=Long.parseLong(bounds[1]) ||
-                    (cl>=0 && Long.parseLong(bounds[1])-start!=cl))throw new IOException("Incomplete range");
-            }
             long length=c.getContentLengthLong();
-            long end=length<0?-1:start+length,done=start;
+            long expectedTotal=-1L;
+            if(status==200){
+                if(length>MAX_VIDEO_BYTES || length==0)throw new IOException("Invalid video length");
+                start=0L;
+                new File(job.folder,"chunks.json").delete();
+                try(RandomAccessFile file=new RandomAccessFile(target,"rw")){file.setLength(0);}
+                job.downloadedBytes=0L;
+                job.percent=0;
+                String rawEtag=c.getHeaderField("ETag");
+                String newEtag=normalizeStrongEtag(rawEtag);
+                String newLm=(rawEtag==null || rawEtag.trim().isEmpty())
+                    ?normalizeLastModified(c.getHeaderField("Last-Modified")):"";
+                String toSave=!newEtag.isEmpty()?newEtag:(!newLm.isEmpty()?LAST_MODIFIED_PREFIX+newLm:"");
+                Files.write(validator.toPath(),toSave.getBytes(StandardCharsets.UTF_8));
+            }else{
+                if(start==0L)throw new IOException("Unexpected HTTP 206 without Range request");
+                if(tag.isEmpty())throw new IOException("Missing resume validator for HTTP 206");
+                if(usingLastModified){
+                    String rawRespEtag=c.getHeaderField("ETag");
+                    if(rawRespEtag!=null && !rawRespEtag.trim().isEmpty() && normalizeStrongEtag(rawRespEtag).isEmpty())
+                        throw new IOException("Weak or invalid ETag on HTTP 206");
+                    String respLm=normalizeLastModified(c.getHeaderField("Last-Modified"));
+                    if(respLm.isEmpty() || !tag.equals(respLm))throw new IOException("Resume Last-Modified mismatch");
+                }else{
+                    String respEtag=normalizeStrongEtag(c.getHeaderField("ETag"));
+                    if(respEtag.isEmpty() || !tag.equals(respEtag))throw new IOException("Resume ETag mismatch");
+                }
+                ContentRange parsed=parseContentRange(c.getHeaderField("Content-Range"));
+                if(parsed.total<0 || parsed.total>MAX_VIDEO_BYTES
+                    || parsed.start!=start || parsed.end!=parsed.total-1
+                    || (length>=0 && (parsed.total-start)!=length))
+                    throw new IOException("Incomplete or mismatched range");
+                expectedTotal=parsed.total;
+            }
+            long end=length<0?(status==206?expectedTotal:-1L):start+length,done=start;
             job.totalBytes = end;
             long startBytes = start;
             long startNs = System.nanoTime();
             try(InputStream in=c.getInputStream();RandomAccessFile file=new RandomAccessFile(target,"rw")){
                 file.seek(start);
                 byte[] buf=new byte[131072];
-                for(int n;(n=in.read(buf))!=-1;){
-                    check(job);
-                    if(done+n>2147483648L)throw new IOException("Video too large");
-                    file.write(buf,0,n);
-                    done+=n;
-                    job.downloadedBytes = done;
-                    double secs = Math.max(0.15, (System.nanoTime() - startNs) / 1e9);
-                    job.speedBytesPerSec = (long) ((done - startBytes) / secs);
-                    progressLong(job,done,end);
+                try{
+                    for(int n;(n=in.read(buf))!=-1;){
+                        check(job);
+                        if(n>MAX_VIDEO_BYTES-done)throw new IOException("Video too large");
+                        if(end>=0 && n>end-done)throw new IOException("Response exceeded expected length");
+                        file.write(buf,0,n);
+                        done+=n;
+                        job.downloadedBytes = done;
+                        double secs = Math.max(0.15, (System.nanoTime() - startNs) / 1e9);
+                        job.speedBytesPerSec = (long) ((done - startBytes) / secs);
+                        progressLong(job,done,end);
+                    }
+                    file.getFD().sync();
+                }catch(InterruptedIOException paused){
+                    try{file.getFD().sync();}catch(IOException ignored){}
+                    throw paused;
                 }
-                file.getFD().sync();
             }
             if(done==0 || (end>=0 && done!=end))throw new IOException("Incomplete file");
         }finally{c.disconnect();}

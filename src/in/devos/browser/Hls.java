@@ -1,5 +1,6 @@
 package in.devos.browser;
 
+import in.devos.browser.privacy.PinnedHttpsClient;
 import in.devos.browser.privacy.PrivacyEngine;
 import java.io.*;
 import java.net.*;
@@ -24,32 +25,22 @@ final class Hls {
     interface Progress { void update(int n,int total) throws IOException; }
 
     static final Source HTTPS = url -> {
-        if (url == null || !"https".equalsIgnoreCase(url.getScheme()) || url.getRawUserInfo() != null) {
-            throw new IOException("HTTPS URL required");
+        if (url == null || !PrivacyEngine.isPublicHttpsUrl(url.toString())) {
+            throw new IOException("Blocked non-public or insecure HLS URL");
         }
-        String host = url.getHost();
-        if (host == null || host.isEmpty() || PrivacyEngine.isPrivateOrLocalHost(host)) {
-            throw new IOException("Blocked non-public HLS host");
+        String host = PrivacyEngine.hostOf(url.toString());
+        if (host.isEmpty()) {
+            throw new IOException("Blocked invalid HLS host");
         }
         URL targetUrl = url.toURL();
         if (!host.equalsIgnoreCase(targetUrl.getHost())) {
             throw new IOException("HLS host validation mismatch");
         }
-        InetAddress[] resolved = InetAddress.getAllByName(host);
-        if (resolved == null || resolved.length == 0) {
-            throw new IOException("Unable to resolve HLS host");
-        }
-        for (InetAddress addr : resolved) {
-            if (addr.isAnyLocalAddress() || addr.isLoopbackAddress() || addr.isLinkLocalAddress()
-                    || addr.isSiteLocalAddress() || addr.isMulticastAddress()
-                    || PrivacyEngine.isPrivateOrLocalHost(addr.getHostAddress())) {
-                throw new IOException("HLS host resolves to non-public address");
-            }
-        }
-        InetAddress pinned = resolved[0];
+        InetAddress pinned = PinnedHttpsClient.resolveAndVerifyPublic(host, null);
         HttpsURLConnection c = (HttpsURLConnection) targetUrl.openConnection(Proxy.NO_PROXY);
         SSLSocketFactory baseFactory = HttpsURLConnection.getDefaultSSLSocketFactory();
         c.setSSLSocketFactory(new PinnedHlsSocketFactory(baseFactory, host, pinned));
+        c.setHostnameVerifier(PinnedHttpsClient.strictHostnameVerifier(host));
         c.setInstanceFollowRedirects(false);
         c.setConnectTimeout(CONNECT_TIMEOUT_MS);
         c.setReadTimeout(READ_TIMEOUT_MS);
@@ -66,55 +57,57 @@ final class Hls {
     };
 
     private static final class PinnedHlsSocketFactory extends SSLSocketFactory {
-        private final SSLSocketFactory delegate;
-        private final String expectedHost;
-        private final InetAddress pinnedAddress;
+        private final PinnedHttpsClient.PinnedSslSocketFactory pinnedDelegate;
 
         PinnedHlsSocketFactory(SSLSocketFactory delegate, String expectedHost, InetAddress pinnedAddress) {
-            this.delegate = delegate;
-            this.expectedHost = expectedHost;
-            this.pinnedAddress = pinnedAddress;
+            this.pinnedDelegate = new PinnedHttpsClient.PinnedSslSocketFactory(
+                delegate, expectedHost, pinnedAddress, CONNECT_TIMEOUT_MS);
         }
 
-        @Override public String[] getDefaultCipherSuites() { return delegate.getDefaultCipherSuites(); }
-        @Override public String[] getSupportedCipherSuites() { return delegate.getSupportedCipherSuites(); }
+        private void requireExpectedHost(String host) throws IOException {
+            String expected = pinnedDelegate.expectedHost();
+            if (host == null) throw new IOException("Unexpected HLS host: " + host);
+            String h = host.trim();
+            if (h.endsWith(".")) h = h.substring(0, h.length() - 1);
+            if (h.isEmpty() || h.endsWith(".") || h.contains("..") || !expected.equalsIgnoreCase(h)) {
+                throw new IOException("Unexpected HLS host: " + host);
+            }
+        }
+
+        @Override public String[] getDefaultCipherSuites() { return pinnedDelegate.getDefaultCipherSuites(); }
+        @Override public String[] getSupportedCipherSuites() { return pinnedDelegate.getSupportedCipherSuites(); }
+
+        @Override
+        public Socket createSocket() throws IOException {
+            return pinnedDelegate.createSocket();
+        }
 
         @Override
         public Socket createSocket(Socket s, String host, int port, boolean autoClose) throws IOException {
-            if (!expectedHost.equalsIgnoreCase(host)) throw new IOException("Unexpected HLS host: " + host);
-            return delegate.createSocket(s, expectedHost, port, autoClose);
+            requireExpectedHost(host);
+            return pinnedDelegate.createSocket(s, host, port, autoClose);
         }
 
         @Override
         public Socket createSocket(String host, int port) throws IOException {
-            if (!expectedHost.equalsIgnoreCase(host)) throw new IOException("Unexpected HLS host: " + host);
-            Socket raw = new Socket();
-            raw.connect(new InetSocketAddress(pinnedAddress, port), CONNECT_TIMEOUT_MS);
-            return delegate.createSocket(raw, expectedHost, port, true);
+            requireExpectedHost(host);
+            return pinnedDelegate.createSocket(host, port);
         }
 
         @Override
         public Socket createSocket(String host, int port, InetAddress localHost, int localPort) throws IOException {
-            if (!expectedHost.equalsIgnoreCase(host)) throw new IOException("Unexpected HLS host: " + host);
-            Socket raw = new Socket();
-            raw.bind(new InetSocketAddress(localHost, localPort));
-            raw.connect(new InetSocketAddress(pinnedAddress, port), CONNECT_TIMEOUT_MS);
-            return delegate.createSocket(raw, expectedHost, port, true);
+            requireExpectedHost(host);
+            return pinnedDelegate.createSocket(host, port, localHost, localPort);
         }
 
         @Override
         public Socket createSocket(InetAddress address, int port) throws IOException {
-            Socket raw = new Socket();
-            raw.connect(new InetSocketAddress(pinnedAddress, port), CONNECT_TIMEOUT_MS);
-            return delegate.createSocket(raw, expectedHost, port, true);
+            return pinnedDelegate.createSocket(address, port);
         }
 
         @Override
         public Socket createSocket(InetAddress address, int port, InetAddress localAddress, int localPort) throws IOException {
-            Socket raw = new Socket();
-            raw.bind(new InetSocketAddress(localAddress, localPort));
-            raw.connect(new InetSocketAddress(pinnedAddress, port), CONNECT_TIMEOUT_MS);
-            return delegate.createSocket(raw, expectedHost, port, true);
+            return pinnedDelegate.createSocket(address, port, localAddress, localPort);
         }
     }
 

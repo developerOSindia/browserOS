@@ -1,10 +1,15 @@
 # browserOS Roadmap
 
-- **1.0.0-alpha.1 (Current)**: Unified versioning, `FeatureRegistry`-powered searchable menu, `McpScreen` remote HTTPS tool discovery, Media3 Picture-in-Picture, redirect-loop protection, custom user block rules, declarative v1 extensions + 6 built-ins + `browserOS Hub`, guided `Qwen`/GGUF setup, Privacy Shield dashboard, Onboarding, Help Center, Light/Dark/AMOLED themes.
+- **1.0.0-alpha.1 (Current, `versionCode 11`)**:
+  - Plug-and-play ARM64 in-process `llama.cpp` inference (`llamacpp-kotlin:0.5.3`) with 14 cataloged GGUF models.
+  - Reusable pure-Java agent runtime (`AgentTaskState`, `ToolResult`, `ApprovalRequest` revalidation, `PageObservation` ref binding, universal untrusted-data policy, secret-redacted `AgentAuditLog`, prompt cancellation).
+  - Event-driven WebView navigation waits with agent redirect blocking and DNS checks.
+  - Persistent SQLite-backed `AgentInbox` & `pending_approvals`, `CronBotScheduler` safe read-only HTTPS checks, and permissioned live `WorkflowEngine` execution.
+  - Scam Link Gate, Family / Simple Mode, `MediaSession` background audio, PiP, Video Sniffer, declarative v1 extensions + 6 built-ins + `browserOS Hub`, Light/Dark/AMOLED themes, English/Hindi UI.
+  - Accessible browsing suite: `ReadAloudController` (TTS with sentence highlighting), contextual Page Actions with external provider consent gate, Form Field Guide, caption-gated Video Summary, Accessibility & Comfort settings, Collections/Compare/Checklists, and consent-gated Page Watch.
 - **Next**:
-  - Embedded in-process `llama.cpp` / `LiteRT-LM` JNI runtime (optional downloadable module keeping base APK lightweight).
-  - WorkManager scheduled agents & Website Monitor / RSS digest.
-  - Background audio playback notification / MediaSession service.
-  - Remote GitHub catalog fetching & automated extension ZIP updates with signature verification.
-  - Visual Automation Studio (`browserOS Flow`) and `browserOS Drop` (LocalSend LAN pairing).
-  - Optional WebDAV encrypted backup/sync (never syncing API keys or private history).
+  - Add Android `androidTest` instrumentation fixtures running against local HTTPS mock servers.
+  - Expand `PageObserverExtension` with opt-in accessibility/visual observation for canvas/PDF/iframe pages.
+  - Signed remote GitHub extension & filter catalog updates with verified signatures.
+  - Live `browserOS Drop` LAN sockets and optional encrypted WebDAV sync (excluding secrets/private history).
+  - Optional offline voice AI (`whisper.cpp` / `sherpa-onnx`) and `libzim` / Kiwix archives.

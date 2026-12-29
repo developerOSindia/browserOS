@@ -4,6 +4,7 @@ import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,17 +20,144 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import `in`.devos.browser.BuildConfig
+import `in`.devos.browser.Policy
 import `in`.devos.browser.R
+import `in`.devos.browser.agent.BotTeamPrefs
+import `in`.devos.browser.agent.CronBotScheduler
 import `in`.devos.browser.ai.AiProvider
+import `in`.devos.browser.engine.AccessibilityPrefs
+import `in`.devos.browser.engine.PageWatchStore
 import `in`.devos.browser.monetization.MonetizationManager
+import `in`.devos.browser.privacy.FilterSubscriptionManager
 import `in`.devos.browser.privacy.PrivacyEngine
 import `in`.devos.browser.storage.DevOsDb
+import `in`.devos.browser.storage.ZeroHistoryPolicy
 import `in`.devos.browser.ui.Theme as LegacyTheme
 import java.util.Locale
+
+fun interface PrivacyApplyCallback {
+    fun onApply(shield: Boolean, popupBlock: Boolean, strict: Boolean, allowSite: Boolean)
+}
+
+/**
+ * Action-layer guard ensuring private-mode (guest) screens running in the main process
+ * cannot mutate regular-browsing global privacy settings, blocklists, API keys, or history.
+ */
+object PrivateModeSettingsGuard {
+    @JvmStatic
+    fun canModifyGlobalPreferences(guest: Boolean): Boolean = !guest
+
+    @JvmStatic
+    fun canClearBrowsingData(guest: Boolean): Boolean = !guest
+
+    @JvmStatic
+    fun effectiveAllowSite(guest: Boolean, allowSite: Boolean): Boolean =
+        if (guest) false else allowSite
+
+    @JvmStatic
+    fun setZeroHistoryIfRegular(ctx: Context, guest: Boolean, enabled: Boolean): Boolean {
+        if (guest) return false
+        ZeroHistoryPolicy.setZeroHistory(ctx, enabled)
+        return true
+    }
+
+    @JvmStatic
+    fun wipeAllHistoryIfRegular(ctx: Context, guest: Boolean): Boolean {
+        if (guest) return false
+        ZeroHistoryPolicy.wipeAllHistoryNow(ctx)
+        return true
+    }
+
+    @JvmStatic
+    fun clearBrowsingDataIfRegular(
+        ctx: Context,
+        guest: Boolean,
+        onClearBrowsingData: Runnable
+    ): Boolean {
+        if (guest) return false
+        ZeroHistoryPolicy.wipeAllHistoryNow(ctx)
+        onClearBrowsingData.run()
+        return true
+    }
+
+    @JvmStatic
+    fun clearAiKeysIfRegular(ctx: Context, guest: Boolean): Boolean {
+        if (guest) return false
+        AiProvider(ctx, false).clearAllKeys()
+        return true
+    }
+
+    @JvmStatic
+    fun updateSiteProtectionIfRegular(
+        guest: Boolean,
+        host: String,
+        level: FilterSubscriptionManager.ProtectionLevel
+    ): Boolean {
+        if (guest || host.isBlank()) return false
+        Policy.subscriptions().setSiteProtection(host, level)
+        return true
+    }
+
+    @JvmStatic
+    fun addCustomBlockDomainIfRegular(ctx: Context, guest: Boolean, rawDomain: String): Boolean {
+        if (guest) return false
+        val d = rawDomain.trim().lowercase(Locale.ROOT)
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .substringBefore("/")
+        if (!Policy.isValidBlockDomain(d)) return false
+        Policy.addUserBlockDomain(d)
+        val customPrefs = ctx.getSharedPreferences("devos_custom_blocklist", Context.MODE_PRIVATE)
+        val next = (customPrefs.getStringSet("domains", emptySet()) ?: emptySet()).toMutableSet()
+        next.add(d)
+        customPrefs.edit().putStringSet("domains", next).apply()
+        return true
+    }
+
+    @JvmStatic
+    fun removeCustomBlockDomainIfRegular(ctx: Context, guest: Boolean, domain: String): Boolean {
+        if (guest) return false
+        Policy.removeUserBlockDomain(domain)
+        val customPrefs = ctx.getSharedPreferences("devos_custom_blocklist", Context.MODE_PRIVATE)
+        val next = (customPrefs.getStringSet("domains", emptySet()) ?: emptySet()).toMutableSet()
+        next.remove(domain)
+        customPrefs.edit().putStringSet("domains", next).apply()
+        return true
+    }
+
+    @JvmStatic
+    fun applyPrivacyShieldChanges(
+        ctx: Context,
+        guest: Boolean,
+        noHistory: Boolean,
+        currentHost: String,
+        shield: Boolean,
+        popupBlock: Boolean,
+        strict: Boolean,
+        allowSite: Boolean,
+        onApply: PrivacyApplyCallback
+    ): Boolean {
+        val effectiveAllow = effectiveAllowSite(guest, allowSite)
+        val updatedGlobal = setZeroHistoryIfRegular(ctx, guest, noHistory)
+        if (currentHost.isNotBlank()) {
+            val nextLevel = when {
+                effectiveAllow || !shield -> FilterSubscriptionManager.ProtectionLevel.OFF
+                strict -> FilterSubscriptionManager.ProtectionLevel.STRICT
+                else -> FilterSubscriptionManager.ProtectionLevel.BALANCED
+            }
+            updateSiteProtectionIfRegular(guest, currentHost, nextLevel)
+        }
+        onApply.onApply(shield, popupBlock, strict, effectiveAllow)
+        return updatedGlobal
+    }
+}
 
 @Composable
 fun SettingsComposeScreen(
@@ -55,8 +183,16 @@ fun SettingsComposeScreen(
     var simpleMode by remember { mutableStateOf(bp.getBoolean("simple_mode", false)) }
     var stripParams by remember { mutableStateOf(bp.getBoolean("strip_tracking", true)) }
     var persistTabs by remember { mutableStateOf(bp.getBoolean("persist_tabs", true)) }
-    var noHistory by remember { mutableStateOf(appPrefs.getBoolean("no_history_tracking", true)) }
+    var noHistory by remember(guest) {
+        mutableStateOf(if (guest) true else appPrefs.getBoolean("no_history_tracking", true))
+    }
     var dataSaver by remember { mutableStateOf(appPrefs.getBoolean("data_saver", false)) }
+    var textZoomPct by remember { mutableIntStateOf(appPrefs.getInt("text_zoom", 100)) }
+    var highContrast by remember { mutableStateOf(bp.getBoolean("high_contrast", false)) }
+    var extraSpacing by remember { mutableStateOf(bp.getBoolean("extra_spacing", false)) }
+    var reducedMotion by remember { mutableStateOf(bp.getBoolean("reduced_motion", false)) }
+    var activeProfile by remember { mutableStateOf(bp.getString("active_profile", "personal") ?: "personal") }
+    var showProfilePicker by remember { mutableStateOf(false) }
 
     var showEnginePicker by remember { mutableStateOf(false) }
     var confirmClearKeys by remember { mutableStateOf(false) }
@@ -69,7 +205,11 @@ fun SettingsComposeScreen(
         Column(modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             ComposeTopBar(
                 title = t("Settings", "सेटिंग्स"),
-                subtitle = t("Themes, privacy, search & storage", "थीम, गोपनीयता, सर्च व स्टोरेज"),
+                subtitle = if (guest) {
+                    t("Private session · Global settings are read-only", "निजी सत्र · वैश्विक सेटिंग्स केवल पढ़ने योग्य")
+                } else {
+                    t("Themes, privacy, search & storage", "थीम, गोपनीयता, सर्च व स्टोरेज")
+                },
                 onBack = onBack
             )
 
@@ -109,65 +249,100 @@ fun SettingsComposeScreen(
                 if (matches("theme appearance amoled dark light accent color")) {
                     item {
                         SectionLabel(t("Appearance", "रूप और रंग"))
-                        GlassCard {
-                            Text(
-                                text = t("Theme", "थीम"),
-                                color = c.text,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            val themeLabels = listOf(
-                                t("AMOLED", "AMOLED"),
-                                t("Dark", "डार्क"),
-                                t("Light", "लाइट")
-                            )
-                            val themeModes = listOf(
-                                LegacyTheme.MODE_AMOLED,
-                                LegacyTheme.MODE_DARK,
-                                LegacyTheme.MODE_LIGHT
-                            )
-                            AppleSegmentedControl(
-                                options = themeLabels,
-                                selectedIndex = themeModes.indexOf(themeMode).coerceAtLeast(0),
-                                onSelect = { idx -> onThemeChanged(themeModes[idx], accentIdx) },
-                                height = 44.dp
-                            )
+                        if (guest) {
+                            GlassCard {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TintedIconBadge(R.drawable.shield, BrandPalette.Cyan)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = t("Theme & Accent Color", "थीम और मुख्य रंग"),
+                                            color = c.text,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = t(
+                                                "Global appearance settings are managed in regular mode.",
+                                                "वैश्विक थीम सेटिंग्स सामान्य मोड में प्रबंधित होती हैं।"
+                                            ),
+                                            color = c.textMuted,
+                                            fontSize = 12.sp,
+                                            lineHeight = 16.sp
+                                        )
+                                    }
+                                    StatusPill(t("Read-only", "केवल पढ़ें"), BrandPalette.Cyan)
+                                }
+                            }
+                        } else {
+                            GlassCard {
+                                Text(
+                                    text = t("Theme", "थीम"),
+                                    color = c.text,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                val themeLabels = listOf(
+                                    t("AMOLED", "AMOLED"),
+                                    t("Dark", "डार्क"),
+                                    t("Light", "लाइट")
+                                )
+                                val themeModes = listOf(
+                                    LegacyTheme.MODE_AMOLED,
+                                    LegacyTheme.MODE_DARK,
+                                    LegacyTheme.MODE_LIGHT
+                                )
+                                AppleSegmentedControl(
+                                    options = themeLabels,
+                                    selectedIndex = themeModes.indexOf(themeMode).coerceAtLeast(0),
+                                    onSelect = { idx ->
+                                        if (PrivateModeSettingsGuard.canModifyGlobalPreferences(guest)) {
+                                            onThemeChanged(themeModes[idx], accentIdx)
+                                        }
+                                    },
+                                    height = 44.dp
+                                )
 
-                            Spacer(Modifier.height(16.dp))
-                            Text(
-                                text = t("Accent Color", "मुख्य रंग"),
-                                color = c.text,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                BrandPalette.Accents.forEachIndexed { idx, swatch ->
-                                    val sel = accentIdx == idx
-                                    Box(
-                                        modifier = Modifier
-                                            .size(40.dp)
-                                            .clip(CircleShape)
-                                            .background(swatch)
-                                            .border(
-                                                width = if (sel) 3.dp else 1.dp,
-                                                color = if (sel) c.text else Color.Transparent,
-                                                shape = CircleShape
-                                            )
-                                            .clickable { onThemeChanged(themeMode, idx) }
+                                Spacer(Modifier.height(16.dp))
+                                Text(
+                                    text = t("Accent Color", "मुख्य रंग"),
+                                    color = c.text,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    BrandPalette.Accents.forEachIndexed { idx, swatch ->
+                                        val sel = accentIdx == idx
+                                        Box(
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clip(CircleShape)
+                                                .background(swatch)
+                                                .border(
+                                                    width = if (sel) 3.dp else 1.dp,
+                                                    color = if (sel) c.text else Color.Transparent,
+                                                    shape = CircleShape
+                                                )
+                                                .clickable {
+                                                    if (PrivateModeSettingsGuard.canModifyGlobalPreferences(guest)) {
+                                                        onThemeChanged(themeMode, idx)
+                                                    }
+                                                }
+                                        )
+                                    }
+                                    Spacer(Modifier.weight(1f))
+                                    Text(
+                                        text = (if (hindi) BrandPalette.AccentNamesHi else BrandPalette.AccentNamesEn)[accentIdx.coerceIn(0, 3)],
+                                        color = c.textMuted,
+                                        fontSize = 12.sp
                                     )
                                 }
-                                Spacer(Modifier.weight(1f))
-                                Text(
-                                    text = (if (hindi) BrandPalette.AccentNamesHi else BrandPalette.AccentNamesEn)[accentIdx.coerceIn(0, 3)],
-                                    color = c.textMuted,
-                                    fontSize = 12.sp
-                                )
                             }
                         }
                     }
@@ -179,7 +354,7 @@ fun SettingsComposeScreen(
                     val engineName = if (isCustom) t("Custom Engine", "कस्टम इंजन") else PrivacyEngine.SEARCH_ENGINES[safeIdx][0]
                     item {
                         SectionLabel(t("Browsing", "ब्राउज़िंग"))
-                        GlassCard(onClick = { showEnginePicker = true }) {
+                        GlassCard(onClick = if (!guest) ({ showEnginePicker = true }) else null) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 TintedIconBadge(R.drawable.search, BrandPalette.Orange)
                                 Spacer(Modifier.width(12.dp))
@@ -187,7 +362,10 @@ fun SettingsComposeScreen(
                                     Text(t("Search Engine", "सर्च इंजन"), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                                     Text(if (isCustom) customEngine else engineName, color = c.textMuted, fontSize = 12.sp, maxLines = 1)
                                 }
-                                StatusPill(t("Change", "बदलें"), BrandPalette.Cyan)
+                                StatusPill(
+                                    if (guest) t("Read-only", "केवल पढ़ें") else t("Change", "बदलें"),
+                                    BrandPalette.Cyan
+                                )
                             }
                         }
                     }
@@ -199,11 +377,15 @@ fun SettingsComposeScreen(
                             iconRes = R.drawable.globe,
                             iconColor = BrandPalette.Orange,
                             title = t("Bottom Address Bar", "नीचे एड्रेस बार"),
-                            subtitle = t("Easier one-handed thumb reach while browsing", "एक हाथ से आसान ब्राउज़िंग"),
+                            subtitle = if (guest) t("Managed in regular mode", "सामान्य मोड में प्रबंधित")
+                                       else t("Easier one-handed thumb reach while browsing", "एक हाथ से आसान ब्राउज़िंग"),
                             checked = bottomOmnibar,
+                            enabled = !guest,
                             onCheckedChange = {
-                                bottomOmnibar = it
-                                bp.edit().putBoolean("bottom_omnibar", it).apply()
+                                if (PrivateModeSettingsGuard.canModifyGlobalPreferences(guest)) {
+                                    bottomOmnibar = it
+                                    bp.edit().putBoolean("bottom_omnibar", it).apply()
+                                }
                             }
                         )
                     }
@@ -215,13 +397,161 @@ fun SettingsComposeScreen(
                             iconRes = R.drawable.shield,
                             iconColor = BrandPalette.Emerald,
                             title = t("Simple / Family Mode", "सरल / परिवार मोड"),
-                            subtitle = t("Calm 4-tile home screen with Check a Link & My Drive (ideal for parents)", "माता-पिता के लिए सरल 4-बटन होम स्क्रीन और लिंक जाँच"),
+                            subtitle = if (guest) {
+                                t("Managed in regular mode", "सामान्य मोड में प्रबंधित")
+                            } else {
+                                t(
+                                    "Calm 4-tile home screen with larger buttons & Check a Link. Reversible anytime; does not act as device-level parental blocking.",
+                                    "बड़े बटन व लिंक जाँच के साथ सरल होम स्क्रीन। कभी भी बदल सकते हैं; यह अभिभावकीय लॉक नहीं है।"
+                                )
+                            },
                             checked = simpleMode,
+                            enabled = !guest,
                             onCheckedChange = {
-                                simpleMode = it
-                                bp.edit().putBoolean("simple_mode", it).apply()
+                                if (PrivateModeSettingsGuard.canModifyGlobalPreferences(guest)) {
+                                    simpleMode = it
+                                    bp.edit().putBoolean("simple_mode", it).apply()
+                                }
                             }
                         )
+                    }
+                }
+
+                if (matches("accessibility text size zoom font contrast spacing reduced motion animation reading comfort")) {
+                    item {
+                        SectionLabel(t("Accessibility & Reading Comfort", "सुगम्यता व पठन सुविधा"))
+                        GlassCard {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    t("Webpage Text Size", "वेबपेज अक्षर आकार"),
+                                    color = c.text,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                StatusPill("$textZoomPct%", BrandPalette.Cyan)
+                            }
+                            Slider(
+                                value = textZoomPct.toFloat(),
+                                onValueChange = {
+                                    if (PrivateModeSettingsGuard.canModifyGlobalPreferences(guest)) {
+                                        val snapped = ((it / 5f).toInt() * 5).coerceIn(85, 180)
+                                        textZoomPct = snapped
+                                        appPrefs.edit().putInt("text_zoom", snapped).apply()
+                                    }
+                                },
+                                enabled = !guest,
+                                valueRange = 85f..180f,
+                                steps = 18
+                            )
+                            Text(
+                                t("Applied to browser tabs & Reader Mode (85%–180%).", "ब्राउज़र टैब व रीडर मोड पर लागू।"),
+                                color = c.textMuted,
+                                fontSize = 11.5.sp
+                            )
+                        }
+                    }
+                    item {
+                        ToggleRowCard(
+                            iconRes = R.drawable.shield,
+                            iconColor = BrandPalette.Cyan,
+                            title = t("High Contrast Borders & Text", "उच्च कॉन्ट्रास्ट"),
+                            subtitle = if (guest) t("Managed in regular mode", "सामान्य मोड में प्रबंधित")
+                                       else t("Stronger contrast in Reader Mode and labels without relying on color alone", "स्पष्ट रंग व बॉर्डर"),
+                            checked = highContrast,
+                            enabled = !guest,
+                            onCheckedChange = {
+                                if (PrivateModeSettingsGuard.canModifyGlobalPreferences(guest)) {
+                                    highContrast = it
+                                    bp.edit().putBoolean("high_contrast", it).apply()
+                                }
+                            }
+                        )
+                    }
+                    item {
+                        ToggleRowCard(
+                            iconRes = R.drawable.book,
+                            iconColor = BrandPalette.Orange,
+                            title = t("Extra Line & Word Spacing", "अधिक लाइन अंतराल"),
+                            subtitle = if (guest) t("Managed in regular mode", "सामान्य मोड में प्रबंधित")
+                                       else t("Roomier reading layout inside Reader Mode", "रीडर मोड में पढ़ने में आसानी"),
+                            checked = extraSpacing,
+                            enabled = !guest,
+                            onCheckedChange = {
+                                if (PrivateModeSettingsGuard.canModifyGlobalPreferences(guest)) {
+                                    extraSpacing = it
+                                    bp.edit().putBoolean("extra_spacing", it).apply()
+                                }
+                            }
+                        )
+                    }
+                    item {
+                        ToggleRowCard(
+                            iconRes = R.drawable.reload,
+                            iconColor = BrandPalette.Emerald,
+                            title = t("Reduce Motion & Animations", "कम एनीमेशन"),
+                            subtitle = if (guest) t("Managed in regular mode", "सामान्य मोड में प्रबंधित")
+                                       else t("Turns off entrance slides & pulses (also respects Android Reduce Motion)", "एनीमेशन कम करता है"),
+                            checked = reducedMotion,
+                            enabled = !guest,
+                            onCheckedChange = {
+                                if (PrivateModeSettingsGuard.canModifyGlobalPreferences(guest)) {
+                                    reducedMotion = it
+                                    bp.edit().putBoolean("reduced_motion", it).apply()
+                                }
+                            }
+                        )
+                    }
+                }
+
+                if (matches("profile personal work research study family export preferences")) {
+                    item {
+                        SectionLabel(t("Profiles & Preferences", "प्रोफ़ाइल व प्राथमिकताएँ"))
+                        GlassCard(onClick = if (!guest) ({ showProfilePicker = true }) else null) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TintedIconBadge(R.drawable.globe, BrandPalette.Cyan)
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(t("Active Profile", "सक्रिय प्रोफ़ाइल"), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        if (guest) {
+                                            t("Isolated private session. Regular profiles live in regular mode.", "अलग निजी सत्र। नियमित प्रोफ़ाइल सामान्य मोड में रहते हैं।")
+                                        } else {
+                                            AccessibilityPrefs.profileDisclosure(activeProfile)
+                                        },
+                                        color = c.textMuted,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                }
+                                StatusPill(
+                                    if (guest) t("PRIVATE", "निजी") else activeProfile.uppercase(Locale.ROOT),
+                                    if (guest) BrandPalette.Cyan else BrandPalette.Orange
+                                )
+                            }
+                        }
+                    }
+                    if (!guest) {
+                        item {
+                            GlassCard(onClick = {
+                                val prefsObj = AccessibilityPrefs(
+                                    textZoomPct, highContrast, extraSpacing, reducedMotion,
+                                    0, 1.0f, "", simpleMode, dataSaver, activeProfile
+                                )
+                                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                cm?.setPrimaryClip(android.content.ClipData.newPlainText("browserOS Preferences", prefsObj.exportSummaryText()))
+                                Toast.makeText(ctx, t("Preferences copied (no secrets included)", "प्राथमिकताएँ कॉपी हुईं"), Toast.LENGTH_SHORT).show()
+                            }) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TintedIconBadge(R.drawable.download, BrandPalette.Emerald)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(t("Export Saved Preferences", "प्राथमिकताएँ निर्यात करें"), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(t("Copies non-sensitive reading, accessibility & profile settings", "बिना किसी पासवर्ड या कुंजी के"), color = c.textMuted, fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -231,11 +561,15 @@ fun SettingsComposeScreen(
                             iconRes = R.drawable.download,
                             iconColor = BrandPalette.Emerald,
                             title = t("Data Saver (No Images)", "डेटा सेवर (बिना इमेज)"),
-                            subtitle = t("UC-style fast browsing by blocking images", "तेज़ ब्राउज़िंग व डेटा बचत"),
+                            subtitle = if (guest) t("Managed in regular mode", "सामान्य मोड में प्रबंधित")
+                                       else t("Browse faster by blocking images", "तेज़ ब्राउज़िंग व डेटा बचत"),
                             checked = dataSaver,
+                            enabled = !guest,
                             onCheckedChange = {
-                                dataSaver = it
-                                appPrefs.edit().putBoolean("data_saver", it).apply()
+                                if (PrivateModeSettingsGuard.canModifyGlobalPreferences(guest)) {
+                                    dataSaver = it
+                                    appPrefs.edit().putBoolean("data_saver", it).apply()
+                                }
                             }
                         )
                     }
@@ -244,33 +578,64 @@ fun SettingsComposeScreen(
                 if (matches("history tracking zero logs privacy strip params restore tabs")) {
                     item {
                         SectionLabel(t("Privacy & Zero Tracking", "गोपनीयता व सुरक्षा"))
-                        ToggleRowCard(
-                            iconRes = R.drawable.shield,
-                            iconColor = BrandPalette.Emerald,
-                            title = t("No History Tracking (Zero Logs)", "इतिहास ट्रैकिंग बंद रखें"),
-                            subtitle = t("Never store browsing history, closed tabs, or watch positions", "कोई इतिहास या वॉच लॉग नहीं सहेजा जाता"),
-                            checked = noHistory,
-                            onCheckedChange = {
-                                noHistory = it
-                                appPrefs.edit().putBoolean("no_history_tracking", it).apply()
-                                if (it) {
-                                    DevOsDb.get(ctx).clearHistory()
-                                    DevOsDb.get(ctx).replaceTabs(emptyList())
-                                    ctx.getSharedPreferences("player_positions", Context.MODE_PRIVATE).edit().clear().apply()
+                        if (guest) {
+                            GlassCard(
+                                borderColor = BrandPalette.Cyan.copy(alpha = 0.45f),
+                                backgroundColor = BrandPalette.Cyan.copy(alpha = if (c.isDark) 0.10f else 0.07f)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TintedIconBadge(R.drawable.private_mode, BrandPalette.Cyan)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            t("Private Session Is Ephemeral", "निजी सत्र अस्थायी है"),
+                                            color = c.text,
+                                            fontSize = 14.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            t(
+                                                "Private mode runs in an isolated process and clears its own cookies, cache, and history on exit. Global regular-browsing Zero Logs settings live in regular mode so private sessions cannot change or wipe regular data.",
+                                                "निजी मोड अलग प्रक्रिया में चलता है और बंद होने पर अपनी कुकीज़, कैश व इतिहास हटा देता है। नियमित ब्राउज़िंग की ज़ीरो लॉग सेटिंग्स सामान्य मोड में प्रबंधित होती हैं ताकि निजी सत्र आपका नियमित डेटा न बदल या मिटा सके।"
+                                            ),
+                                            color = c.textMuted,
+                                            fontSize = 12.sp,
+                                            lineHeight = 16.sp
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    StatusPill(t("EPHEMERAL", "अस्थायी"), BrandPalette.Cyan)
                                 }
                             }
-                        )
+                        } else {
+                            ToggleRowCard(
+                                iconRes = R.drawable.shield,
+                                iconColor = BrandPalette.Emerald,
+                                title = t("No History Tracking (Zero Logs)", "इतिहास ट्रैकिंग बंद रखें"),
+                                subtitle = t("Never store browsing history, closed tabs, or watch positions", "कोई इतिहास या वॉच लॉग नहीं सहेजा जाता"),
+                                checked = noHistory,
+                                onCheckedChange = {
+                                    if (PrivateModeSettingsGuard.setZeroHistoryIfRegular(ctx, guest, it)) {
+                                        noHistory = it
+                                    }
+                                }
+                            )
+                        }
                     }
                     item {
                         ToggleRowCard(
                             iconRes = R.drawable.globe,
                             iconColor = BrandPalette.Cyan,
                             title = t("Strip Tracking Parameters", "ट्रैकिंग पैरामीटर हटाएँ"),
-                            subtitle = t("Removes utm_*, fbclid, gclid from URLs automatically", "लिंक से ट्रैकिंग पैरामीटर हटाता है"),
+                            subtitle = if (guest) t("Global preference managed in regular mode", "वैश्विक सेटिंग सामान्य मोड में प्रबंधित")
+                                       else t("Removes utm_*, fbclid, gclid from URLs automatically", "लिंक से ट्रैकिंग पैरामीटर हटाता है"),
                             checked = stripParams,
+                            enabled = !guest,
                             onCheckedChange = {
-                                stripParams = it
-                                bp.edit().putBoolean("strip_tracking", it).apply()
+                                if (PrivateModeSettingsGuard.canModifyGlobalPreferences(guest)) {
+                                    stripParams = it
+                                    bp.edit().putBoolean("strip_tracking", it).apply()
+                                }
                             }
                         )
                     }
@@ -279,13 +644,18 @@ fun SettingsComposeScreen(
                             iconRes = R.drawable.reload,
                             iconColor = BrandPalette.Orange,
                             title = t("Restore Tabs on Startup", "स्टार्टअप पर टैब वापस लाएँ"),
-                            subtitle = if (noHistory) t("Paused while No History Tracking is ON", "जीरो लॉग चालू होने पर बंद")
-                                       else t("Reopen previous session tabs lazily", "पिछले टैब सुरक्षित रखें"),
-                            checked = persistTabs && !noHistory,
-                            enabled = !noHistory,
+                            subtitle = when {
+                                guest -> t("Disabled in private mode; managed in regular mode", "निजी मोड में बंद; सामान्य मोड में प्रबंधित")
+                                noHistory -> t("Paused while No History Tracking is ON", "जीरो लॉग चालू होने पर बंद")
+                                else -> t("Reopen previous session tabs lazily", "पिछले टैब सुरक्षित रखें")
+                            },
+                            checked = !guest && persistTabs && !noHistory,
+                            enabled = !guest && !noHistory,
                             onCheckedChange = {
-                                persistTabs = it
-                                bp.edit().putBoolean("persist_tabs", it).apply()
+                                if (PrivateModeSettingsGuard.canModifyGlobalPreferences(guest)) {
+                                    persistTabs = it
+                                    bp.edit().putBoolean("persist_tabs", it).apply()
+                                }
                             }
                         )
                     }
@@ -311,7 +681,33 @@ fun SettingsComposeScreen(
                         }
                     }
 
-                    if (!guest) {
+                    if (guest) {
+                        item {
+                            GlassCard {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TintedIconBadge(R.drawable.lock, BrandPalette.Cyan)
+                                    Spacer(Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            t("Regular Data Cleanup Unavailable", "नियमित डेटा सफ़ाई उपलब्ध नहीं"),
+                                            color = c.text,
+                                            fontSize = 14.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            t(
+                                                "Closing this private session clears its isolated cookies, cache, and history. Clearing regular browsing data or saved AI API keys is only available in regular mode.",
+                                                "यह निजी सत्र बंद करने पर इसकी अलग कुकीज़, कैश व इतिहास मिट जाता है। नियमित डेटा या AI कुंजियाँ केवल सामान्य मोड से साफ़ की जा सकती हैं।"
+                                            ),
+                                            color = c.textMuted,
+                                            fontSize = 12.sp,
+                                            lineHeight = 16.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
                         item {
                             GlassCard(onClick = { confirmClearKeys = true }) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -344,12 +740,33 @@ fun SettingsComposeScreen(
                         SectionLabel(t("About browserOS", "browserOS के बारे में"))
                         GlassCard {
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                Image(
+                                    painter = painterResource(R.drawable.browseros_icon),
+                                    contentDescription = "browserOS",
+                                    modifier = Modifier.size(44.dp)
+                                )
+                                Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("browserOS ${BuildConfig.VERSION_NAME}", color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        buildAnnotatedString {
+                                            withStyle(SpanStyle(color = if (c.isDark) Color.White else Color(0xFF26162A))) { append("browser") }
+                                            withStyle(SpanStyle(color = if (c.isDark) Color(0xFFFF873D) else c.orangeText)) { append("OS") }
+                                        },
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        "v${BuildConfig.VERSION_NAME} · ${t("A more helpful way to browse", "ब्राउज़ करने का एक बेहतर तरीका")}",
+                                        color = c.textMuted,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 16.sp
+                                    )
                                     Text(
                                         MonetizationManager.statusSummary(ctx, hindi),
                                         color = c.textMuted,
-                                        fontSize = 12.sp
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 16.sp
                                     )
                                 }
                                 StatusPill(t("Free", "मुफ़्त"), BrandPalette.Emerald)
@@ -362,7 +779,50 @@ fun SettingsComposeScreen(
         }
     }
 
-    if (showEnginePicker) {
+    if (!guest && showProfilePicker) {
+        val options = listOf("personal", "work", "research", "study", "family")
+        AlertDialog(
+            onDismissRequest = { showProfilePicker = false },
+            containerColor = c.surfaceElevated,
+            title = { Text(t("Select Profile", "प्रोफ़ाइल चुनें"), color = c.text, fontWeight = FontWeight.Bold) },
+            text = {
+                ScrollableDialogBody {
+                    Text(
+                        t(
+                            "Profiles separate bookmarks, notes, and reading preferences logically. Android WebView shares cookies across non-private profiles — use Private Mode for isolated sessions.",
+                            "प्रोफ़ाइल बुकमार्क व प्राथमिकताओं को अलग रखते हैं। Android WebView कुकीज़ साझा करता है; अलग सत्र के लिए निजी मोड उपयोग करें।"
+                        ),
+                        color = c.textMuted,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
+                    )
+                    options.forEach { pid ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    activeProfile = pid
+                                    bp.edit().putString("active_profile", pid).apply()
+                                    showProfilePicker = false
+                                }
+                                .padding(vertical = 8.dp, horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(selected = activeProfile == pid, onClick = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(pid.replaceFirstChar { it.uppercaseChar() }, color = c.text, fontSize = 14.5.sp)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showProfilePicker = false }) { Text(t("Close", "बंद करें"), color = c.accent) }
+            }
+        )
+    }
+
+    if (!guest && showEnginePicker) {
         var draftCustom by remember { mutableStateOf(customEngine) }
         var customError by remember { mutableStateOf("") }
         AlertDialog(
@@ -427,7 +887,7 @@ fun SettingsComposeScreen(
         )
     }
 
-    if (confirmClearKeys) {
+    if (!guest && confirmClearKeys) {
         AlertDialog(
             onDismissRequest = { confirmClearKeys = false },
             containerColor = c.surfaceElevated,
@@ -440,15 +900,16 @@ fun SettingsComposeScreen(
             dismissButton = { TextButton(onClick = { confirmClearKeys = false }) { Text(t("Cancel", "रद्द करें"), color = c.textMuted) } },
             confirmButton = {
                 TextButton(onClick = {
-                    AiProvider(ctx, false).clearAllKeys()
-                    Toast.makeText(ctx, t("API keys cleared", "कुंजियाँ हटाई गईं"), Toast.LENGTH_SHORT).show()
+                    if (PrivateModeSettingsGuard.clearAiKeysIfRegular(ctx, guest)) {
+                        Toast.makeText(ctx, t("API keys cleared", "कुंजियाँ हटाई गईं"), Toast.LENGTH_SHORT).show()
+                    }
                     confirmClearKeys = false
                 }) { Text(t("Clear", "हटाएँ"), color = BrandPalette.Red, fontWeight = FontWeight.Bold) }
             }
         )
     }
 
-    if (confirmClearData) {
+    if (!guest && confirmClearData) {
         AlertDialog(
             onDismissRequest = { confirmClearData = false },
             containerColor = c.surfaceElevated,
@@ -461,10 +922,9 @@ fun SettingsComposeScreen(
             dismissButton = { TextButton(onClick = { confirmClearData = false }) { Text(t("Cancel", "रद्द करें"), color = c.textMuted) } },
             confirmButton = {
                 TextButton(onClick = {
-                    DevOsDb.get(ctx).clearAllBrowsingData()
-                    ctx.getSharedPreferences("player_positions", Context.MODE_PRIVATE).edit().clear().apply()
-                    onClearBrowsingData()
-                    Toast.makeText(ctx, t("Browsing data cleared", "डेटा साफ़ हो गया"), Toast.LENGTH_SHORT).show()
+                    if (PrivateModeSettingsGuard.clearBrowsingDataIfRegular(ctx, guest, Runnable { onClearBrowsingData() })) {
+                        Toast.makeText(ctx, t("Browsing data cleared", "डेटा साफ़ हो गया"), Toast.LENGTH_SHORT).show()
+                    }
                     confirmClearData = false
                 }) { Text(t("Clear", "साफ़ करें"), color = BrandPalette.Red, fontWeight = FontWeight.Bold) }
             }
@@ -507,7 +967,7 @@ fun ToggleRowCard(
             Spacer(Modifier.width(8.dp))
             Switch(
                 checked = checked,
-                onCheckedChange = onCheckedChange,
+                onCheckedChange = { if (enabled) onCheckedChange(it) },
                 enabled = enabled,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,

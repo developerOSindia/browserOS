@@ -164,6 +164,12 @@ public final class AgentActionParser {
         }
 
         if (turn == 1) {
+            if (memory != null && memory.visitedUrls().isEmpty() && !memory.stepHistory().isEmpty()) {
+                String last = memory.stepHistory().get(memory.stepHistory().size() - 1);
+                if (last.startsWith("search_web(") && hasPage) {
+                    return AgentAction.call("read_page", Collections.emptyMap(), "Read loaded search results");
+                }
+            }
             if (hasPage && containsAny(g, "compare", "tabs") && openTabCount > 0) {
                 return AgentAction.call("compare_pages", Collections.emptyMap(), "Compare open tabs and citations");
             }

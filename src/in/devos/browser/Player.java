@@ -1678,7 +1678,7 @@ final class Player {
     }
 
     long loadSavedPosition() {
-        if (b.guest || b.noHistoryTracking) return 0;
+        if (b.guest || in.devos.browser.storage.ZeroHistoryPolicy.isZeroHistory(b)) return 0;
         String key = positionKey();
         if (key == null) return 0;
         String raw = b.getSharedPreferences(POS_PREFS, 0).getString(key, null);
@@ -1691,37 +1691,41 @@ final class Player {
     }
 
     void savePosition() {
-        if (b.guest || b.noHistoryTracking || engine.isCurrentMediaItemLive()) return;
+        if (b.guest || engine.isCurrentMediaItemLive()) return;
         String key = positionKey();
         long dur = validDuration();
         long pos = Math.max(0, engine.getCurrentPosition());
         if (key == null || dur < MIN_RESUME_DURATION_MS) return;
-        SharedPreferences prefs = b.getSharedPreferences(POS_PREFS, 0);
-        if (pos < MIN_RESUME_POS_MS || pos > dur * 0.92) {
-            prefs.edit().remove(key).apply();
-            return;
-        }
-        SharedPreferences.Editor editor = prefs.edit();
-        Map<String, ?> all = prefs.getAll();
-        if (all.size() >= MAX_SAVED_POSITIONS && !all.containsKey(key)) {
-            String oldestKey = null;
-            long oldestTs = Long.MAX_VALUE;
-            for (Map.Entry<String, ?> e : all.entrySet()) {
-                String[] parts = String.valueOf(e.getValue()).split(":");
-                long ts = parts.length > 1 ? parseLong(parts[1]) : 0;
-                if (ts < oldestTs) { oldestTs = ts; oldestKey = e.getKey(); }
+        in.devos.browser.storage.ZeroHistoryPolicy.runIfHistoryAllowed(b, () -> {
+            SharedPreferences prefs = b.getSharedPreferences(POS_PREFS, 0);
+            if (pos < MIN_RESUME_POS_MS || pos > dur * 0.92) {
+                prefs.edit().remove(key).commit();
+                return;
             }
-            if (oldestKey != null) editor.remove(oldestKey);
-        }
-        editor.putString(key, pos + ":" + System.currentTimeMillis()).apply();
+            SharedPreferences.Editor editor = prefs.edit();
+            Map<String, ?> all = prefs.getAll();
+            if (all.size() >= MAX_SAVED_POSITIONS && !all.containsKey(key)) {
+                String oldestKey = null;
+                long oldestTs = Long.MAX_VALUE;
+                for (Map.Entry<String, ?> e : all.entrySet()) {
+                    String[] parts = String.valueOf(e.getValue()).split(":");
+                    long ts = parts.length > 1 ? parseLong(parts[1]) : 0;
+                    if (ts < oldestTs) { oldestTs = ts; oldestKey = e.getKey(); }
+                }
+                if (oldestKey != null) editor.remove(oldestKey);
+            }
+            editor.putString(key, pos + ":" + System.currentTimeMillis()).commit();
+        });
     }
 
     void clearPosition() {
-        if (b.guest || b.noHistoryTracking) return;
+        if (b.guest) return;
         String key = positionKey();
         if (key == null) return;
-        SharedPreferences prefs = b.getSharedPreferences(POS_PREFS, 0);
-        if (prefs.contains(key)) prefs.edit().remove(key).apply();
+        in.devos.browser.privacy.ZeroHistoryCoordinator.SHARED.runExclusive(() -> {
+            SharedPreferences prefs = b.getSharedPreferences(POS_PREFS, 0);
+            if (prefs.contains(key)) prefs.edit().remove(key).commit();
+        });
     }
 
     static long parseLong(String s) {

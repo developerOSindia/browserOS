@@ -59,7 +59,7 @@ fun HelpCenterComposeScreen(
         HelpTopic(
             R.drawable.play,
             BrandPalette.Red,
-            t("4. UC-Style Video Player & Fast Downloads", "4. वीडियो प्लेयर व तेज़ डाउनलोड"),
+            t("4. Video Player & Fast Downloads", "4. वीडियो प्लेयर व तेज़ डाउनलोड"),
             t(
                 "Tap ▶ Player over web videos for swipe brightness/volume, double-tap ±10s, hold for 2× speed, A–B loop, sleep timer, auto-rotate, background audio, and .srt/.vtt subtitles. Save videos offline with 6 parallel threads.",
                 "▶ प्लेयर दबाएँ — जेस्चर, गति, A–B लूप, स्लीप टाइमर, ऑटो-रोटेट, बैकग्राउंड ऑडियो और 6-थ्रेड डाउनलोड।"

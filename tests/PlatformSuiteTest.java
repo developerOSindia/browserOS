@@ -133,7 +133,7 @@ public final class PlatformSuiteTest {
 
         WorkflowEngine.Workflow tpl = WorkflowEngine.builtInTemplates().get(2); // includes approval step
         WorkflowEngine.RunResult dry = engine.run(tpl, true, true, null);
-        check(dry.ok && dry.dryRun && dry.status == WorkflowEngine.RunResult.Status.SIMULATED && dry.trace.size() == 2,
+        check(dry.ok && dry.dryRun && dry.status == WorkflowEngine.RunResult.Status.SIMULATED && dry.trace.size() == tpl.steps.size(),
                 "dry run reports SIMULATED");
 
         WorkflowEngine.RunResult liveUnavail = engine.run(tpl, false, true, null);
@@ -145,7 +145,7 @@ public final class PlatformSuiteTest {
                 "approval gate pauses workflow");
 
         WorkflowEngine.RunResult ran = engine.run(tpl, false, true, (s, v) -> "ok:" + s.target);
-        check(ran.ok && !ran.pausedForApproval && ran.status == WorkflowEngine.RunResult.Status.EXECUTED && ran.trace.size() == 2,
+        check(ran.ok && !ran.pausedForApproval && ran.status == WorkflowEngine.RunResult.Status.EXECUTED && ran.trace.size() == tpl.steps.size(),
                 "approved workflow completes");
 
         AgentInbox inboxCheck = new AgentInbox();

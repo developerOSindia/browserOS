@@ -76,6 +76,8 @@ public class Browser extends Activity {
     HashSet<WebView> pinnedTabs = new HashSet<>();
     java.util.concurrent.ConcurrentHashMap<WebView, String> tabHosts = new java.util.concurrent.ConcurrentHashMap<>();
     java.util.concurrent.ConcurrentHashMap<WebView, long[]> tabRedirects = new java.util.concurrent.ConcurrentHashMap<>();
+    final java.util.Map<WebView, String> tabLastDispatchedUrl =
+        Collections.synchronizedMap(new java.util.WeakHashMap<>());
     java.util.concurrent.ConcurrentHashMap<String, Boolean> allowedSiteCache = new java.util.concurrent.ConcurrentHashMap<>();
     java.util.concurrent.ConcurrentHashMap<String, Integer> jsOverrideCache = new java.util.concurrent.ConcurrentHashMap<>();
     final java.util.Map<String, FilterSubscriptionManager.ProtectionLevel> sessionSiteLevels =
@@ -90,7 +92,7 @@ public class Browser extends Activity {
     boolean dataSaver = false;
     boolean noHistoryTracking = true;
     int textZoom = 100;
-    int omnibarMode = 0; // 0 = Search, 1 = Ask AI (Comet), 2 = Agent [BETA]
+    int omnibarMode = 0; // 0 = Search, 1 = Ask AI, 2 = Agent [BETA]
     ArrayDeque<String> recentlyClosed = new ArrayDeque<>();
     ValueCallback<Uri[]> fileUploadCallback;
     static final int REQ_FILE_UPLOAD = 4102;
@@ -99,7 +101,30 @@ public class Browser extends Activity {
     static final int REQ_COMPOSE_HOST = 4105;
     String pendingShieldHost = "";
     AgentScreen.Bridge activeAgentBridge;
+    final in.devos.browser.agent.NavigationTracker agentNavTracker = new in.devos.browser.agent.NavigationTracker();
+    volatile String agentLastObsId = "";
+    volatile String agentLastObsUrl = "";
+    final java.util.concurrent.atomic.AtomicLong agentObsSeq = new java.util.concurrent.atomic.AtomicLong(0L);
     Theme theme;
+    private Object backInvokedCallback;
+
+    private static String tabIdOf(WebView w) {
+        return w == null ? "" : String.valueOf(System.identityHashCode(w));
+    }
+
+    private void markPriorLoadIfInFlight(long reqId, WebView w) {
+        if (w == null || w.getProgress() >= 100) return;
+        String liveUrl = w.getUrl() == null ? "" : w.getUrl();
+        String lastUrl = tabLastDispatchedUrl.get(w);
+        if (lastUrl == null) lastUrl = "";
+        if (liveUrl.isEmpty() && lastUrl.isEmpty()) return;
+        if (!liveUrl.isEmpty()) {
+            agentNavTracker.markPriorLoadInFlight(reqId, liveUrl);
+        }
+        if (!lastUrl.isEmpty() && !lastUrl.equals(liveUrl)) {
+            agentNavTracker.markPriorLoadInFlight(reqId, lastUrl);
+        }
+    }
     AtomicInteger blocked = new AtomicInteger();
     AtomicInteger popupsBlocked = new AtomicInteger();
     AtomicInteger customBlocked = new AtomicInteger();
@@ -129,6 +154,12 @@ public class Browser extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        if (Build.VERSION.SDK_INT >= 33) {
+            android.window.OnBackInvokedCallback cb = this::handleBackAction;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb);
+            backInvokedCallback = cb;
+        }
         guest = this instanceof PrivateBrowser;
         theme = Theme.load(this);
         new Thread(filters).start();
@@ -463,7 +494,8 @@ public class Browser extends Activity {
         LinearLayout brand = new LinearLayout(this);
         brand.setGravity(Gravity.CENTER_VERTICAL);
         ImageView logo = new ImageView(this);
-        logo.setImageDrawable(getApplicationInfo().loadIcon(getPackageManager()));
+        logo.setImageResource(R.drawable.browseros_icon);
+        logo.setContentDescription("browserOS");
         logo.setElevation(dp(8));
         SpatialEffects.attach3DTilt(logo, 10f);
         brand.addView(logo,dp(46),dp(46));
@@ -473,10 +505,19 @@ public class Browser extends Activity {
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
-        title.setText(guest?t("Private Mode","निजी मोड"):"browserOS");
+        if (guest) {
+            title.setText(t("Private Mode","निजी मोड"));
+            title.setTextColor(theme.text);
+        } else {
+            android.text.SpannableString wordmark = new android.text.SpannableString("browserOS");
+            int baseColor = theme.isDark() ? 0xffffffff : 0xff26162a;
+            int osColor = theme.isDark() ? 0xffff873d : 0xffb84a00;
+            wordmark.setSpan(new android.text.style.ForegroundColorSpan(baseColor), 0, 7, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            wordmark.setSpan(new android.text.style.ForegroundColorSpan(osColor), 7, 9, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            title.setText(wordmark);
+        }
         title.setTypeface(Theme.font(this, true));
         title.setTextSize(23);
-        title.setTextColor(theme.text);
         titleRow.addView(title);
         TextView alphaTag = stageBadge(guest ? "ISOLATED" : "BETA", guest ? Theme.BRAND_CYAN : Theme.BRAND_ORANGE);
         LinearLayout.LayoutParams atlp = new LinearLayout.LayoutParams(-2,-2);
@@ -485,7 +526,7 @@ public class Browser extends Activity {
         brandText.addView(titleRow);
         TextView tagline = new TextView(this);
         tagline.setText(guest?t("No history · Keys & downloads blocked","कोई इतिहास नहीं · अलग सत्र")
-            :t("Comet AI · Brave Shields · UC Media · Free","Comet AI · Brave सुरक्षा · UC मीडिया"));
+            :t("AI Assistant · Privacy Protection · Media · Free","AI सहायक · गोपनीयता सुरक्षा · मीडिया"));
         tagline.setTextSize(11);
         tagline.setTypeface(Theme.font(this, false));
         tagline.setTextColor(guest?theme.adaptiveColor(Theme.BRAND_CYAN):theme.textMuted);
@@ -499,7 +540,7 @@ public class Browser extends Activity {
             return;
         }
 
-        // Minimal Comet/Grok-style 3-mode Omnibar pill switcher with Apple sliding spring thumb
+        // Minimal 3-mode Omnibar pill switcher with Apple sliding spring thumb
         FrameLayout modeContainer = new FrameLayout(this);
         modeContainer.setPadding(dp(4), dp(4), dp(4), dp(4));
         modeContainer.setBackground(SpatialEffects.glassCard(theme.surface, theme.border, dp(16), dp(1)));
@@ -1073,8 +1114,124 @@ public class Browser extends Activity {
         final AtomicBoolean sheetCancelled = new AtomicBoolean(false);
         final AtomicInteger querySeq = new AtomicInteger(0);
         final AiProvider provider = new AiProvider(this, guest);
+        final in.devos.browser.engine.PageActionHelper.DetailLevel[] detailLevel = {
+            in.devos.browser.engine.PageActionHelper.DetailLevel.CONCISE
+        };
+        final String[] cloudConsentHost = {""};
 
-        java.util.function.Consumer<String> runQuery = prompt -> {
+        // Inline Read Aloud bar (Play/Pause/Stop + Speed + Voice/Lang status)
+        final LinearLayout ttsBar = new LinearLayout(this);
+        ttsBar.setOrientation(LinearLayout.VERTICAL);
+        ttsBar.setVisibility(View.GONE);
+        ttsBar.setPadding(dp(10), dp(8), dp(10), dp(8));
+        ttsBar.setBackground(SpatialEffects.glassCard(theme.surfaceAlt, theme.border, dp(14), dp(1)));
+        final TextView ttsStatus = new TextView(this);
+        ttsStatus.setTextSize(11.5f);
+        ttsStatus.setTextColor(theme.text);
+        ttsBar.addView(ttsStatus);
+        final LinearLayout ttsControls = new LinearLayout(this);
+        ttsControls.setGravity(Gravity.CENTER_VERTICAL);
+        final float[] ttsRate = {1.0f};
+        final ReadAloudController[] sheetTts = {null};
+        final TextView ttsPlayPause = DesignTokens.secondaryButton(this, theme, t("Pause", "रोकें"));
+        ttsPlayPause.setMinHeight(dp(36));
+        ttsPlayPause.setPadding(dp(10), 0, dp(10), 0);
+        ttsPlayPause.setOnClickListener(v -> {
+            ReadAloudController rc = sheetTts[0];
+            if (rc == null) return;
+            if (rc.isPlaying()) rc.pause();
+            else if (rc.isPaused()) rc.resume();
+            else rc.playText(pageText);
+        });
+        ttsControls.addView(ttsPlayPause, new LinearLayout.LayoutParams(-2, dp(36)));
+        final TextView ttsSpeed = DesignTokens.secondaryButton(this, theme, "1.0×");
+        ttsSpeed.setMinHeight(dp(36));
+        ttsSpeed.setPadding(dp(10), 0, dp(10), 0);
+        ttsSpeed.setOnClickListener(v -> {
+            float[] rates = {0.75f, 1.0f, 1.25f, 1.5f, 2.0f};
+            int nextIdx = 0;
+            for (int i = 0; i < rates.length; i++) if (Math.abs(rates[i] - ttsRate[0]) < 0.05f) nextIdx = (i + 1) % rates.length;
+            ttsRate[0] = rates[nextIdx];
+            ttsSpeed.setText(String.format(Locale.ROOT, "%.2g×", ttsRate[0]));
+            if (sheetTts[0] != null) sheetTts[0].setRate(ttsRate[0]);
+        });
+        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(-2, dp(36));
+        spLp.leftMargin = dp(6);
+        ttsControls.addView(ttsSpeed, spLp);
+        final TextView ttsLangBtn = DesignTokens.secondaryButton(this, theme, t("Voice", "आवाज़"));
+        ttsLangBtn.setMinHeight(dp(36));
+        ttsLangBtn.setPadding(dp(10), 0, dp(10), 0);
+        ttsLangBtn.setOnClickListener(v -> {
+            ReadAloudController rc = sheetTts[0];
+            if (rc == null || !rc.isReady()) { say(t("Speech engine not ready", "TTS तैयार नहीं है")); return; }
+            List<android.speech.tts.Voice> voices = rc.listInstalledVoices();
+            if (voices.isEmpty()) { say(t("No offline voices installed — check Android TTS Settings", "कोई ऑफ़लाइन आवाज़ नहीं मिली")); return; }
+            String[] labels = new String[Math.min(12, voices.size())];
+            for (int i = 0; i < labels.length; i++) {
+                labels[i] = voices.get(i).getLocale().getDisplayName() + " (" + voices.get(i).getLocale().toLanguageTag() + ")";
+            }
+            new AlertDialog.Builder(this).setTitle(t("Choose Offline Voice", "आवाज़ चुनें"))
+                .setItems(labels, (d, which) -> rc.setVoice(voices.get(which))).show();
+        });
+        LinearLayout.LayoutParams vlLp = new LinearLayout.LayoutParams(-2, dp(36));
+        vlLp.leftMargin = dp(6);
+        ttsControls.addView(ttsLangBtn, vlLp);
+        final TextView ttsStop = DesignTokens.secondaryButton(this, theme, t("Stop", "बंद"));
+        ttsStop.setMinHeight(dp(36));
+        ttsStop.setPadding(dp(10), 0, dp(10), 0);
+        ttsStop.setOnClickListener(v -> {
+            if (sheetTts[0] != null) sheetTts[0].stop();
+            ttsBar.setVisibility(View.GONE);
+        });
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(-2, dp(36));
+        stLp.leftMargin = dp(6);
+        ttsControls.addView(ttsStop, stLp);
+        ttsBar.addView(ttsControls, -1, -2);
+        panel.addView(ttsBar, -1, -2);
+
+        // Detail level segmented pills (Concise / Detailed / Simple)
+        LinearLayout detailRow = new LinearLayout(this);
+        detailRow.setPadding(0, dp(4), 0, dp(4));
+        String[] dLabels = {t("Concise", "संक्षिप्त"), t("Detailed", "विस्तृत"), t("Simple", "सरल")};
+        TextView[] dBtns = new TextView[3];
+        Runnable paintDetail = () -> {
+            for (int i = 0; i < 3; i++) {
+                boolean sel = detailLevel[0].ordinal() == i;
+                dBtns[i].setTextColor(sel ? Color.WHITE : theme.textMuted);
+                dBtns[i].setBackground(sel ? round(theme.adaptiveColor(Theme.BRAND_ORANGE), 10) : round(theme.surfaceAlt, 10));
+            }
+        };
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            TextView b = new TextView(this);
+            b.setText(dLabels[i]);
+            b.setTextSize(11.5f);
+            b.setGravity(Gravity.CENTER);
+            b.setTypeface(Theme.font(this, true));
+            b.setOnClickListener(v -> {
+                detailLevel[0] = in.devos.browser.engine.PageActionHelper.DetailLevel.values()[idx];
+                paintDetail.run();
+            });
+            dBtns[i] = b;
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, dp(32), 1);
+            if (i > 0) blp.leftMargin = dp(6);
+            detailRow.addView(b, blp);
+        }
+        paintDetail.run();
+        panel.addView(detailRow, -1, -2);
+
+        // Initial provider transparency label
+        EmbeddedLlamaRuntime initialLlama = EmbeddedLlamaRuntime.get();
+        AiProvider.Kind initialKind = provider.getSelectedKind();
+        boolean initialCloud = !initialLlama.isModelLoaded() && initialKind != AiProvider.Kind.OFFLINE
+            && initialKind != AiProvider.Kind.LOCAL && initialKind != AiProvider.Kind.LM_STUDIO
+            && initialKind != AiProvider.Kind.OLLAMA
+            && (!initialKind.requiresKey() || !provider.getApiKey(initialKind).isEmpty());
+        engineView.setText(in.devos.browser.engine.PageActionHelper.buildExternalConsentNotice(
+            initialLlama.isModelLoaded() ? "On-Device Llama" : (initialCloud ? initialKind.label(hindi) : "Offline Tools"),
+            pageUrl, Math.min(pageText.length(), 8000), !initialCloud));
+
+        java.util.function.Consumer<String> runQueryDirect = prompt -> {
             if (pageText.trim().isEmpty()) {
                 engineView.setText(t("Engine: No readable text on page", "इंजन: पेज पर पठनीय पाठ नहीं मिला"));
                 answerView.setText(t("No visible article text found on this webpage.", "इस वेबपेज पर पढ़ने योग्य पाठ नहीं मिला।"));
@@ -1090,7 +1247,7 @@ public class Browser extends Activity {
                 if (llama.isModelLoaded()) {
                     runOnUiThread(() -> {
                         if (!sheetCancelled.get() && querySeq.get() == mySeq) {
-                            engineView.setText(t("Engine: On-Device Llama (GGUF)", "इंजन: ऑन-डिवाइस Llama (GGUF)"));
+                            engineView.setText(t("Local On-Device Llama (data stays on phone)", "लोकल मॉडल (डेटा फ़ोन पर)"));
                             answerView.setText("");
                         }
                     });
@@ -1098,7 +1255,7 @@ public class Browser extends Activity {
                     List<Map<String, Object>> msgs = new ArrayList<>();
                     Map<String, Object> sys = new LinkedHashMap<>();
                     sys.put("role", "system");
-                    sys.put("content", "You are a helpful browser assistant. Answer strictly from the provided webpage excerpt. Be concise and factual.");
+                    sys.put("content", "You are a helpful browser assistant. Answer strictly from the provided webpage excerpt. Preserve source links, note uncertainty or missing facts, and never invent claims.");
                     msgs.add(sys);
                     Map<String, Object> usr = new LinkedHashMap<>();
                     usr.put("role", "user");
@@ -1112,10 +1269,12 @@ public class Browser extends Activity {
                         @Override public void onToken(String token) {
                             if (sheetCancelled.get() || querySeq.get() != mySeq) return;
                             acc.append(token);
-                            String snap = acc.toString();
-                            runOnUiThread(() -> {
-                                if (!sheetCancelled.get() && querySeq.get() == mySeq) answerView.setText(snap);
-                            });
+                            String snap = in.devos.browser.agent.AgentActionParser.stripThinkTags(acc.toString());
+                            if (!snap.isEmpty()) {
+                                runOnUiThread(() -> {
+                                    if (!sheetCancelled.get() && querySeq.get() == mySeq) answerView.setText(snap);
+                                });
+                            }
                         }
                         @Override public void onComplete(NativeInferenceRuntime.BenchmarkResult stats) {
                             if (sheetCancelled.get() || querySeq.get() != mySeq) return;
@@ -1157,12 +1316,13 @@ public class Browser extends Activity {
                             apiKey,
                             provider.getEndpoint(kind),
                             provider.getAccountId(),
-                            "Answer strictly based on the provided webpage text. Be concise and accurate.",
+                            "Answer strictly based on the provided webpage text. Be concise, preserve links, and state uncertainty.",
                             arr
                         );
                         if (!sheetCancelled.get() && querySeq.get() == mySeq) {
+                            String cleaned = in.devos.browser.agent.AgentActionParser.stripThinkTags(resp.text);
                             runOnUiThread(() -> {
-                                if (!sheetCancelled.get() && querySeq.get() == mySeq) answerView.setText(resp.text);
+                                if (!sheetCancelled.get() && querySeq.get() == mySeq) answerView.setText(cleaned);
                             });
                             return;
                         }
@@ -1182,19 +1342,211 @@ public class Browser extends Activity {
                 );
                 runOnUiThread(() -> {
                     if (!sheetCancelled.get() && querySeq.get() == mySeq) {
-                        engineView.setText(t("Engine: Offline Extractive (Offline.find)", "इंजन: ऑफ़लाइन एक्सट्रैक्टिव"));
-                        answerView.setText(offlineAns);
+                        engineView.setText(t("Offline Extractive (no network call) · Generated excerpt", "ऑफ़लाइन एक्सट्रैक्टिव (नेटवर्क नहीं)"));
+                        answerView.setText(offlineAns + "\n\n" + t("Source: ", "स्रोत: ") + pageUrl);
                     }
                 });
             }).start();
         };
 
-        addHomeChip(chipsRow, t("Summarize (5 bullets)", "सारांश (5 बिंदु)"), Theme.BRAND_ORANGE,
-            () -> runQuery.accept(t("Summarize this page in 5 concise bullet points.", "इस पेज का 5 छोटे बिंदुओं में सारांश दें।")));
-        addHomeChip(chipsRow, t("Key Facts", "मुख्य तथ्य"), Theme.BRAND_CYAN,
-            () -> runQuery.accept(t("Extract the key facts and takeaways from this page.", "इस पेज के मुख्य तथ्य और निष्कर्ष निकालें।")));
-        addHomeChip(chipsRow, t("Explain Simply", "सरल भाषा में समझाएँ"), 0xff10b981,
-            () -> runQuery.accept(t("Explain the main ideas of this page in simple terms.", "इस पेज के मुख्य विचारों को सरल शब्दों में समझाएँ।")));
+        // Consent gate before sending page text to an external cloud BYO provider
+        java.util.function.Consumer<String> runQuery = prompt -> {
+            EmbeddedLlamaRuntime llama = EmbeddedLlamaRuntime.get();
+            AiProvider.Kind kind = provider.getSelectedKind();
+            boolean isExternalCloud = !llama.isModelLoaded()
+                && kind != AiProvider.Kind.OFFLINE
+                && kind != AiProvider.Kind.LOCAL
+                && kind != AiProvider.Kind.LM_STUDIO
+                && kind != AiProvider.Kind.OLLAMA
+                && (!kind.requiresKey() || !provider.getApiKey(kind).isEmpty());
+            if (isExternalCloud && !host.equals(cloudConsentHost[0])) {
+                String notice = in.devos.browser.engine.PageActionHelper.buildExternalConsentNotice(
+                    kind.label(hindi), pageUrl, Math.min(pageText.length(), 8000), false);
+                new AlertDialog.Builder(this)
+                    .setTitle(t("Send page text to AI provider?", "पेज पाठ AI प्रदाता को भेजें?"))
+                    .setMessage(notice)
+                    .setNegativeButton(t("Cancel", "रद्द करें"), null)
+                    .setPositiveButton(t("Send Once", "अभी भेजें"), (d, w) -> {
+                        cloudConsentHost[0] = host;
+                        runQueryDirect.accept(prompt);
+                    })
+                    .show();
+                return;
+            }
+            runQueryDirect.accept(prompt);
+        };
+
+        addHomeChip(chipsRow, t("Summarize", "सारांश"), Theme.BRAND_ORANGE,
+            () -> runQuery.accept(in.devos.browser.engine.PageActionHelper.buildPrompt(
+                in.devos.browser.engine.PageActionHelper.ActionId.SUMMARIZE_CONCISE, detailLevel[0], "", "")));
+        addHomeChip(chipsRow, t("Explain Simply", "सरल भाषा"), 0xff10b981,
+            () -> runQuery.accept(in.devos.browser.engine.PageActionHelper.buildPrompt(
+                in.devos.browser.engine.PageActionHelper.ActionId.SIMPLER_LANGUAGE,
+                in.devos.browser.engine.PageActionHelper.DetailLevel.SIMPLER, "", "")));
+        addHomeChip(chipsRow, t("Read Aloud", "सुनें"), Theme.BRAND_CYAN, () -> {
+            if (pageText.trim().isEmpty()) { say(t("No readable text on this page", "कोई पठनीय पाठ नहीं")); return; }
+            ttsBar.setVisibility(View.VISIBLE);
+            if (sheetTts[0] == null) {
+                sheetTts[0] = new ReadAloudController(this, new ReadAloudController.Listener() {
+                    @Override public void onReady(boolean available, String message) {
+                        ttsStatus.setText(message);
+                        if (available) sheetTts[0].playText(pageText);
+                    }
+                    @Override public void onSentenceChanged(int index, int total, String sentence) {
+                        if (index >= 0) {
+                            ttsStatus.setText(t("Reading " + (index + 1) + "/" + total, "पढ़ रहा है " + (index + 1) + "/" + total)
+                                + (sentence.isEmpty() ? "" : ": " + (sentence.length() > 80 ? sentence.substring(0, 80) + "…" : sentence)));
+                        } else {
+                            ttsStatus.setText(t("Finished reading", "पढ़ना पूरा हुआ"));
+                        }
+                    }
+                    @Override public void onStateChanged(boolean playing, boolean paused) {
+                        ttsPlayPause.setText(playing ? t("Pause", "रोकें") : (paused ? t("Resume", "जारी") : t("Play", "सुनें")));
+                    }
+                    @Override public void onError(String message) {
+                        ttsStatus.setText(message);
+                    }
+                });
+            } else {
+                sheetTts[0].playText(pageText);
+            }
+        });
+        addHomeChip(chipsRow, t("Key Details", "ज़रूरी विवरण"), Theme.BRAND_ORANGE, () -> {
+            in.devos.browser.engine.PageActionHelper.KeyDetails kd =
+                in.devos.browser.engine.PageActionHelper.extractKeyDetails(pageText);
+            engineView.setText(t("On-device extraction (no network call) · verify details on page", "ऑफ़लाइन विवरण (सत्यापित करें)"));
+            answerView.setText(kd.formatMarkdown(pageUrl));
+        });
+        addHomeChip(chipsRow, t("Explain Term", "शब्द समझाएँ"), Theme.BRAND_CYAN, () -> {
+            if (current == null) return;
+            current.evaluateJavascript("String(window.getSelection()||'')", rawSel -> {
+                String sel = "";
+                try { Object v = new org.json.JSONTokener(rawSel).nextValue(); if (v instanceof String) sel = ((String) v).trim(); } catch (Exception ignored) {}
+                if (!sel.isEmpty()) {
+                    runQuery.accept(in.devos.browser.engine.PageActionHelper.buildPrompt(
+                        in.devos.browser.engine.PageActionHelper.ActionId.EXPLAIN_TERM, detailLevel[0], "", sel));
+                } else {
+                    EditText termIn = new EditText(this);
+                    termIn.setHint(t("Paste word or short phrase", "शब्द या वाक्य लिखें"));
+                    new AlertDialog.Builder(this).setTitle(t("Explain a Term", "शब्द समझाएँ")).setView(termIn)
+                        .setNegativeButton(t("Cancel", "रद्द करें"), null)
+                        .setPositiveButton(t("Explain", "समझाएँ"), (d, w) -> {
+                            String term = termIn.getText().toString().trim();
+                            if (!term.isEmpty()) {
+                                runQuery.accept(in.devos.browser.engine.PageActionHelper.buildPrompt(
+                                    in.devos.browser.engine.PageActionHelper.ActionId.EXPLAIN_TERM, detailLevel[0], "", term));
+                            }
+                        }).show();
+                }
+            });
+        });
+        addHomeChip(chipsRow, t("Translate", "अनुवाद"), 0xff10b981, () -> {
+            boolean hasAi = EmbeddedLlamaRuntime.get().isModelLoaded()
+                || (provider.getSelectedKind() != AiProvider.Kind.OFFLINE
+                && (!provider.getSelectedKind().requiresKey() || !provider.getApiKey(provider.getSelectedKind()).isEmpty()));
+            if (!hasAi) {
+                engineView.setText(t("Translation unavailable offline", "अनुवाद के लिए मॉडल या कुंजी आवश्यक"));
+                answerView.setText(t(
+                    "Download a local GGUF model (e.g. Qwen2.5 / Qwen3) or configure an AI provider API key to translate pages and view the original side-by-side.",
+                    "अनुवाद के लिए लोकल GGUF मॉडल डाउनलोड करें या अपनी AI API कुंजी जोड़ें।"));
+                return;
+            }
+            String[] langs = {"Hindi (हिन्दी)", "English", "Spanish", "French", "German", "Arabic", "Tamil", "Bengali"};
+            new AlertDialog.Builder(this).setTitle(t("Translate Page To…", "किस भाषा में अनुवाद करें?"))
+                .setItems(langs, (d, which) -> {
+                    String origPreview = pageText.length() > 400 ? pageText.substring(0, 400) + "…" : pageText;
+                    runQuery.accept(in.devos.browser.engine.PageActionHelper.buildPrompt(
+                        in.devos.browser.engine.PageActionHelper.ActionId.TRANSLATE, detailLevel[0], langs[which], "")
+                        + "\nInclude a short 'Original excerpt' section so the user can compare side by side.\nOriginal preview: " + origPreview);
+                }).show();
+        });
+        addHomeChip(chipsRow, t("Study / Quiz", "प्रश्नोत्तरी"), Theme.BRAND_CYAN,
+            () -> runQuery.accept(in.devos.browser.engine.PageActionHelper.buildPrompt(
+                in.devos.browser.engine.PageActionHelper.ActionId.LEARNING_MODE, detailLevel[0], "", "")));
+        addHomeChip(chipsRow, t("Explain Form", "फ़ॉर्म समझाएँ"), Theme.BRAND_ORANGE, () -> {
+            if (current == null) return;
+            String fjs = "(function(){var bad=/password|passwd|otp|totp|2fa|mfa|cvv|cvc|card|credit|debit|ssn|aadhaar|pan|secret|pin|token/i;"
+                + "var out=[],els=document.querySelectorAll('input,select,textarea');"
+                + "for(var i=0;i<els.length&&out.length<25;i++){var e=els[i];var tp=(e.type||'').toLowerCase();"
+                + "if(tp==='password'||tp==='hidden'||tp==='file')continue;"
+                + "var meta=(e.name||'')+' '+(e.id||'')+' '+(e.placeholder||'')+' '+(e.getAttribute('aria-label')||'');"
+                + "if(bad.test(meta))continue;"
+                + "var lbl=(e.getAttribute('aria-label')||e.placeholder||e.name||e.id||'').trim();"
+                + "out.push({tag:e.tagName.toLowerCase(),tp:tp,lbl:lbl,name:e.name||'',req:!!e.required});}"
+                + "return JSON.stringify(out);})()";
+            current.evaluateJavascript(fjs, raw -> {
+                List<in.devos.browser.engine.PageActionHelper.FormFieldInfo> list = new ArrayList<>();
+                try {
+                    Object v = new org.json.JSONTokener(raw).nextValue();
+                    if (v instanceof String) {
+                        org.json.JSONArray arr = new org.json.JSONArray((String) v);
+                        for (int i = 0; i < arr.length(); i++) {
+                            org.json.JSONObject o = arr.optJSONObject(i);
+                            if (o == null) continue;
+                            list.add(new in.devos.browser.engine.PageActionHelper.FormFieldInfo(
+                                o.optString("tag"), o.optString("tp"), o.optString("lbl"), o.optString("name"), o.optBoolean("req")));
+                        }
+                    }
+                } catch (Exception ignored) {}
+                engineView.setText(t("On-device form guide (passwords & hidden fields excluded)", "फ़ॉर्म मार्गदर्शिका (गोप्य फ़ील्ड छोड़े गए)"));
+                answerView.setText(in.devos.browser.engine.PageActionHelper.describeVisibleFormFields(list));
+            });
+        });
+        addHomeChip(chipsRow, t("Video Summary", "वीडियो सारांश"), Theme.BRAND_RED, () -> {
+            if (current == null) return;
+            String vjs = "(function(){var v=document.querySelector('video');if(!v)return JSON.stringify({has:false,txt:''});"
+                + "var txt='';var ts=v.textTracks||[];for(var i=0;i<ts.length;i++){var c=ts[i].cues||[];"
+                + "for(var k=0;k<c.length&&txt.length<4000;k++){if(c[k].text)txt+=c[k].text+' ';}}"
+                + "return JSON.stringify({has:true,txt:txt.trim()});})()";
+            current.evaluateJavascript(vjs, raw -> {
+                boolean hasVid = false;
+                String transcript = "";
+                try {
+                    Object v = new org.json.JSONTokener(raw).nextValue();
+                    if (v instanceof String) {
+                        org.json.JSONObject o = new org.json.JSONObject((String) v);
+                        hasVid = o.optBoolean("has", false);
+                        transcript = o.optString("txt", "").trim();
+                    }
+                } catch (Exception ignored) {}
+                if (!hasVid) {
+                    engineView.setText(t("No video detected", "कोई वीडियो नहीं मिला"));
+                    answerView.setText(t("No HTML5 <video> element was found on this page.", "इस पेज पर कोई वीडियो नहीं मिला।"));
+                } else if (transcript.isEmpty()) {
+                    engineView.setText(t("Video summary unavailable", "कैप्शन उपलब्ध नहीं"));
+                    answerView.setText(t(
+                        "This video does not expose readable captions or transcript cues to WebView. browserOS will not guess or invent a video summary.",
+                        "इस वीडियो में पठनीय कैप्शन या ट्रांसक्रिप्ट नहीं मिले। browserOS बिना प्रमाण के सारांश नहीं बनाता।"));
+                } else {
+                    runQuery.accept(in.devos.browser.engine.PageActionHelper.buildPrompt(
+                        in.devos.browser.engine.PageActionHelper.ActionId.VIDEO_SUMMARY, detailLevel[0], "", "")
+                        + "\n\nCaptions:\n" + transcript);
+                }
+            });
+        });
+        if (!guest && !noHistoryTracking) {
+            addHomeChip(chipsRow, t("Save", "सहेजें"), 0xff10b981, () -> {
+                EditText colIn = new EditText(this);
+                colIn.setHint(t("Collection tag (e.g. research, bills)", "कलेक्शन टैग (उदा. research)"));
+                new AlertDialog.Builder(this).setTitle(t("Save to Collection", "कलेक्शन में सहेजें")).setView(colIn)
+                    .setNegativeButton(t("Cancel", "रद्द करें"), null)
+                    .setPositiveButton(t("Save", "सहेजें"), (d, w) -> {
+                        String tag = colIn.getText().toString().trim();
+                        if (tag.isEmpty()) tag = "saved";
+                        DevOsDb.get(this).addKnowledge("article", pageTitle, pageUrl, pageText, tag);
+                        say(t("Saved to #", "सहेजा गया #") + tag);
+                    }).show();
+            });
+            addHomeChip(chipsRow, t("Compare", "तुलना"), Theme.BRAND_CYAN, () -> {
+                sheet.dismiss();
+                openKnowledge();
+            });
+        }
+        sheet.setOnDismissListener(d -> {
+            sheetCancelled.set(true);
+            provider.cancelActive();
+            if (sheetTts[0] != null) { sheetTts[0].shutdown(); sheetTts[0] = null; }
+        });
         chipsScroll.addView(chipsRow);
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
         clp.topMargin = dp(4);
@@ -1716,15 +2068,29 @@ public class Browser extends Activity {
         });
     }
 
+    static final int OPEN_STARTED = 0;
+    static final int OPEN_BLOCKED_POLICY = 1;
+    static final int OPEN_PAUSED_LINK_GATE = 2;
+
     void open(String url) {
-        open(url, false);
+        openInternal(url, false, null);
     }
 
     void open(String url, boolean bypassSafetyGate) {
+        openInternal(url, bypassSafetyGate, null);
+    }
+
+    /**
+     * Opens a URL and invokes {@code onTabBound} with the target WebView immediately BEFORE
+     * {@code loadUrl(url)} so {@link NavigationTracker} is bound to the exact tab before any
+     * callback can fire. Returns {@link #OPEN_STARTED}, {@link #OPEN_BLOCKED_POLICY}, or
+     * {@link #OPEN_PAUSED_LINK_GATE}.
+     */
+    int openInternal(String url, boolean bypassSafetyGate, java.util.function.Consumer<String> onTabBound) {
         String checkedUrl = Policy.secure(url);
         if (checkedUrl == null) {
             say(t("Only HTTPS links are allowed","केवल HTTPS लिंक अनुमत हैं"));
-            return;
+            return OPEN_BLOCKED_POLICY;
         }
         url = checkedUrl;
         String initHost = PrivacyEngine.hostOf(url);
@@ -1737,7 +2103,7 @@ public class Browser extends Activity {
                     sessionAllowedRiskyHosts.add(initHost);
                     open(targetToOpen, true);
                 });
-                return;
+                return OPEN_PAUSED_LINK_GATE;
             }
         }
         syncSiteProtection(initHost);
@@ -1768,7 +2134,15 @@ public class Browser extends Activity {
                 public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
                     String raw = req.getUrl().toString();
                     String safe = Policy.secure(raw);
+                    String tid = tabIdOf(view);
                     if (safe == null) {
+                        if (req.isForMainFrame()) {
+                            agentNavTracker.isRedirectAllowed(tid, raw);
+                        }
+                        popupsBlocked.incrementAndGet();
+                        return true;
+                    }
+                    if (req.isForMainFrame() && !agentNavTracker.isRedirectAllowed(tid, safe)) {
                         popupsBlocked.incrementAndGet();
                         return true;
                     }
@@ -1812,15 +2186,26 @@ public class Browser extends Activity {
                     }
                     if (req.isForMainFrame() && "GET".equalsIgnoreCase(req.getMethod())) {
                         String cleaned = cleanUrl(safe);
-                        if (!cleaned.equals(raw)) {
+                        if (!cleaned.isEmpty() && !cleaned.equals(raw)) {
+                            if (!agentNavTracker.onUrlNormalized(tid, safe, cleaned)) {
+                                popupsBlocked.incrementAndGet();
+                                return true;
+                            }
+                            tabLastDispatchedUrl.put(view, cleaned);
                             view.loadUrl(cleaned);
                             return true;
                         }
+                    }
+                    if (req.isForMainFrame()) {
+                        tabLastDispatchedUrl.put(view, safe);
                     }
                     return false;
                 }
                 public void onReceivedSslError(WebView view, SslErrorHandler handler, android.net.http.SslError error) {
                     handler.cancel();
+                    if (error != null) {
+                        agentNavTracker.onMainFrameSslError(tabIdOf(view), error.getUrl(), "SSL certificate error");
+                    }
                     if (view == current) say(t("Connection blocked: SSL certificate error","कनेक्शन रोका गया: SSL त्रुटि"));
                 }
                 public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
@@ -1846,9 +2231,10 @@ public class Browser extends Activity {
                     return null;
                 }
                 public void onPageFinished(WebView v,String url) {
+                    agentNavTracker.onPageFinished(tabIdOf(v), url);
                     if (url != null) tabHosts.put(v, PrivacyEngine.hostOf(url));
-                    if (!guest && !noHistoryTracking && url != null && url.startsWith("https://")) {
-                        DevOsDb.get(Browser.this).recordVisit(url, v.getTitle());
+                    if (!guest && url != null && url.startsWith("https://")) {
+                        DevOsDb.get(Browser.this).recordVisitIfAllowed(url, v.getTitle());
                     }
                     String pageHost = url == null ? "" : PrivacyEngine.hostOf(url);
                     syncSiteProtection(pageHost);
@@ -1883,7 +2269,13 @@ public class Browser extends Activity {
                     }
                 }
                 public void onPageStarted(WebView v,String url,Bitmap icon) {
+                    if (v == current) {
+                        agentLastObsId = "";
+                        agentLastObsUrl = "";
+                    }
+                    agentNavTracker.onPageStarted(tabIdOf(v), url);
                     if (url != null) {
+                        tabLastDispatchedUrl.put(v, url);
                         String h = PrivacyEngine.hostOf(url);
                         tabHosts.put(v, h);
                         syncSiteProtection(h);
@@ -1891,13 +2283,31 @@ public class Browser extends Activity {
                     }
                     if (v == current) address.setText(url);
                 }
+                public void onReceivedError(WebView v, WebResourceRequest req, android.webkit.WebResourceError err) {
+                    if (req != null && req.isForMainFrame()) {
+                        agentNavTracker.onError(
+                            tabIdOf(v),
+                            req.getUrl() == null ? "" : req.getUrl().toString(),
+                            err == null ? "Page load error" : String.valueOf(err.getDescription()));
+                    }
+                }
+                public void onReceivedHttpError(WebView v, WebResourceRequest req, WebResourceResponse resp) {
+                    if (req != null && req.isForMainFrame() && resp != null && resp.getStatusCode() >= 400) {
+                        agentNavTracker.onError(
+                            tabIdOf(v),
+                            req.getUrl() == null ? "" : req.getUrl().toString(),
+                            "HTTP " + resp.getStatusCode());
+                    }
+                }
                 public void doUpdateVisitedHistory(WebView v,String url,boolean reload) {
+                    agentNavTracker.onSameDocumentUpdate(tabIdOf(v), url);
                     if (url != null) tabHosts.put(v, PrivacyEngine.hostOf(url));
                     if (v == current) address.setText(url);
                 }
             });
             w.setWebChromeClient(new WebChromeClient() {
                 public void onProgressChanged(WebView view, int newProgress) {
+                    agentNavTracker.onProgress(tabIdOf(view), newProgress);
                     if (view != current || loadBar == null) return;
                     if (newProgress >= 100) {
                         loadBar.setVisibility(View.GONE);
@@ -1985,8 +2395,13 @@ public class Browser extends Activity {
             });
             select(w);
         }
+        if (onTabBound != null && current != null) {
+            onTabBound.accept(tabIdOf(current));
+        }
+        tabLastDispatchedUrl.put(current, url);
         current.requestFocus();
         current.loadUrl(url);
+        return OPEN_STARTED;
     }
 
     void exitVideo() {
@@ -2371,12 +2786,204 @@ public class Browser extends Activity {
             return;
         }
         activeAgentBridge = new AgentScreen.Bridge() {
-            @Override public String currentUrl() { return current == null ? "" : (current.getUrl() == null ? "" : current.getUrl()); }
-            @Override public String currentTitle() { return current == null ? "" : (current.getTitle() == null ? "" : current.getTitle()); }
-            @Override public List<String> listTabs() {
-                List<String> out = new ArrayList<>();
-                for (WebView w : tabs) out.add((w.getTitle() == null ? "" : w.getTitle() + " - ") + (w.getUrl() == null ? "" : w.getUrl()));
+            private String currentUrlSafe() {
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    return current == null ? "" : (current.getUrl() == null ? "" : current.getUrl());
+                }
+                final String[] out = {""};
+                final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+                runOnUiThread(() -> {
+                    out[0] = current == null ? "" : (current.getUrl() == null ? "" : current.getUrl());
+                    l.countDown();
+                });
+                try { l.await(2, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+                return out[0];
+            }
+            private String currentTitleSafe() {
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    return current == null ? "" : (current.getTitle() == null ? "" : current.getTitle());
+                }
+                final String[] out = {""};
+                final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+                runOnUiThread(() -> {
+                    out[0] = current == null ? "" : (current.getTitle() == null ? "" : current.getTitle());
+                    l.countDown();
+                });
+                try { l.await(2, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+                return out[0];
+            }
+            private boolean[] navStateSafe() {
+                final boolean[] out = {false, false, false}; // loading, canGoBack, canGoForward
+                final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+                runOnUiThread(() -> {
+                    if (current != null) {
+                        out[0] = current.getProgress() > 0 && current.getProgress() < 100;
+                        out[1] = current.canGoBack();
+                        out[2] = current.canGoForward();
+                    }
+                    l.countDown();
+                });
+                try { l.await(2, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
                 return out;
+            }
+            @Override public String currentUrl() { return currentUrlSafe(); }
+            @Override public String currentTitle() { return currentTitleSafe(); }
+            @Override public boolean isLoading() { return navStateSafe()[0]; }
+            @Override public boolean canGoBack() { return navStateSafe()[1]; }
+            @Override public boolean canGoForward() { return navStateSafe()[2]; }
+            @Override public String lastObservationId() { return agentLastObsId; }
+            @Override public String lastObservationUrl() { return agentLastObsUrl; }
+            @Override public String searchUrlFor(String query) { return searchUrl(query == null ? "" : query); }
+            @Override public List<String> listTabs() {
+                final List<String> out = new ArrayList<>();
+                final java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+                runOnUiThread(() -> {
+                    for (WebView w : tabs) out.add((w.getTitle() == null ? "" : w.getTitle() + " - ") + (w.getUrl() == null ? "" : w.getUrl()));
+                    l.countDown();
+                });
+                try { l.await(2, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+                return out;
+            }
+            @Override public in.devos.browser.agent.ToolResult waitForPageReadyBlocking(
+                    String expectedUrl, boolean restrictDomains, java.util.Set<String> allowedDomains,
+                    String exactApprovedUrl, long timeoutMs, in.devos.browser.agent.AgentCancellationToken token) {
+                String tid = tabIdOf(current);
+                String priorUrl = currentUrlSafe();
+                long reqId = agentNavTracker.begin(tid, expectedUrl, priorUrl, restrictDomains, allowedDomains, exactApprovedUrl, true);
+                try {
+                    in.devos.browser.agent.NavigationTracker.Outcome outcome = agentNavTracker.await(reqId, timeoutMs, token);
+                    return outcome.toToolResult(currentTitleSafe());
+                } finally {
+                    agentNavTracker.finishAndClear(reqId);
+                }
+            }
+            @Override public in.devos.browser.agent.ToolResult searchWebBlocking(
+                    String query, boolean restrictDomains, java.util.Set<String> allowedDomains,
+                    String exactApprovedUrl, long timeoutMs, in.devos.browser.agent.AgentCancellationToken token) {
+                final String targetUrl = cleanUrl(searchUrl(query == null ? "" : query));
+                if (!PrivacyEngine.isPublicHttpsUrl(targetUrl)) {
+                    return in.devos.browser.agent.ToolResult.denied("Blocked non-public or insecure search URL: " + targetUrl);
+                }
+                String host = PrivacyEngine.hostOf(targetUrl);
+                if (!in.devos.browser.agent.PermissionGateway.resolvesToPublicAddresses(host)) {
+                    return in.devos.browser.agent.ToolResult.denied("Blocked search host resolving to private or unverified IP: " + host);
+                }
+                String priorUrl = currentUrlSafe();
+                // Register tracking BEFORE triggering search navigation so fast callbacks cannot be missed
+                long reqId = agentNavTracker.begin(tabIdOf(current), targetUrl, priorUrl, restrictDomains, allowedDomains, exactApprovedUrl, true);
+                agentNavTracker.awaitDispatch(reqId);
+                try {
+                    runOnUiThread(() -> {
+                        int st = openInternal(targetUrl, false, boundTid -> {
+                            agentNavTracker.bindTab(reqId, boundTid);
+                            markPriorLoadIfInFlight(reqId, current);
+                            agentNavTracker.markDispatchInitiated(reqId);
+                        });
+                        if (st == OPEN_PAUSED_LINK_GATE) {
+                            agentNavTracker.pauseForSafetyGate(reqId, targetUrl, "Search destination paused by Link Safety Gate for user review.");
+                        } else if (st == OPEN_BLOCKED_POLICY) {
+                            agentNavTracker.fail(reqId, targetUrl, "Search destination blocked by browser policy.");
+                        }
+                    });
+                    in.devos.browser.agent.NavigationTracker.Outcome outcome = agentNavTracker.await(reqId, timeoutMs, token);
+                    return outcome.toToolResult(currentTitleSafe());
+                } finally {
+                    agentNavTracker.finishAndClear(reqId);
+                }
+            }
+            @Override public in.devos.browser.agent.ToolResult openUrlBlocking(
+                    String url, boolean restrictDomains, java.util.Set<String> allowedDomains,
+                    String exactApprovedUrl, long timeoutMs, in.devos.browser.agent.AgentCancellationToken token) {
+                if (!PrivacyEngine.isPublicHttpsUrl(url)) {
+                    return in.devos.browser.agent.ToolResult.denied("Blocked non-public or insecure URL: " + url);
+                }
+                String host = PrivacyEngine.hostOf(url);
+                if (!in.devos.browser.agent.PermissionGateway.resolvesToPublicAddresses(host)) {
+                    return in.devos.browser.agent.ToolResult.denied("Blocked host resolving to private or unverified IP: " + host);
+                }
+                final String safeClean = cleanUrl(url);
+                String priorUrl = currentUrlSafe();
+                // Register navigation BEFORE triggering loadUrl so fast callbacks cannot be missed
+                long reqId = agentNavTracker.begin(tabIdOf(current), safeClean, priorUrl, restrictDomains, allowedDomains, exactApprovedUrl, true);
+                agentNavTracker.awaitDispatch(reqId);
+                try {
+                    runOnUiThread(() -> {
+                        int st = openInternal(safeClean, false, boundTid -> {
+                            agentNavTracker.bindTab(reqId, boundTid);
+                            markPriorLoadIfInFlight(reqId, current);
+                            agentNavTracker.markDispatchInitiated(reqId);
+                        });
+                        if (st == OPEN_PAUSED_LINK_GATE) {
+                            agentNavTracker.pauseForSafetyGate(reqId, safeClean, "Navigation paused by Link Safety Gate for user review.");
+                        } else if (st == OPEN_BLOCKED_POLICY) {
+                            agentNavTracker.fail(reqId, safeClean, "Navigation blocked by browser policy.");
+                        }
+                    });
+                    in.devos.browser.agent.NavigationTracker.Outcome outcome = agentNavTracker.await(reqId, timeoutMs, token);
+                    return outcome.toToolResult(currentTitleSafe());
+                } finally {
+                    agentNavTracker.finishAndClear(reqId);
+                }
+            }
+            @Override public in.devos.browser.agent.ToolResult openNewTabBlocking(
+                    String url, boolean restrictDomains, java.util.Set<String> allowedDomains,
+                    String exactApprovedUrl, long timeoutMs, in.devos.browser.agent.AgentCancellationToken token) {
+                if (!PrivacyEngine.isPublicHttpsUrl(url)) {
+                    return in.devos.browser.agent.ToolResult.denied("Blocked non-public or insecure URL: " + url);
+                }
+                String host = PrivacyEngine.hostOf(url);
+                if (!in.devos.browser.agent.PermissionGateway.resolvesToPublicAddresses(host)) {
+                    return in.devos.browser.agent.ToolResult.denied("Blocked host resolving to private or unverified IP: " + host);
+                }
+                final String safeClean = cleanUrl(url);
+                long reqId = agentNavTracker.begin("", safeClean, "", restrictDomains, allowedDomains, exactApprovedUrl, true);
+                agentNavTracker.awaitDispatch(reqId);
+                try {
+                    runOnUiThread(() -> {
+                        current = null;
+                        int st = openInternal(safeClean, false, boundTid -> {
+                            agentNavTracker.bindTab(reqId, boundTid);
+                            markPriorLoadIfInFlight(reqId, current);
+                            agentNavTracker.markDispatchInitiated(reqId);
+                        });
+                        if (st == OPEN_PAUSED_LINK_GATE) {
+                            agentNavTracker.pauseForSafetyGate(reqId, safeClean, "New tab paused by Link Safety Gate for user review.");
+                        } else if (st == OPEN_BLOCKED_POLICY) {
+                            agentNavTracker.fail(reqId, safeClean, "New tab blocked by browser policy.");
+                        }
+                    });
+                    in.devos.browser.agent.NavigationTracker.Outcome outcome = agentNavTracker.await(reqId, timeoutMs, token);
+                    return outcome.toToolResult(currentTitleSafe());
+                } finally {
+                    agentNavTracker.finishAndClear(reqId);
+                }
+            }
+            @Override public in.devos.browser.agent.ToolResult goBackBlocking(
+                    boolean restrictDomains, java.util.Set<String> allowedDomains,
+                    String exactApprovedUrl, long timeoutMs, in.devos.browser.agent.AgentCancellationToken token) {
+                if (!navStateSafe()[1]) {
+                    return in.devos.browser.agent.ToolResult.error("Cannot go back: no previous page in active tab.", false);
+                }
+                String priorUrl = currentUrlSafe();
+                long reqId = agentNavTracker.begin(tabIdOf(current), "", priorUrl, restrictDomains, allowedDomains, exactApprovedUrl, true);
+                agentNavTracker.awaitDispatch(reqId);
+                try {
+                    runOnUiThread(() -> {
+                        if (current != null && current.canGoBack()) {
+                            agentNavTracker.bindTab(reqId, tabIdOf(current));
+                            markPriorLoadIfInFlight(reqId, current);
+                            agentNavTracker.markDispatchInitiated(reqId);
+                            tabLastDispatchedUrl.remove(current);
+                            current.goBack();
+                        } else {
+                            agentNavTracker.fail(reqId, "", "Cannot go back: no active history entry.");
+                        }
+                    });
+                    in.devos.browser.agent.NavigationTracker.Outcome outcome = agentNavTracker.await(reqId, timeoutMs, token);
+                    return outcome.toToolResult(currentTitleSafe());
+                } finally {
+                    agentNavTracker.finishAndClear(reqId);
+                }
             }
             @Override public String readPageTextBlocking() {
                 if (current == null) return "";
@@ -2453,69 +3060,162 @@ public class Browser extends Activity {
                 return result[0];
             }
             @Override public String fillVisibleFieldBlocking(String field, String value) {
-                if (current == null) return "No open webpage.";
-                if (in.devos.browser.agent.AgentActionParser.isSensitiveFormField(field)) {
-                    return "Blocked: never fills password, OTP, payment, or sensitive ID fields.";
+                return fillVisibleFieldBoundBlocking(field, value, currentUrlSafe()).message;
+            }
+            @Override public in.devos.browser.agent.ToolResult fillVisibleFieldBoundBlocking(String field, String value, String expectedUrl) {
+                if (current == null) return in.devos.browser.agent.ToolResult.error("No open webpage.", false);
+                String nowUrl = currentUrlSafe();
+                if (expectedUrl != null && !expectedUrl.isEmpty() && !expectedUrl.equals(nowUrl)) {
+                    return in.devos.browser.agent.ToolResult.denied("Page changed before filling field; re-observe first.");
                 }
-                final String[] result = {"No matching visible field found."};
+                if (in.devos.browser.agent.AgentActionParser.isSensitiveFormField(field)) {
+                    return in.devos.browser.agent.ToolResult.denied("Blocked: never fills password, OTP, payment, or sensitive ID fields.");
+                }
+                final java.util.concurrent.atomic.AtomicReference<in.devos.browser.agent.JsActionOutcome> outcomeRef =
+                    new java.util.concurrent.atomic.AtomicReference<>(
+                        new in.devos.browser.agent.JsActionOutcome(in.devos.browser.agent.JsActionOutcome.Kind.FAILED, false, "Timed out waiting for WebView callback."));
                 final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
                 String fJson = org.json.JSONObject.quote(field == null ? "" : field.trim().toLowerCase(Locale.ROOT));
                 String vJson = org.json.JSONObject.quote(value == null ? "" : value);
-                String js = "(function(q,val){if(!q)return 'Empty field query';"
-                    + "var bad=/password|passwd|otp|totp|cvv|cvc|card|credit|ssn|aadhaar|pan|secret|pin|token/i;"
+                String js = "(function(q,val){if(!q)return JSON.stringify({ok:false,status:'missing',msg:'Empty field query'});"
+                    + "var bad=/password|passwd|otp|totp|2fa|mfa|cvv|cvc|card|credit|debit|ssn|aadhaar|aadhar|pan|secret|pin|token|iban|bank/i;"
+                    + "var badAc=/one-time-code|current-password|new-password|cc-/i;"
                     + "var els=document.querySelectorAll('input,textarea');"
                     + "for(var i=0;i<els.length;i++){var e=els[i];var tp=(e.type||'').toLowerCase();"
                     + "if(tp==='password'||tp==='hidden'||tp==='file'||tp==='submit'||tp==='button')continue;"
+                    + "var st=window.getComputedStyle(e);if(st.display==='none'||st.visibility==='hidden'||parseFloat(st.opacity)===0)continue;"
+                    + "var ac=(e.getAttribute('autocomplete')||'').toLowerCase();"
+                    + "if(badAc.test(ac))continue;"
                     + "var meta=((e.name||'')+' '+(e.id||'')+' '+(e.placeholder||'')+' '+(e.getAttribute('aria-label')||'')).toLowerCase();"
                     + "if(bad.test(meta))continue;"
                     + "if(meta.indexOf(q)>=0){e.focus();e.value=val;"
                     + "e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));"
-                    + "return 'Filled field: '+(e.placeholder||e.name||e.id||'input');}}"
-                    + "return 'No matching safe field found.';})(" + fJson + "," + vJson + ")";
+                    + "return JSON.stringify({ok:true,status:'executed',msg:'Filled field: '+(e.placeholder||e.name||e.id||'input')});}}"
+                    + "return JSON.stringify({ok:false,status:'missing',msg:'No matching safe field found.'});})(" + fJson + "," + vJson + ")";
                 runOnUiThread(() -> {
-                    if (current == null) { latch.countDown(); return; }
-                    current.evaluateJavascript(js, raw -> {
-                        try {
-                            Object v = new org.json.JSONTokener(raw).nextValue();
-                            if (v instanceof String) result[0] = (String) v;
-                        } catch (Exception ignored) {}
+                    WebView targetView = current;
+                    if (targetView == null) {
+                        outcomeRef.set(new in.devos.browser.agent.JsActionOutcome(
+                            in.devos.browser.agent.JsActionOutcome.Kind.MISSING, false, "No active browser tab."));
+                        latch.countDown();
+                        return;
+                    }
+                    String uiUrl = targetView.getUrl() == null ? "" : targetView.getUrl();
+                    if (expectedUrl != null && !expectedUrl.isEmpty() && !expectedUrl.equals(uiUrl)) {
+                        outcomeRef.set(new in.devos.browser.agent.JsActionOutcome(
+                            in.devos.browser.agent.JsActionOutcome.Kind.STALE, false, "Page changed before filling field; re-observe first."));
+                        latch.countDown();
+                        return;
+                    }
+                    targetView.evaluateJavascript(js, raw -> {
+                        outcomeRef.set(in.devos.browser.agent.JsActionOutcome.parse(raw));
                         latch.countDown();
                     });
                 });
-                try { latch.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
-                return result[0];
+                try { latch.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+                return outcomeRef.get().toToolResult();
             }
-            @Override public void openUrl(String url) { open(cleanUrl(url)); }
-            @Override public void searchWeb(String query) { open(searchUrl(query)); }
-            @Override public void requestDownload(String url) { confirm(url, "video/*"); }
-            @Override public String observeDomBlocking() {
-                if (current == null) return "";
-                final String[] result = {""};
+            @Override public void openUrl(String url) {
+                if (PrivacyEngine.isPublicHttpsUrl(url)) runOnUiThread(() -> open(cleanUrl(url)));
+            }
+            @Override public void searchWeb(String query) { runOnUiThread(() -> open(searchUrl(query))); }
+            @Override public void requestDownload(String url) {
+                if (PrivacyEngine.isPublicHttpsUrl(url)) runOnUiThread(() -> confirm(url, "video/*"));
+            }
+            @Override public in.devos.browser.agent.PageObservation observePageBlocking() {
+                if (current == null) return null;
+                boolean[] ns = navStateSafe();
+                String url = currentUrlSafe();
+                String title = currentTitleSafe();
+                String obsId = "obs-" + agentObsSeq.incrementAndGet() + "-" + Integer.toHexString((url + "|" + System.nanoTime()).hashCode());
+                String obsJson = org.json.JSONObject.quote(obsId);
+                final in.devos.browser.agent.PageObservation[] holder = {null};
                 final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
-                String js = "(function(){var out=[],n=0;var sel='a[href],button,input,select,textarea,[role=\"button\"]';"
-                    + "var els=document.querySelectorAll(sel);"
+                String js = "(function(obs){"
+                    + "var prev=document.querySelectorAll('[data-bos-id]');for(var p=0;p<prev.length;p++){prev[p].removeAttribute('data-bos-id');prev[p].removeAttribute('data-bos-obs');}"
+                    + "var bad=/password|passwd|otp|totp|2fa|mfa|cvv|cvc|card|credit|debit|ssn|aadhaar|pan|secret|pin|token/i;"
+                    + "var els=document.querySelectorAll('a[href],button,input,select,textarea,[role=\"button\"]');"
+                    + "var elems=[],n=0;"
                     + "for(var i=0;i<els.length&&n<40;i++){var e=els[i];"
+                    + "var st=window.getComputedStyle(e);if(st.display==='none'||st.visibility==='hidden'||parseFloat(st.opacity)===0)continue;"
+                    + "if(e.getAttribute('aria-hidden')==='true')continue;"
                     + "var r=e.getBoundingClientRect();if(r.width<2||r.height<2)continue;"
                     + "var tp=(e.type||'').toLowerCase();"
                     + "if(tp==='password'||tp==='hidden'||tp==='file')continue;"
-                    + "n++;e.setAttribute('data-bos-id',String(n));"
+                    + "var ac=(e.getAttribute('autocomplete')||'').toLowerCase();"
+                    + "if(/one-time-code|current-password|new-password|cc-/i.test(ac))continue;"
+                    + "var meta=((e.name||'')+' '+(e.id||'')+' '+(e.getAttribute('aria-label')||'')).toLowerCase();"
+                    + "if(e.tagName.toLowerCase()==='input'&&bad.test(meta))continue;"
+                    + "n++;e.setAttribute('data-bos-id',String(n));e.setAttribute('data-bos-obs',obs);"
                     + "var tag=e.tagName.toLowerCase();"
-                    + "var txt=(e.innerText||e.value||e.placeholder||e.getAttribute('aria-label')||e.title||'').replace(/\\s+/g,' ').trim().slice(0,50);"
-                    + "var extra='';if(tag==='a'&&e.href&&e.href.indexOf('https://')===0)extra=' -> '+e.href.slice(0,60);"
-                    + "out.push('['+n+'] '+tag+(txt?' \"'+txt+'\"':'')+extra);}"
-                    + "return out.join('\\n').slice(0,3000);})()";
+                    + "var role=e.getAttribute('role')||'';"
+                    + "var txt=(e.innerText||e.value||e.placeholder||e.getAttribute('aria-label')||e.title||'').replace(/\\s+/g,' ').trim().slice(0,60);"
+                    + "var href='';if(tag==='a'&&e.href&&e.href.indexOf('https://')===0)href=e.href.slice(0,220);"
+                    + "elems.push({id:n,tag:tag,role:role,tp:tp,txt:txt,href:href});}"
+                    + "var body=(document.body?document.body.innerText:'').slice(0,4000);"
+                    + "var links=[],seen={};var as=document.querySelectorAll('a[href]');"
+                    + "for(var k=0;k<as.length&&links.length<20;k++){var h=as[k].href||'';"
+                    + "if(h.indexOf('https://')!==0||seen[h])continue;seen[h]=1;"
+                    + "var lt=(as[k].innerText||as[k].title||'').replace(/\\s+/g,' ').trim().slice(0,60);"
+                    + "links.push({l:lt||h,u:h.slice(0,260)});}"
+                    + "return JSON.stringify({elems:elems,body:body,links:links});})(" + obsJson + ")";
                 runOnUiThread(() -> {
-                    if (current == null) { latch.countDown(); return; }
-                    current.evaluateJavascript(js, raw -> {
+                    WebView targetView = current;
+                    if (targetView == null) { latch.countDown(); return; }
+                    String uiUrl = targetView.getUrl() == null ? "" : targetView.getUrl();
+                    if (!url.equals(uiUrl)) { latch.countDown(); return; }
+                    targetView.evaluateJavascript(js, raw -> {
                         try {
                             Object v = new org.json.JSONTokener(raw).nextValue();
-                            if (v instanceof String) result[0] = (String) v;
+                            if (v instanceof String) {
+                                org.json.JSONObject o = new org.json.JSONObject((String) v);
+                                List<in.devos.browser.agent.PageObservation.InteractiveElement> elList = new ArrayList<>();
+                                org.json.JSONArray arr = o.optJSONArray("elems");
+                                if (arr != null) {
+                                    for (int i = 0; i < arr.length(); i++) {
+                                        org.json.JSONObject eo = arr.optJSONObject(i);
+                                        if (eo == null) continue;
+                                        elList.add(new in.devos.browser.agent.PageObservation.InteractiveElement(
+                                            eo.optInt("id", i + 1), eo.optString("tag", ""), eo.optString("role", ""),
+                                            eo.optString("tp", ""), eo.optString("txt", ""), eo.optString("href", "")));
+                                    }
+                                }
+                                List<in.devos.browser.agent.PageObservation.LinkRef> linkList = new ArrayList<>();
+                                org.json.JSONArray la = o.optJSONArray("links");
+                                if (la != null) {
+                                    for (int i = 0; i < la.length(); i++) {
+                                        org.json.JSONObject lo = la.optJSONObject(i);
+                                        if (lo == null) continue;
+                                        String lu = lo.optString("u", "");
+                                        if (PrivacyEngine.isPublicHttpsUrl(lu)) {
+                                            linkList.add(new in.devos.browser.agent.PageObservation.LinkRef(lo.optString("l", lu), lu));
+                                        }
+                                    }
+                                }
+                                String afterUrl = targetView.getUrl() == null ? "" : targetView.getUrl();
+                                if (targetView == current && url.equals(afterUrl)) {
+                                    String visText = o.optString("body", "");
+                                    in.devos.browser.agent.AgentPageGuard.CheckResult guard =
+                                        in.devos.browser.agent.AgentPageGuard.detectBlocker(url, title, visText);
+                                    agentLastObsId = obsId;
+                                    agentLastObsUrl = url;
+                                    holder[0] = new in.devos.browser.agent.PageObservation(
+                                        obsId, url, title, ns[0], ns[1], ns[2], visText, elList, linkList, "",
+                                        guard.blocker, "dom",
+                                        "DOM observation excludes cross-origin iframes, canvas/PDF contents, and sensitive/hidden fields.",
+                                        System.currentTimeMillis());
+                                }
+                            }
                         } catch (Exception ignored) {}
                         latch.countDown();
                     });
                 });
-                try { latch.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
-                return result[0];
+                try { latch.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+                return holder[0];
+            }
+            @Override public String observeDomBlocking() {
+                in.devos.browser.agent.PageObservation obs = observePageBlocking();
+                return obs == null ? "" : obs.formatElementsBounded(3000);
             }
             @Override public void scrollPage(String direction) {
                 runOnUiThread(() -> {
@@ -2534,31 +3234,71 @@ public class Browser extends Activity {
                 });
             }
             @Override public void openNewTab(String url) {
-                runOnUiThread(() -> { current = null; open(cleanUrl(url)); });
+                if (PrivacyEngine.isPublicHttpsUrl(url)) runOnUiThread(() -> { current = null; open(cleanUrl(url)); });
             }
             @Override public String clickElementBlocking(int id) {
-                if (current == null || id <= 0) return "Invalid element ID.";
-                final String[] result = {"Element not found."};
+                return clickElementBoundBlocking(id, agentLastObsId, agentLastObsUrl).message;
+            }
+            @Override public in.devos.browser.agent.ToolResult clickElementBoundBlocking(int id, String expectedObsId, String expectedUrl) {
+                if (current == null || id <= 0) {
+                    return in.devos.browser.agent.ToolResult.error("Invalid element ID.", false);
+                }
+                String nowUrl = currentUrlSafe();
+                if (expectedObsId == null || expectedObsId.trim().isEmpty()
+                        || !expectedObsId.equals(agentLastObsId)
+                        || (expectedUrl != null && !expectedUrl.isEmpty() && !expectedUrl.equals(nowUrl))) {
+                    return in.devos.browser.agent.ToolResult.denied("Stale element reference: page or DOM changed. Run observe_dom again.");
+                }
+                final java.util.concurrent.atomic.AtomicReference<in.devos.browser.agent.JsActionOutcome> outcomeRef =
+                    new java.util.concurrent.atomic.AtomicReference<>(
+                        new in.devos.browser.agent.JsActionOutcome(in.devos.browser.agent.JsActionOutcome.Kind.FAILED, false, "Timed out waiting for click callback (not retried)."));
                 final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
-                String js = "(function(id){var e=document.querySelector('[data-bos-id=\"'+id+'\"]');"
-                    + "if(!e)return 'Element ['+id+'] not found. Run observe_dom first.';"
+                String obsJson = org.json.JSONObject.quote(expectedObsId);
+                String js = "(function(id,obs){try{"
+                    + "var anyEl=document.querySelector('[data-bos-id=\"'+id+'\"]');"
+                    + "var e=document.querySelector('[data-bos-id=\"'+id+'\"][data-bos-obs='+JSON.stringify(obs)+']');"
+                    + "if(!e){if(anyEl)return JSON.stringify({ok:false,status:'stale',msg:'Stale element ['+id+'] does not match observation '+obs+'. Run observe_dom again.'});"
+                    + "return JSON.stringify({ok:false,status:'missing',msg:'Element ['+id+'] not found for observation '+obs+'.'});}"
+                    + "if(!e.isConnected||e.disabled||e.getAttribute('aria-disabled')==='true')return JSON.stringify({ok:false,status:'stale',msg:'Element ['+id+'] is detached or disabled. Run observe_dom again.'});"
                     + "var tp=(e.type||'').toLowerCase();"
-                    + "if(tp==='password'||tp==='file')return 'Blocked sensitive input.';"
+                    + "var bad=/password|passwd|otp|totp|2fa|mfa|cvv|cvc|card|credit|debit|ssn|aadhaar|pan|secret|pin|token/i;"
+                    + "var ac=(e.getAttribute('autocomplete')||'').toLowerCase();"
+                    + "var meta=((e.name||'')+' '+(e.id||'')+' '+(e.getAttribute('aria-label')||'')).toLowerCase();"
+                    + "if(tp==='password'||tp==='file'||tp==='hidden'||/one-time-code|current-password|new-password|cc-/i.test(ac)||(e.tagName.toLowerCase()==='input'&&bad.test(meta)))return JSON.stringify({ok:false,status:'blocked',msg:'Blocked sensitive input.'});"
                     + "e.scrollIntoView({block:'center'});e.click();"
                     + "var t=(e.innerText||e.value||e.getAttribute('aria-label')||e.tagName).replace(/\\s+/g,' ').trim().slice(0,50);"
-                    + "return 'Clicked ['+id+']: '+t;})(" + id + ")";
+                    + "return JSON.stringify({ok:true,status:'executed',msg:'Clicked ['+id+']: '+t});"
+                    + "}catch(err){return JSON.stringify({ok:false,status:'failed',msg:'Click failed: '+String(err&&err.message||err)});}})(" + id + "," + obsJson + ")";
                 runOnUiThread(() -> {
-                    if (current == null) { latch.countDown(); return; }
-                    current.evaluateJavascript(js, raw -> {
-                        try {
-                            Object v = new org.json.JSONTokener(raw).nextValue();
-                            if (v instanceof String) result[0] = (String) v;
-                        } catch (Exception ignored) {}
+                    WebView targetView = current;
+                    if (targetView == null) {
+                        outcomeRef.set(new in.devos.browser.agent.JsActionOutcome(
+                            in.devos.browser.agent.JsActionOutcome.Kind.MISSING, false, "No active browser tab."));
+                        latch.countDown();
+                        return;
+                    }
+                    String uiUrl = targetView.getUrl() == null ? "" : targetView.getUrl();
+                    if (!expectedObsId.equals(agentLastObsId)
+                            || (expectedUrl != null && !expectedUrl.isEmpty() && !expectedUrl.equals(uiUrl))) {
+                        outcomeRef.set(new in.devos.browser.agent.JsActionOutcome(
+                            in.devos.browser.agent.JsActionOutcome.Kind.STALE, false,
+                            "Stale element reference: page or DOM changed before click. Run observe_dom again."));
+                        latch.countDown();
+                        return;
+                    }
+                    targetView.evaluateJavascript(js, raw -> {
+                        in.devos.browser.agent.JsActionOutcome parsed = in.devos.browser.agent.JsActionOutcome.parse(raw);
+                        if (parsed.ok) {
+                            // Invalidate observation immediately so it cannot be reused before re-observation
+                            agentLastObsId = "";
+                            agentLastObsUrl = "";
+                        }
+                        outcomeRef.set(parsed);
                         latch.countDown();
                     });
                 });
-                try { latch.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
-                return result[0];
+                try { latch.await(5, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+                return outcomeRef.get().toToolResult();
             }
         };
         in.devos.browser.ui.compose.AgentHostBridge.register(activeAgentBridge);
@@ -2623,25 +3363,36 @@ public class Browser extends Activity {
         jsOverrideCache.clear();
         sessionSiteLevels.clear();
         try {
-            DevOsDb.get(this).clearAllBrowsingData();
-            if (getSharedPreferences("player_positions", 0).getAll().size() > 0) {
-                getSharedPreferences("player_positions", 0).edit().clear().apply();
+            if (!guest) {
+                in.devos.browser.storage.ZeroHistoryPolicy.wipeAllHistoryNow(this);
             }
             for (WebView w : tabs) w.clearHistory();
         } catch (Exception ignored) {}
     }
 
     void toggleNoHistoryTracking() {
-        noHistoryTracking = !noHistoryTracking;
-        prefs.edit().putBoolean("no_history_tracking", noHistoryTracking).apply();
-        if (noHistoryTracking) wipeAllHistoryData();
+        if (guest) {
+            noHistoryTracking = true;
+            say(t("Private session is already ephemeral — change Zero Logs in regular mode","निजी सत्र पहले से अस्थायी है — सामान्य मोड में बदलें"));
+            return;
+        }
+        boolean next = !in.devos.browser.storage.ZeroHistoryPolicy.isZeroHistory(this);
+        noHistoryTracking = next;
+        in.devos.browser.storage.ZeroHistoryPolicy.setZeroHistory(this, next);
+        if (next) {
+            recentlyClosed.clear();
+            allowedSiteCache.clear();
+            jsOverrideCache.clear();
+            sessionSiteLevels.clear();
+            for (WebView w : tabs) w.clearHistory();
+        }
         say(noHistoryTracking
             ? t("No history tracking ON — history cleared","इतिहास ट्रैकिंग बंद — डेटा साफ़ किया गया")
             : t("History tracking enabled","इतिहास ट्रैकिंग चालू"));
     }
 
     void restoreSessionIfEnabled() {
-        if (guest || noHistoryTracking) return;
+        if (guest || in.devos.browser.storage.ZeroHistoryPolicy.isZeroHistory(this)) return;
         SharedPreferences bp = getSharedPreferences("devos_browser_prefs", MODE_PRIVATE);
         if (!bp.getBoolean("persist_tabs", true)) return;
         List<DevOsDb.SavedTab> savedTabs = DevOsDb.get(this).loadTabs();
@@ -2655,7 +3406,7 @@ public class Browser extends Activity {
     }
 
     void saveSession() {
-        if (guest || noHistoryTracking) return;
+        if (guest || in.devos.browser.storage.ZeroHistoryPolicy.isZeroHistory(this)) return;
         List<DevOsDb.SavedTab> list = new ArrayList<>();
         for (WebView w : tabs) {
             String u = w.getUrl();
@@ -2663,7 +3414,7 @@ public class Browser extends Activity {
                 list.add(new DevOsDb.SavedTab(u, w.getTitle(), pinnedTabs.contains(w), desktopTabs.contains(w)));
             }
         }
-        DevOsDb.get(this).replaceTabs(list);
+        DevOsDb.get(this).replaceTabsIfAllowed(list);
     }
 
     void openExtensions() {
@@ -2676,7 +3427,7 @@ public class Browser extends Activity {
     }
 
     void openHub() {
-        startActivityForResult(in.devos.browser.ui.compose.ComposeHostActivity.hubIntent(this, hindi), REQ_COMPOSE_HOST);
+        startActivityForResult(in.devos.browser.ui.compose.ComposeHostActivity.hubIntent(this, hindi, guest), REQ_COMPOSE_HOST);
     }
 
     void pickExtensionZip() {
@@ -2759,8 +3510,8 @@ public class Browser extends Activity {
         if (requestCode == REQ_COMPOSE_HOST) {
             dataSaver = prefs.getBoolean("data_saver", false);
             boolean prevNoHistory = noHistoryTracking;
-            noHistoryTracking = prefs.getBoolean("no_history_tracking", true);
-            if (!prevNoHistory && noHistoryTracking) wipeAllHistoryData();
+            noHistoryTracking = guest ? true : in.devos.browser.storage.ZeroHistoryPolicy.isZeroHistory(this);
+            if (!guest && !prevNoHistory && noHistoryTracking) wipeAllHistoryData();
             boolean nextBottom = getSharedPreferences("devos_browser_prefs", MODE_PRIVATE).getBoolean("bottom_omnibar", false);
             boolean nextSimple = getSharedPreferences("devos_browser_prefs", MODE_PRIVATE).getBoolean("simple_mode", false);
             boolean simpleChanged = nextSimple != simpleMode;
@@ -2769,6 +3520,7 @@ public class Browser extends Activity {
             if (simpleChanged && current == null) home();
             if (resultCode == RESULT_OK && data != null) {
                 if (data.getBooleanExtra(in.devos.browser.ui.compose.ComposeHostActivity.RESULT_CLEAR_DATA, false)) {
+                    recentlyClosed.clear();
                     CookieManager.getInstance().removeAllCookies(null);
                     CookieManager.getInstance().flush();
                     android.webkit.WebStorage.getInstance().deleteAllData();
@@ -2786,7 +3538,7 @@ public class Browser extends Activity {
                     popupBlock = data.getBooleanExtra(in.devos.browser.ui.compose.ComposeHostActivity.EXTRA_POPUP_BLOCK, popupBlock);
                     strict = data.getBooleanExtra(in.devos.browser.ui.compose.ComposeHostActivity.EXTRA_STRICT, strict);
                     boolean allowSite = data.getBooleanExtra(in.devos.browser.ui.compose.ComposeHostActivity.EXTRA_ALLOW_SITE, false);
-                    if (noHistoryTracking) wipeAllHistoryData();
+                    if (!guest && noHistoryTracking) wipeAllHistoryData();
                     prefs.edit().putBoolean("shield", shield).putBoolean("popup_block", popupBlock).putBoolean("strict", strict).apply();
                     String cleanPending = FilterSubscriptionManager.normalizeHost(pendingShieldHost);
                     if (!cleanPending.isEmpty()) {
@@ -3301,18 +4053,70 @@ public class Browser extends Activity {
             hdr.addView(close, clp);
             readerRoot.addView(hdr, -1, -2);
 
-            final float[] fontSize = {16.5f};
+            android.content.SharedPreferences bPrefs = getSharedPreferences("devos_browser_prefs", MODE_PRIVATE);
+            boolean extraSpacing = bPrefs.getBoolean("extra_spacing", false);
+            boolean highContrast = bPrefs.getBoolean("high_contrast", false);
+            final float[] fontSize = {16.5f * (textZoom / 100f)};
+            fontSize[0] = Math.max(13f, Math.min(26f, fontSize[0]));
             TextView body = new TextView(this);
             body.setText(cleanText);
             body.setTextSize(fontSize[0]);
             body.setTypeface(Theme.font(this, false));
-            body.setLineSpacing(dp(5), 1.38f);
+            body.setLineSpacing(dp(extraSpacing ? 9 : 5), extraSpacing ? 1.62f : 1.38f);
+            if (extraSpacing) body.setLetterSpacing(0.03f);
             body.setTextIsSelectable(true);
             body.setPadding(dp(20), dp(8), dp(20), dp(24));
 
             ScrollView sv = new ScrollView(this);
             sv.addView(body);
             readerRoot.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+
+            // Reader Read Aloud with live sentence highlighting
+            final ReadAloudController[] readerTts = {null};
+            final TextView listenBtn = DesignTokens.secondaryButton(this, theme, t("Listen", "सुनें"));
+            listenBtn.setMinHeight(dp(38));
+            listenBtn.setPadding(dp(10), 0, dp(10), 0);
+            final Runnable[] clearHighlight = {() -> body.setText(cleanText)};
+            listenBtn.setOnClickListener(v -> {
+                if (readerTts[0] == null) {
+                    readerTts[0] = new ReadAloudController(this, new ReadAloudController.Listener() {
+                        @Override public void onReady(boolean available, String message) {
+                            if (available) {
+                                readerTts[0].playText(cleanText);
+                            } else {
+                                say(message);
+                            }
+                        }
+                        @Override public void onSentenceChanged(int index, int total, String sentence) {
+                            if (index < 0 || sentence.isEmpty()) {
+                                clearHighlight[0].run();
+                                return;
+                            }
+                            int start = cleanText.indexOf(sentence);
+                            if (start >= 0) {
+                                android.text.SpannableString span = new android.text.SpannableString(cleanText);
+                                span.setSpan(new android.text.style.BackgroundColorSpan(0x55FF914D),
+                                    start, Math.min(cleanText.length(), start + sentence.length()),
+                                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                                body.setText(span);
+                            }
+                        }
+                        @Override public void onStateChanged(boolean playing, boolean paused) {
+                            listenBtn.setText(playing ? t("Pause", "रोकें") : (paused ? t("Resume", "जारी") : t("Listen", "सुनें")));
+                        }
+                        @Override public void onError(String message) { say(message); }
+                    });
+                } else if (readerTts[0].isPlaying()) {
+                    readerTts[0].pause();
+                } else if (readerTts[0].isPaused()) {
+                    readerTts[0].resume();
+                } else {
+                    readerTts[0].playText(cleanText);
+                }
+            });
+            dlg.setOnDismissListener(d -> {
+                if (readerTts[0] != null) { readerTts[0].shutdown(); readerTts[0] = null; }
+            });
 
             // Bottom Apple Liquid Glass Control Bar
             LinearLayout controlBar = new LinearLayout(this);
@@ -3337,14 +4141,15 @@ public class Browser extends Activity {
 
             Runnable applyReaderTheme = () -> {
                 int idx = activeTheme[0];
-                readerRoot.setBackgroundColor(bgColors[idx]);
-                titleTv.setTextColor(textColors[idx]);
-                metaTv.setTextColor(mutedColors[idx]);
-                body.setTextColor(textColors[idx]);
-                controlBar.setBackground(SpatialEffects.glassCard(barColors[idx], borderColors[idx], dp(22), dp(1)));
+                readerRoot.setBackgroundColor(highContrast && idx >= 2 ? 0xff000000 : (highContrast ? 0xffffffff : bgColors[idx]));
+                int ink = highContrast && idx >= 2 ? 0xffffffff : (highContrast ? 0xff000000 : textColors[idx]);
+                titleTv.setTextColor(ink);
+                metaTv.setTextColor(highContrast ? ink : mutedColors[idx]);
+                body.setTextColor(ink);
+                controlBar.setBackground(SpatialEffects.glassCard(barColors[idx], highContrast ? ink : borderColors[idx], dp(22), dp(highContrast ? 2 : 1)));
                 for (int i = 0; i < 4; i++) {
                     boolean sel = (i == idx);
-                    themeBtns[i].setTextColor(sel ? Color.WHITE : textColors[idx]);
+                    themeBtns[i].setTextColor(sel ? Color.WHITE : ink);
                     themeBtns[i].setBackground(sel
                         ? theme.brandGradient(dp(12))
                         : round((mutedColors[idx] & 0x00ffffff) | 0x1c000000, 12));
@@ -3403,7 +4208,11 @@ public class Browser extends Activity {
             View flex = new View(this);
             actionRow.addView(flex, new LinearLayout.LayoutParams(0, 1, 1));
 
-            TextView aiSumBtn = DesignTokens.primaryButton(this, theme, t("✦ Summarize", "✦ सारांश"));
+            LinearLayout.LayoutParams lblp = new LinearLayout.LayoutParams(-2, dp(38));
+            lblp.rightMargin = dp(6);
+            actionRow.addView(listenBtn, lblp);
+
+            TextView aiSumBtn = DesignTokens.primaryButton(this, theme, t("✦ AI", "✦ AI"));
             aiSumBtn.setMinHeight(dp(38));
             aiSumBtn.setPadding(dp(12), 0, dp(12), 0);
             aiSumBtn.setOnClickListener(v -> {
@@ -3412,7 +4221,7 @@ public class Browser extends Activity {
             });
             actionRow.addView(aiSumBtn, new LinearLayout.LayoutParams(-2, dp(38)));
 
-            if (!guest) {
+            if (!guest && !noHistoryTracking) {
                 TextView saveBtn = DesignTokens.secondaryButton(this, theme, t("Save", "सहेजें"));
                 saveBtn.setMinHeight(dp(38));
                 saveBtn.setPadding(dp(12), 0, dp(12), 0);
@@ -3965,7 +4774,7 @@ public class Browser extends Activity {
             case "page_clip": saveArticleOffline(); break;
             case "page_pdf": printPdf(); break;
             case "page_bookmark":
-                if (current != null && current.getUrl() != null) {
+                if (!guest && current != null && current.getUrl() != null) {
                     String u = current.getUrl();
                     Set<String> set = saved();
                     if (!set.add(u)) set.remove(u);
@@ -3982,8 +4791,15 @@ public class Browser extends Activity {
             case "agent": openAgent(); break;
             case "classic_ai": ask(); break;
             case "mcp": startActivity(in.devos.browser.ui.compose.ComposeHostActivity.mcpIntent(this, hindi, guest)); break;
-            case "workflow_studio": startActivityForResult(in.devos.browser.ui.compose.ComposeHostActivity.workflowsIntent(this, hindi), REQ_COMPOSE_HOST); break;
-            case "agent_inbox": startActivityForResult(in.devos.browser.ui.compose.ComposeHostActivity.inboxIntent(this, hindi), REQ_COMPOSE_HOST); break;
+            case "workflow_studio":
+                if (guest) { say(t("Automation Studio is available in regular mode","ऑटोमेशन स्टूडियो सामान्य मोड में उपलब्ध है")); break; }
+                startActivityForResult(in.devos.browser.ui.compose.ComposeHostActivity.workflowsIntent(this, hindi), REQ_COMPOSE_HOST);
+                break;
+            case "bot_team": startActivityForResult(in.devos.browser.ui.compose.ComposeHostActivity.botTeamIntent(this, hindi, guest), REQ_COMPOSE_HOST); break;
+            case "agent_inbox":
+                if (guest) { say(t("Agent Inbox is available in regular mode","एजेंट इनबॉक्स सामान्य मोड में उपलब्ध है")); break; }
+                startActivityForResult(in.devos.browser.ui.compose.ComposeHostActivity.inboxIntent(this, hindi), REQ_COMPOSE_HOST);
+                break;
             case "connectivity": startActivity(in.devos.browser.ui.compose.ComposeHostActivity.connectivityIntent(this, hindi)); break;
             case "knowledge": openKnowledge(); break;
             case "devtools": startActivity(in.devos.browser.ui.compose.ComposeHostActivity.devToolsIntent(this, hindi)); break;
@@ -4081,8 +4897,17 @@ public class Browser extends Activity {
         sheet.show();
     }
 
+    private void handleBackAction() {
+        if (full != null) exitVideo();
+        else if (current == null) finish();
+        else if (current.canGoBack()) current.goBack();
+        else home();
+    }
+
+    @SuppressWarnings("deprecation")
+    @android.annotation.SuppressLint("GestureBackNavigation")
     @Override public void onBackPressed() {
-        if (full!=null) exitVideo();
+        if (full != null) exitVideo();
         else if (current == null && guest) finish();
         else if (current == null) super.onBackPressed();
         else if (current.canGoBack()) current.goBack();
@@ -4120,6 +4945,11 @@ public class Browser extends Activity {
         super.onStop();
     }
     @Override protected void onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33 && backInvokedCallback != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
+                (android.window.OnBackInvokedCallback) backInvokedCallback);
+            backInvokedCallback = null;
+        }
         activeAgentBridge = null;
         in.devos.browser.ui.compose.AgentHostBridge.register(null);
         if (player != null) {

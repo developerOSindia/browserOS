@@ -1,17 +1,155 @@
-# browserOS — Dependency & SBOM Inventory
+# browserOS — Dependency & SBOM Inventory (`fossReleaseRuntimeClasspath`)
 
-| Artifact / Asset | Version | License | Runtime Scope | APK Impact | Notes |
-| --- | --- | --- | --- | --- | --- |
-| `androidx.core:core` | `1.7.0` | Apache-2.0 | `implementation` | Small | `FileProvider` for sharing offline videos |
-| `androidx.media3:media3-exoplayer` | `1.11.2` | Apache-2.0 | `implementation` | Core media | Native video playback engine |
-| `androidx.media3:media3-exoplayer-hls` | `1.11.2` | Apache-2.0 | `implementation` | Core media | Adaptive HLS (`.m3u8`) streaming |
-| `androidx.media3:media3-ui` | `1.11.2` | Apache-2.0 | `implementation` | Core media | `PlayerView` & `SubtitleView` |
-| `assets/light.txt` (HaGeZi Multi LIGHT) | `2026.1227.1509.36` | GPLv3 (`assets/FILTER-LICENSE.txt`) | Bundled asset | 2,063,496 bytes raw (~1.97 MiB) | Static ad/tracker domain blocklist (100,899 entries) |
-| Original `browserOS` Java source | `1.0.0-alpha.1` | MIT (`LICENSE`) | Application | Lightweight | Pure Java; zero ad, analytics, or billing SDKs |
+Generated: `2026-12-28` from `./gradlew --no-daemon dependencies --configuration fossReleaseRuntimeClasspath`.
+Total unique resolved Maven coordinates: **135** (all Apache-2.0 / BSD-compatible ecosystem artifacts; zero advertising, analytics, or billing SDKs).
 
-## Evaluated & Intentionally Excluded from Core APK
-- **Android NDK / `llama.cpp` / `LiteRT-LM`**: Excluded until NDK is installed and optional module delivery is approved.
-- **Brave `adblock-rust`**: Requires Rust/NDK cross-compile; HaGeZi + pure-Java `FilterSubscriptionManager` used instead.
-- **`whisper.cpp` / `sherpa-onnx`**: Heavy native weights & NDK required.
-- **`libtorrent` / `WireGuard`**: Optional network modules kept outside lightweight core.
-- **AdMob / Play Billing**: Excluded from all flavors (100% free core).
+## Direct Dependencies & Bundled Assets
+
+- `androidx.core:core:1.7.0` → resolved `1.18.0` (Apache-2.0)
+- `androidx.media3:media3-exoplayer:1.11.2`, `media3-exoplayer-hls:1.11.2`, `media3-ui:1.11.2` (Apache-2.0)
+- `io.github.ljcamargo:llamacpp-kotlin:0.5.3` (Apache-2.0; prebuilt ARM64 `librnllama*.so`)
+- `androidx.compose:compose-bom:2026.06.00` + `ui`, `foundation`, `animation`, `material3` (Apache-2.0)
+- `androidx.activity:activity-compose:1.12.4` (Apache-2.0)
+- `assets/light.txt` — HaGeZi Multi LIGHT `2026.1227.1509.36` (**GPLv3**, `assets/FILTER-LICENSE.txt`, 2,063,496 bytes raw)
+- `res/font/plus_jakarta_sans.ttf` — Plus Jakarta Sans (**SIL OFL 1.1**, `assets/FONT-OFL-PlusJakartaSans.txt`)
+- `src/` original code — **MIT** (`LICENSE`)
+
+## Resolved Maven Coordinates (135 unique)
+
+```text
+androidx.activity:activity-compose:1.12.4
+androidx.activity:activity-ktx:1.12.4
+androidx.activity:activity:1.12.4
+androidx.annotation:annotation-experimental:1.4.1
+androidx.annotation:annotation-jvm:1.9.1
+androidx.annotation:annotation:1.9.1
+androidx.appcompat:appcompat-resources:1.8.0
+androidx.appcompat:appcompat:1.8.0
+androidx.arch.core:core-common:2.2.0
+androidx.arch.core:core-runtime:2.2.0
+androidx.autofill:autofill:1.0.0
+androidx.cardview:cardview:1.0.0
+androidx.collection:collection-jvm:1.5.0
+androidx.collection:collection-ktx:1.5.0
+androidx.collection:collection:1.5.0
+androidx.compose.animation:animation-android:1.11.3
+androidx.compose.animation:animation-core-android:1.11.3
+androidx.compose.animation:animation-core:1.11.3
+androidx.compose.animation:animation:1.11.3
+androidx.compose.foundation:foundation-android:1.11.3
+androidx.compose.foundation:foundation-layout-android:1.11.3
+androidx.compose.foundation:foundation-layout:1.11.3
+androidx.compose.foundation:foundation:1.11.3
+androidx.compose.material3:material3-android:1.4.0
+androidx.compose.material:material-ripple-android:1.11.3
+androidx.compose.material:material-ripple:1.11.3
+androidx.compose.runtime:runtime-android:1.11.3
+androidx.compose.runtime:runtime-annotation-android:1.11.3
+androidx.compose.runtime:runtime-annotation:1.11.3
+androidx.compose.runtime:runtime-retain-android:1.11.3
+androidx.compose.runtime:runtime-retain:1.11.3
+androidx.compose.runtime:runtime-saveable-android:1.11.3
+androidx.compose.runtime:runtime-saveable:1.11.3
+androidx.compose.runtime:runtime:1.11.3
+androidx.compose.ui:ui-android:1.11.3
+androidx.compose.ui:ui-geometry-android:1.11.3
+androidx.compose.ui:ui-geometry:1.11.3
+androidx.compose.ui:ui-graphics-android:1.11.3
+androidx.compose.ui:ui-graphics:1.11.3
+androidx.compose.ui:ui-text-android:1.11.3
+androidx.compose.ui:ui-text:1.11.3
+androidx.compose.ui:ui-unit-android:1.11.3
+androidx.compose.ui:ui-unit:1.11.3
+androidx.compose.ui:ui-util-android:1.11.3
+androidx.compose.ui:ui-util:1.11.3
+androidx.compose.ui:ui:1.11.3
+androidx.compose:compose-bom:2026.06.00
+androidx.concurrent:concurrent-futures:1.2.0
+androidx.constraintlayout:constraintlayout-core:1.1.1
+androidx.constraintlayout:constraintlayout:2.2.1
+androidx.coordinatorlayout:coordinatorlayout:1.1.0
+androidx.core:core-ktx:1.18.0
+androidx.core:core-viewtree:1.0.0
+androidx.core:core:1.18.0
+androidx.cursoradapter:cursoradapter:1.0.0
+androidx.customview:customview-poolingcontainer:1.0.0
+androidx.customview:customview:1.2.0
+androidx.drawerlayout:drawerlayout:1.1.1
+androidx.dynamicanimation:dynamicanimation:1.1.0
+androidx.emoji2:emoji2-views-helper:1.4.0
+androidx.emoji2:emoji2:1.4.0
+androidx.exifinterface:exifinterface:1.3.6
+androidx.fragment:fragment:1.5.4
+androidx.graphics:graphics-path:1.0.1
+androidx.graphics:graphics-shapes-android:1.0.1
+androidx.graphics:graphics-shapes:1.0.1
+androidx.interpolator:interpolator:1.0.0
+androidx.lifecycle:lifecycle-common-java8:2.9.4
+androidx.lifecycle:lifecycle-common-jvm:2.9.4
+androidx.lifecycle:lifecycle-common:2.9.4
+androidx.lifecycle:lifecycle-livedata-core-ktx:2.9.4
+androidx.lifecycle:lifecycle-livedata-core:2.9.4
+androidx.lifecycle:lifecycle-livedata:2.9.4
+androidx.lifecycle:lifecycle-process:2.9.4
+androidx.lifecycle:lifecycle-runtime-android:2.9.4
+androidx.lifecycle:lifecycle-runtime-compose-android:2.9.4
+androidx.lifecycle:lifecycle-runtime-compose:2.9.4
+androidx.lifecycle:lifecycle-runtime-ktx-android:2.9.4
+androidx.lifecycle:lifecycle-runtime-ktx:2.9.4
+androidx.lifecycle:lifecycle-runtime:2.9.4
+androidx.lifecycle:lifecycle-viewmodel-android:2.9.4
+androidx.lifecycle:lifecycle-viewmodel-ktx:2.9.4
+androidx.lifecycle:lifecycle-viewmodel-savedstate-android:2.9.4
+androidx.lifecycle:lifecycle-viewmodel-savedstate:2.9.4
+androidx.lifecycle:lifecycle-viewmodel:2.9.4
+androidx.loader:loader:1.0.0
+androidx.media3:media3-common:1.11.2
+androidx.media3:media3-container:1.11.2
+androidx.media3:media3-database:1.11.2
+androidx.media3:media3-datasource:1.11.2
+androidx.media3:media3-decoder:1.11.2
+androidx.media3:media3-exoplayer-hls:1.11.2
+androidx.media3:media3-exoplayer:1.11.2
+androidx.media3:media3-extractor:1.11.2
+androidx.media3:media3-ui:1.11.2
+androidx.navigationevent:navigationevent-android:1.0.2
+androidx.navigationevent:navigationevent-compose-android:1.0.2
+androidx.navigationevent:navigationevent-compose:1.0.2
+androidx.navigationevent:navigationevent:1.0.2
+androidx.profileinstaller:profileinstaller:1.4.0
+androidx.recyclerview:recyclerview:1.3.0
+androidx.resourceinspection:resourceinspection-annotation:1.0.1
+androidx.savedstate:savedstate-android:1.3.2
+androidx.savedstate:savedstate-compose-android:1.3.2
+androidx.savedstate:savedstate-compose:1.3.2
+androidx.savedstate:savedstate-ktx:1.3.2
+androidx.savedstate:savedstate:1.3.2
+androidx.startup:startup-runtime:1.1.1
+androidx.tracing:tracing:1.2.0
+androidx.transition:transition:1.6.0
+androidx.vectordrawable:vectordrawable-animated:1.1.0
+androidx.vectordrawable:vectordrawable:1.1.0
+androidx.versionedparcelable:versionedparcelable:1.1.1
+androidx.viewpager2:viewpager2:1.0.0
+androidx.viewpager:viewpager:1.0.0
+androidx.window:window-core-android:1.5.0
+androidx.window:window-core:1.5.0
+androidx.window:window:1.5.0
+com.google.android.material:material:1.14.0
+com.google.errorprone:error_prone_annotations:2.15.0
+com.google.guava:failureaccess:1.0.2
+com.google.guava:guava:33.3.1-android
+com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava
+io.github.ljcamargo:llamacpp-kotlin:0.5.3
+org.jetbrains.kotlin:kotlin-bom:1.8.22
+org.jetbrains.kotlin:kotlin-stdlib:2.3.20
+org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0
+org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.9.0
+org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.9.0
+org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0
+org.jetbrains.kotlinx:kotlinx-serialization-bom:1.7.3
+org.jetbrains.kotlinx:kotlinx-serialization-core-jvm:1.7.3
+org.jetbrains.kotlinx:kotlinx-serialization-core:1.7.3
+org.jetbrains:annotations:23.0.0
+org.jspecify:jspecify:1.0.0
+```

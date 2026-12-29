@@ -30,6 +30,32 @@ public final class PrivateBrowser extends Browser {
         super.onCreate(state);
     }
 
+    @Override void openHub() {
+        startActivityForResult(
+            in.devos.browser.ui.compose.ComposeHostActivity.hubIntent(this, hindi, true),
+            REQ_COMPOSE_HOST
+        );
+    }
+
+    @Override void wipeAllHistoryData() {
+        // Private sessions run in :private; only clear this session's in-memory state and tabs.
+        recentlyClosed.clear();
+        allowedSiteCache.clear();
+        jsOverrideCache.clear();
+        sessionSiteLevels.clear();
+        try {
+            for (android.webkit.WebView w : tabs) w.clearHistory();
+        } catch (Exception ignored) {}
+    }
+
+    @Override void toggleNoHistoryTracking() {
+        noHistoryTracking = true;
+        say(t(
+            "Private sessions never save history. Manage Zero Logs in regular mode.",
+            "निजी सत्र इतिहास नहीं सहेजते। ज़ीरो लॉग सामान्य मोड में बदलें।"
+        ));
+    }
+
     @Override protected void onDestroy() {
         try {
             android.webkit.CookieManager.getInstance().removeAllCookies(null);

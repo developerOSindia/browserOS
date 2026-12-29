@@ -1,0 +1,135 @@
+name: browserOS CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  jvm-and-validation:
+    name: JVM Tests, Extension Validation & Secret Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@v4
+
+      - name: Run pure-Java unit & security regression suites
+        run: sh test.sh
+
+      - name: Validate built-in extensions and SDK example
+        run: |
+          for d in extensions/built-in/* sdk/examples/*; do
+            if [ -f "$d/manifest.json" ]; then
+              echo "Validating $d"
+              python3 scripts/validate-extension "$d"
+            fi
+          done
+
+      - name: Check repository for artifacts and credential patterns
+        run: python3 scripts/check-repository
+
+  android-build-and-lint:
+    name: Android Lint & Debug APK Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: jvm-and-validation
+    env:
+      BROWSEROS_CI_DEBUG: 'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK components
+        run: sdkmanager "platforms;android-36" "build-tools;35.0.1"
+
+      - name: Run Gradle Lint (standardDebug & fossDebug)
+        run: ./gradlew --no-daemon lintStandardDebug lintFossDebug
+
+      - name: Build debug APKs (foss & standard)
+        run: ./gradlew --no-daemon assembleFossDebug assembleStandardDebug
+
+      - name: Compile Android instrumentation test APK (standardDebugAndroidTest)
+        run: ./gradlew --no-daemon assembleStandardDebugAndroidTest
+
+      - name: Dump resolved dependency inventory
+        run: ./gradlew --no-daemon :dependencies --configuration fossReleaseRuntimeClasspath > build/foss-deps.txt
+
+      - name: Upload lint and dependency reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-reports
+          path: |
+            build/reports/lint-results-*.html
+            build/reports/lint-results-*.xml
+            build/foss-deps.txt
+          if-no-files-found: ignore
+
+  android-instrumentation:
+    name: Android Emulator Instrumentation Tests (ARM64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    needs: android-build-and-lint
+    env:
+      BROWSEROS_CI_DEBUG: 'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Enable KVM group permissions (if available)
+        run: |
+          if [ -e /dev/kvm ]; then
+            sudo chmod 666 /dev/kvm
+          fi
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK components
+        run: sdkmanager "platforms;android-36" "build-tools;35.0.1" "system-images;android-35;google_apis;arm64-v8a"
+
+      - name: Run androidTest suite on ARM64 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: arm64-v8a
+          target: google_apis
+          profile: pixel_6
+          disable-animations: true
+          script: ./gradlew --no-daemon connectedStandardDebugAndroidTest
+
+      - name: Upload instrumentation test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-instrumentation-reports
+          path: |
+            build/reports/androidTests/**
+            build/outputs/androidTest-results/**
+          if-no-files-found: ignore

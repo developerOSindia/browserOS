@@ -13,19 +13,29 @@ javac -d build/tests \
     src/in/devos/browser/agent/AgentAction.java \
     src/in/devos/browser/agent/AgentActionParser.java \
     src/in/devos/browser/agent/AgentPageGuard.java \
+    src/in/devos/browser/agent/AgentTaskState.java \
+    src/in/devos/browser/agent/ToolResult.java \
+    src/in/devos/browser/agent/ApprovalRequest.java \
+    src/in/devos/browser/agent/PageObservation.java \
+    src/in/devos/browser/agent/PageObserverExtension.java \
     src/in/devos/browser/agent/AgentCancellationToken.java \
     src/in/devos/browser/agent/AgentMemory.java \
     src/in/devos/browser/agent/AgentAuditLog.java \
+    src/in/devos/browser/agent/JsActionOutcome.java \
+    src/in/devos/browser/agent/NavigationTracker.java \
     src/in/devos/browser/agent/PermissionGateway.java \
     src/in/devos/browser/agent/AgentController.java \
     src/in/devos/browser/agent/SkillRegistry.java \
     src/in/devos/browser/agent/AgentStudio.java \
+    src/in/devos/browser/agent/AgentHandoff.java \
+    src/in/devos/browser/agent/BotMemoryStore.java \
     src/in/devos/browser/agent/AgentInbox.java \
     src/in/devos/browser/agent/McpClient.java \
     src/in/devos/browser/ai/SmartModelRouter.java \
     src/in/devos/browser/ai/ResourceManager.java \
     src/in/devos/browser/ai/DevOsServerGuard.java \
     src/in/devos/browser/ai/NativeInferenceRuntime.java \
+    src/in/devos/browser/ai/ModelDownloadVerifier.java \
     src/in/devos/browser/automation/*.java \
     src/in/devos/browser/knowledge/*.java \
     src/in/devos/browser/connectivity/*.java \
@@ -52,3 +62,8 @@ java -ea -cp build/tests in.devos.browser.PlatformSuiteTest
 java -ea -cp build/tests in.devos.browser.SecurityAuditRegressionTest
 java -ea -cp build/tests in.devos.browser.LinkSafetyTest
 java -ea -cp build/tests in.devos.browser.AgentPageGuardTest
+java -ea -cp build/tests in.devos.browser.AgentRuntimeTest
+java -ea -cp build/tests in.devos.browser.EverydayAccessibilityTest
+java -ea -cp build/tests in.devos.browser.ReviewFixesTest
+java -ea -cp build/tests in.devos.browser.BotTeamTest
+java -ea -cp build/tests in.devos.browser.ModelDownloadVerifierTest

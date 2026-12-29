@@ -1,23 +1,24 @@
-# DevOS Architecture
+# browserOS Architecture
 
 ## Packages (`src/in/devos/browser/`)
 
-- `(root)`: `Browser`, `PrivateBrowser`, `Player`, `Hls`, `PairedDownload`, `Transfer`, `DownloadLibrary`, `DownloadsScreen`, `Assistant`, `Offline`, `Policy`
-- `storage`: `DevOsDb` (`SQLiteOpenHelper` with `tabs`, `history`, `bookmarks`, `knowledge`, `knowledge_fts` FTS4, `site_settings`, `agent_tasks`, `agent_audit`)
+- `(root)`: `Browser`, `PrivateBrowser`, `Player`, `MediaPlaybackService`, `Hls`, `PairedDownload`, `Transfer`, `DownloadLibrary`, `DownloadsScreen`, `Assistant`, `Offline`, `Policy`
+- `storage`: `DevOsDb` (SQLite v2 with `tabs`, `history`, `bookmarks`, `knowledge`, `knowledge_fts` FTS4, `site_settings`, `agent_tasks`, `agent_audit`, `agent_inbox`, `pending_approvals`)
 - `security`: `KeyStoreVault` (AES-256-GCM backed by `AndroidKeyStore`)
-- `privacy`: `PrivacyEngine` (pure Java: tracking parameter stripping, SSRF guard, search engine presets)
-- `ai`: `AiProvider` (unified client for Offline, Local, Ollama, OpenAI, Gemini, Anthropic, OpenRouter, Groq, Cloudflare, Custom HTTPS)
-- `agent`: Pure-Java autonomous browser agent (`AgentMode`, `RiskLevel`, `AgentTool`, `ToolRegistry`, `AgentAction`, `AgentCancellationToken`, `AgentMemory`, `AgentAuditLog`, `PermissionGateway`, `AgentController`)
-- `monetization`: `MonetizationManager` (flavor-aware entitlement & consent boundary; zero ad SDKs bundled)
-- `ui`: `Theme`, `HistoryScreen`, `KnowledgeScreen`, `SettingsScreen`, `AgentScreen`
+- `privacy`: `PrivacyEngine`, `FilterSubscriptionManager`, `LinkSafetyChecker` (pure Java)
+- `ai`: `AiProvider`, `EmbeddedLlamaRuntime` (`llamacpp-kotlin` ARM64), `NativeInferenceRuntime`, `LocalModelManager`, `ModelDownloadService`, `DeviceCapabilityManager`, `SmartModelRouter`, `ResourceManager`, `DevOsServerGuard`
+- `agent`:
+  - Pure-Java runtime: `AgentMode`, `AgentTaskState`, `RiskLevel`, `AgentTool`, `ToolRegistry`, `AgentAction`, `AgentActionParser`, `AgentPageGuard`, `ToolResult`, `ApprovalRequest`, `PageObservation`, `PageObserverExtension`, `AgentCancellationToken`, `AgentMemory`, `AgentAuditLog`, `PermissionGateway`, `AgentController`, `SkillRegistry`, `AgentStudio`, `AgentInbox`, `McpClient`
+  - Android integrations: `AgentLearningStore`, `CronBotScheduler` (`JobScheduler` + `CronBotBootReceiver`)
+- `automation`: `WorkflowEngine` (pure Java: declarative triggers, typed conditions, retries, step-bound approvals)
+- `extensions`: Declarative v1 runtime (`api`, `sandbox`, `permissions`, `compatibility`, `storage`, `installer`, `updater`, `registry`, `runtime`)
+- `knowledge`, `connectivity`, `engine`: Pure-Java `DocumentExtractor`, `LocalRagEngine`, `DropProtocol`, `WebDavSyncPlan`, `DeviceMeshRegistry`, `BrowserProfile`, `WorkspaceManager`
+- `ui`: `Theme`, `AgentScreen` (`Bridge` contract), `AgentInboxScreen` (persistent SQLite-backed inbox wrapper), `FeatureRegistry`, plus Jetpack Compose screens under `ui/compose/` (`AgentRuntime.kt`, `AgentScreenKt.kt`, `WorkflowStudioScreenKt.kt`, `AgentInboxScreenKt.kt`, etc.)
 
 ## Key Design Rules
 
-1. **Local-first**: Works fully offline with no account, subscription, or cloud AI key.
-2. **Private isolation**: `PrivateBrowser` runs in `:private` with its own WebView suffix, `FLAG_SECURE`, no history logging, no tab persistence, no Keystore key writes, and no ads/sponsorships.
-3. **Deterministic security outside the LLM**: `PermissionGateway` enforces risk levels, step/time/loop budgets, SSRF checks, and explicit approval callbacks independently of model output.
-4. **Pure-Java testable core**: `Policy`, `Hls`, `privacy.*`, and `agent.*` compile and run directly on the JVM via `test.sh`.
-
-The canonical root contains the Android app, resources and assets, extension
-SDK, and JVM tests. The pinned Gradle wrapper builds directly from that root.
-Local signing and verified artifacts live outside disposable build output.
+1. **Local-first**: Works fully offline with no account, subscription, or cloud AI key. Heavyweight GGUF model weights stay outside Git and the base APK.
+2. **Private isolation**: `PrivateBrowser` runs in `:private` with its own WebView suffix, `FLAG_SECURE`, no history/task/inbox/audit persistence, no Keystore key writes, no background audio, and no downloads.
+3. **Thin UI over reusable runtime**: `AgentScreenKt.kt` renders state produced by `AgentTaskRunner` (`AgentRuntime.kt`) and pure-Java `AgentController`, never inventing success or exposing private chain-of-thought.
+4. **Deterministic security outside the model**: `PermissionGateway`, `ApprovalRequest` revalidation, DNS checks, and universal untrusted-data handling run independently of model output.
+5. **Pure-Java testable core**: `Policy`, `Hls`, `privacy.*`, `agent.*` (excluding Android-specific `AgentLearningStore`/`CronBotScheduler`), `automation.*`, `knowledge.*`, `connectivity.*`, `engine.*`, and `extensions.*` compile and run directly on the JVM via `sh test.sh`.

@@ -85,6 +85,10 @@ public final class PrivacyEngine {
             URI u = URI.create(raw.trim());
             if (!"https".equalsIgnoreCase(u.getScheme())) return false;
             if (u.getRawUserInfo() != null) return false;
+            String auth = u.getRawAuthority();
+            if (auth == null || auth.isEmpty() || auth.endsWith(":")) return false;
+            int port = u.getPort();
+            if (port != -1 && (port < 1 || port > 65535)) return false;
             String host = u.getHost();
             if (host == null || host.isEmpty()) return false;
             return !isPrivateOrLocalHost(host);
@@ -94,8 +98,14 @@ public final class PrivacyEngine {
     }
 
     public static boolean isPrivateOrLocalHost(String host) {
+        if (host == null) return true;
         String h = host.toLowerCase(Locale.ROOT).trim();
-        while (h.endsWith(".")) h = h.substring(0, h.length() - 1);
+        if (h.endsWith(".")) {
+            h = h.substring(0, h.length() - 1);
+        }
+        if (h.isEmpty() || h.startsWith(".") || h.endsWith(".") || h.contains("..")) {
+            return true;
+        }
         if (h.startsWith("[") && h.endsWith("]")) {
             h = h.substring(1, h.length() - 1);
         }
@@ -107,9 +117,9 @@ public final class PrivacyEngine {
             h.endsWith(".sslip.io") || h.equals("localtest.me") || h.endsWith(".localtest.me")) {
             return true;
         }
-        // Reject non-canonical numeric/hex/octal IPv4 forms (e.g. 2130706433, 0x7f000001, 127.1, 0177.0.0.1)
+        // Reject non-canonical numeric/hex/octal IPv4 forms (e.g. 2130706433, 0x7f000001, 127.1, 0177.0.0.1, 1.010.0.1)
         if (h.matches("^(0x[0-9a-f]+|\\d+)$") || h.matches("^\\d{1,3}(\\.\\d{1,3}){1,2}$")
-            || h.matches("^0\\d+\\..*")) {
+            || h.matches(".*\\.0\\d+.*") || h.matches("^0\\d+\\..*") || h.matches("^0x[0-9a-f]+\\..*")) {
             return true;
         }
         if (h.matches("^100\\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\\..*")) return true;
@@ -118,6 +128,10 @@ public final class PrivacyEngine {
         try {
             if (h.matches("^\\d{1,3}(\\.\\d{1,3}){3}$") || h.contains(":")) {
                 InetAddress addr = InetAddress.getByName(h);
+                String canonical = addr.getHostAddress();
+                if (canonical != null && canonical.matches("^100\\.(6[4-9]|[7-9][0-9]|1[0-1][0-9]|12[0-7])\\..*")) {
+                    return true;
+                }
                 if (addr.isAnyLocalAddress() || addr.isLoopbackAddress() ||
                     addr.isLinkLocalAddress() || addr.isSiteLocalAddress() ||
                     addr.isMulticastAddress()) {
@@ -145,9 +159,16 @@ public final class PrivacyEngine {
     public static String hostOf(String raw) {
         if (raw == null) return "";
         try {
-            URI u = URI.create(raw);
+            URI u = URI.create(raw.trim());
+            if (u.getRawUserInfo() != null) return "";
             String h = u.getHost();
-            return h == null ? "" : h.toLowerCase(Locale.ROOT).replaceFirst("\\.$", "");
+            if (h == null || h.isEmpty()) return "";
+            String lower = h.toLowerCase(Locale.ROOT);
+            if (lower.endsWith(".")) {
+                lower = lower.substring(0, lower.length() - 1);
+            }
+            if (lower.isEmpty() || lower.endsWith(".") || lower.contains("..")) return "";
+            return lower;
         } catch (IllegalArgumentException e) {
             return "";
         }

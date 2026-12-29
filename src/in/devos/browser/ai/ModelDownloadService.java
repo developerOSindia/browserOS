@@ -6,15 +6,15 @@ import android.content.pm.ServiceInfo;
 import android.os.*;
 import android.text.format.Formatter;
 import java.io.*;
-import java.net.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * ForegroundService (dataSync) that downloads one or more GGUF models reliably in the
- * background with HTTP Range resume, live notification progress, Pause/Cancel actions,
- * and a multi-listener in-process status map so closing LocalModelsScreen never stops downloads.
+ * background using pinned HTTPS ({@link ModelDownloadVerifier}), strict HTTP Range resume
+ * validation, SHA-256 verification before atomic target promotion, live notification progress,
+ * Pause/Cancel actions, and a multi-listener in-process status map.
  */
 public final class ModelDownloadService extends Service {
     public static final String ACTION_ENQUEUE = "in.devos.browser.action.MODEL_ENQUEUE";
@@ -22,11 +22,12 @@ public final class ModelDownloadService extends Service {
     public static final String ACTION_PAUSE = "in.devos.browser.action.MODEL_PAUSE";
     public static final String ACTION_PAUSE_ALL = "in.devos.browser.action.MODEL_PAUSE_ALL";
     public static final String EXTRA_MODEL_ID = "model_id";
+    public static final String EXTRA_ALLOW_UNVERIFIED = "allow_unverified";
 
     private static final String CHANNEL_ID = "browseros_model_downloads";
     private static final int NOTIF_ID = 4201;
 
-    public enum State { QUEUED, DOWNLOADING, PAUSED, DONE, ERROR }
+    public enum State { QUEUED, DOWNLOADING, PAUSED, DONE, UNVERIFIED, ERROR }
 
     public static final class Status {
         public final String modelId;
@@ -36,9 +37,17 @@ public final class ModelDownloadService extends Service {
         public final int percent;
         public final long bytesPerSec;
         public final String message;
+        public final ModelDownloadVerifier.IntegrityStatus integrityStatus;
 
         public Status(String modelId, State state, long downloadedBytes, long totalBytes,
                       int percent, long bytesPerSec, String message) {
+            this(modelId, state, downloadedBytes, totalBytes, percent, bytesPerSec, message,
+                inferIntegrityStatus(state));
+        }
+
+        public Status(String modelId, State state, long downloadedBytes, long totalBytes,
+                      int percent, long bytesPerSec, String message,
+                      ModelDownloadVerifier.IntegrityStatus integrityStatus) {
             this.modelId = modelId;
             this.state = state;
             this.downloadedBytes = downloadedBytes;
@@ -46,6 +55,14 @@ public final class ModelDownloadService extends Service {
             this.percent = percent;
             this.bytesPerSec = bytesPerSec;
             this.message = message == null ? "" : message;
+            this.integrityStatus = integrityStatus;
+        }
+
+        private static ModelDownloadVerifier.IntegrityStatus inferIntegrityStatus(State state) {
+            if (state == State.DONE) return ModelDownloadVerifier.IntegrityStatus.VERIFIED;
+            if (state == State.UNVERIFIED) return ModelDownloadVerifier.IntegrityStatus.UNVERIFIED_NO_METADATA;
+            if (state == State.ERROR) return ModelDownloadVerifier.IntegrityStatus.FAILED;
+            return null;
         }
     }
 
@@ -87,9 +104,14 @@ public final class ModelDownloadService extends Service {
     }
 
     public static void enqueue(Context ctx, String modelId) {
+        enqueue(ctx, modelId, false);
+    }
+
+    public static void enqueue(Context ctx, String modelId, boolean allowUnverified) {
         Intent i = new Intent(ctx, ModelDownloadService.class)
                 .setAction(ACTION_ENQUEUE)
-                .putExtra(EXTRA_MODEL_ID, modelId);
+                .putExtra(EXTRA_MODEL_ID, modelId)
+                .putExtra(EXTRA_ALLOW_UNVERIFIED, allowUnverified);
         startCompat(ctx, i);
     }
 
@@ -166,14 +188,15 @@ public final class ModelDownloadService extends Service {
         if (ACTION_ENQUEUE_ALL.equals(action)) {
             ArrayList<String> ids = intent.getStringArrayListExtra("model_ids");
             if (ids != null) {
-                for (String id : ids) queueOne(id);
+                for (String id : ids) queueOne(id, false);
             }
             stopIfIdle();
             return START_STICKY;
         }
         if (ACTION_ENQUEUE.equals(action)) {
             String id = intent.getStringExtra(EXTRA_MODEL_ID);
-            if (id != null) queueOne(id);
+            boolean allowUnverified = intent.getBooleanExtra(EXTRA_ALLOW_UNVERIFIED, false);
+            if (id != null) queueOne(id, allowUnverified);
             stopIfIdle();
             return START_STICKY;
         }
@@ -181,130 +204,121 @@ public final class ModelDownloadService extends Service {
         return START_NOT_STICKY;
     }
 
-    private void queueOne(String modelId) {
+    private void queueOne(String modelId, boolean allowUnverified) {
         LocalModelManager.DownloadableModel model = LocalModelManager.findById(modelId);
         if (model == null || manager.isDownloaded(model)) return;
         Status cur = STATES.get(modelId);
         if (cur != null && (cur.state == State.DOWNLOADING || cur.state == State.QUEUED)) return;
 
         long existing = manager.partialBytes(model);
-        long estTotal = model.sizeMb * 1024L * 1024L;
+        long estTotal = model.expectedSizeBytes > 0L ? model.expectedSizeBytes : model.sizeMb * 1024L * 1024L;
         int pct = estTotal > 0 ? (int) Math.min(99, (existing * 100L) / estTotal) : 0;
         AtomicBoolean cancel = new AtomicBoolean(false);
         CANCELS.put(modelId, cancel);
-        update(modelId, new Status(modelId, State.QUEUED, existing, estTotal, pct, 0, "Queued (background)"));
+        update(modelId, new Status(modelId, State.QUEUED, existing, estTotal, pct, 0, "Queued (background)", null));
         refreshNotification(true);
 
-        pool.execute(() -> runDownload(model, cancel));
+        pool.execute(() -> runDownload(model, cancel, allowUnverified));
     }
 
-    private void runDownload(LocalModelManager.DownloadableModel model, AtomicBoolean cancel) {
+    static Status statusFromIntegrity(String modelId, ModelDownloadVerifier.IntegrityResult result, long fallbackTotalBytes) {
+        long total = result.actualBytes > 0L ? result.actualBytes : fallbackTotalBytes;
+        int pct = total > 0L ? (int) Math.min(99, (result.actualBytes * 100L) / total) : 0;
+        if (result.cancelled) {
+            return new Status(modelId, State.PAUSED, result.actualBytes, total, pct, 0, "Paused", null);
+        }
+        if (result.status == ModelDownloadVerifier.IntegrityStatus.VERIFIED && result.promoted) {
+            return new Status(modelId, State.DONE, result.actualBytes, result.actualBytes, 100, 0,
+                result.message, result.status);
+        }
+        if (result.status == ModelDownloadVerifier.IntegrityStatus.UNVERIFIED_NO_METADATA && result.promoted) {
+            return new Status(modelId, State.UNVERIFIED, result.actualBytes, result.actualBytes, 100, 0,
+                result.message, result.status);
+        }
+        return new Status(modelId, State.ERROR, result.actualBytes, total, pct, 0,
+            result.message.isEmpty() ? "Download failed" : result.message, result.status);
+    }
+
+    private void runDownload(LocalModelManager.DownloadableModel model, AtomicBoolean cancel, boolean allowUnverified) {
+        long estTotal = model.expectedSizeBytes > 0L ? model.expectedSizeBytes : model.sizeMb * 1024L * 1024L;
         if (cancel.get()) {
             CANCELS.remove(model.id, cancel);
             stopIfIdle();
             return;
         }
+        long reqMb = Math.max(model.sizeMb, estTotal / (1024L * 1024L));
         long freeMb = manager.freeStorageMb();
-        if (freeMb > 0 && freeMb < model.sizeMb + 300) {
+        if (freeMb > 0 && freeMb < reqMb + 300) {
             CANCELS.remove(model.id, cancel);
-            update(model.id, new Status(model.id, State.ERROR, 0, model.sizeMb * 1024L * 1024L, 0, 0,
-                    "Low storage (" + freeMb + " MB free, need ~" + (model.sizeMb + 300) + " MB)"));
+            update(model.id, new Status(model.id, State.ERROR, 0, estTotal, 0, 0,
+                    "Low storage (" + freeMb + " MB free, need ~" + (reqMb + 300) + " MB)",
+                    ModelDownloadVerifier.IntegrityStatus.FAILED));
             stopIfIdle();
             return;
         }
         File part = manager.partFor(model.filename);
         File target = manager.fileFor(model.filename);
-        long existing = part.isFile() ? part.length() : 0L;
-        HttpURLConnection conn = null;
-        try {
-            conn = (HttpURLConnection) new URL(model.url).openConnection();
-            conn.setConnectTimeout(15_000);
-            conn.setReadTimeout(30_000);
-            conn.setInstanceFollowRedirects(true);
-            if (existing > 0) conn.setRequestProperty("Range", "bytes=" + existing + "-");
-            int code = conn.getResponseCode();
-            if (!"https".equalsIgnoreCase(conn.getURL().getProtocol())) {
-                CANCELS.remove(model.id, cancel);
-                update(model.id, new Status(model.id, State.ERROR, existing, model.sizeMb * 1024L * 1024L, 0, 0,
-                        "Blocked non-HTTPS redirect"));
-                stopIfIdle();
-                return;
-            }
-            if (code == 200) {
-                existing = 0;
-            } else if (code == 206) {
-                String cr = conn.getHeaderField("Content-Range");
-                if (existing > 0 && (cr == null || !cr.startsWith("bytes " + existing + "-"))) {
-                    existing = 0;
-                    throw new java.io.IOException("Range offset mismatch — please retry download");
-                }
-            } else {
-                CANCELS.remove(model.id, cancel);
-                update(model.id, new Status(model.id, State.ERROR, existing, model.sizeMb * 1024L * 1024L, 0, 0,
-                        "Server HTTP " + code));
-                stopIfIdle();
-                return;
-            }
-            if (cancel.get()) {
-                CANCELS.remove(model.id, cancel);
-                update(model.id, new Status(model.id, State.PAUSED, existing, model.sizeMb * 1024L * 1024L,
-                        model.sizeMb > 0 ? (int) Math.min(99, (existing * 100L) / (model.sizeMb * 1024L * 1024L)) : 0, 0, "Paused"));
-                stopIfIdle();
-                return;
-            }
-            long len = conn.getContentLengthLong();
-            long total = len > 0 ? existing + len : model.sizeMb * 1024L * 1024L;
-            long done = existing;
-            long startMs = System.currentTimeMillis();
-            long startBytes = existing;
-            int lastPct = -1;
-            long lastUiMs = 0L;
+        long startMs = System.currentTimeMillis();
+        long[] startBytes = new long[]{part.isFile() ? part.length() : 0L};
+        int[] lastPct = new int[]{-1};
+        long[] lastUiMs = new long[]{0L};
 
-            try (InputStream in = conn.getInputStream();
-                 RandomAccessFile raf = new RandomAccessFile(part, "rw")) {
-                if (existing == 0) raf.setLength(0);
-                else raf.seek(existing);
-                byte[] buf = new byte[65536];
-                for (int n; (n = in.read(buf)) != -1;) {
-                    if (cancel.get()) {
-                        int p = total > 0 ? (int) Math.min(99, (done * 100L) / total) : 0;
-                        CANCELS.remove(model.id, cancel);
-                        update(model.id, new Status(model.id, State.PAUSED, done, total, p, 0, "Paused"));
-                        stopIfIdle();
-                        return;
+        try {
+            ModelDownloadVerifier.IntegrityResult result = ModelDownloadVerifier.downloadAndVerify(
+                model.url,
+                model.expectedSha256,
+                model.expectedSizeBytes,
+                part,
+                target,
+                allowUnverified,
+                ModelDownloadVerifier.DEFAULT_CONNECT_TIMEOUT_MS,
+                ModelDownloadVerifier.DEFAULT_READ_TIMEOUT_MS,
+                ModelDownloadVerifier.MAX_REDIRECTS,
+                null,
+                null,
+                null,
+                new ModelDownloadVerifier.ProgressCallback() {
+                    @Override
+                    public void onProgress(long downloadedBytes, long totalBytes) {
+                        long effectiveTotal = totalBytes > 0L ? totalBytes : estTotal;
+                        if (downloadedBytes < startBytes[0]) {
+                            startBytes[0] = 0L;
+                        }
+                        long now = System.currentTimeMillis();
+                        int pct = effectiveTotal > 0L ? (int) Math.min(99, (downloadedBytes * 100L) / effectiveTotal) : 0;
+                        if (pct != lastPct[0] || now - lastUiMs[0] >= 650L) {
+                            lastPct[0] = pct;
+                            lastUiMs[0] = now;
+                            long elapsed = Math.max(250L, now - startMs);
+                            long bps = ((downloadedBytes - startBytes[0]) * 1000L) / elapsed;
+                            update(model.id, new Status(model.id, State.DOWNLOADING, downloadedBytes,
+                                effectiveTotal, pct, Math.max(0L, bps), "", null));
+                            refreshNotification(false);
+                        }
                     }
-                    raf.write(buf, 0, n);
-                    done += n;
-                    long now = System.currentTimeMillis();
-                    int pct = total > 0 ? (int) Math.min(99, (done * 100L) / total) : 0;
-                    if (pct != lastPct || now - lastUiMs >= 650L) {
-                        lastPct = pct;
-                        lastUiMs = now;
-                        long elapsed = Math.max(250L, now - startMs);
-                        long bps = ((done - startBytes) * 1000L) / elapsed;
-                        update(model.id, new Status(model.id, State.DOWNLOADING, done, total, pct, Math.max(0, bps), ""));
-                        refreshNotification(false);
+
+                    @Override
+                    public boolean isCancelled() {
+                        return cancel.get();
                     }
                 }
-                raf.getFD().sync();
-            }
-            if (target.exists()) target.delete();
-            if (!part.renameTo(target)) {
-                CANCELS.remove(model.id, cancel);
-                update(model.id, new Status(model.id, State.ERROR, done, total, 99, 0, "Could not finalize file"));
-                stopIfIdle();
-                return;
-            }
+            );
             CANCELS.remove(model.id, cancel);
-            update(model.id, new Status(model.id, State.DONE, done, done, 100, 0, "Ready"));
-            postCompletedNotification(model.name);
+            Status finalStatus = statusFromIntegrity(model.id, result, estTotal);
+            update(model.id, finalStatus);
+            if (finalStatus.state == State.DONE) {
+                postCompletedNotification(model.name, true);
+            } else if (finalStatus.state == State.UNVERIFIED) {
+                postCompletedNotification(model.name, false);
+            }
         } catch (Exception e) {
             CANCELS.remove(model.id, cancel);
-            int p = model.sizeMb > 0 ? (int) Math.min(99, (existing * 100L) / (model.sizeMb * 1024L * 1024L)) : 0;
-            update(model.id, new Status(model.id, State.ERROR, existing, model.sizeMb * 1024L * 1024L, p, 0,
-                    e.getMessage() == null ? "Download failed" : e.getMessage()));
+            long existing = part.isFile() ? part.length() : 0L;
+            int p = estTotal > 0L ? (int) Math.min(99, (existing * 100L) / estTotal) : 0;
+            update(model.id, new Status(model.id, State.ERROR, existing, estTotal, p, 0,
+                    e.getMessage() == null ? "Download failed" : e.getMessage(),
+                    ModelDownloadVerifier.IntegrityStatus.FAILED));
         } finally {
-            if (conn != null) conn.disconnect();
             stopIfIdle();
         }
     }
@@ -382,14 +396,16 @@ public final class ModelDownloadService extends Service {
         return b.build();
     }
 
-    private void postCompletedNotification(String modelName) {
+    private void postCompletedNotification(String modelName, boolean verified) {
         if (notifMgr == null) return;
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
         b.setSmallIcon(android.R.drawable.stat_sys_download_done)
-                .setContentTitle("Model Ready — Tap to Use")
-                .setContentText(modelName + " downloaded. Open browserOS → Run AI on Phone.")
+                .setContentTitle(verified ? "Model Verified & Ready" : "Model Downloaded (Unverified)")
+                .setContentText(verified
+                    ? modelName + " verified by SHA-256. Open browserOS → Run AI on Phone."
+                    : modelName + " saved WITHOUT SHA-256 verification. Review before use.")
                 .setAutoCancel(true);
         notifMgr.notify(NOTIF_ID + Math.abs(modelName.hashCode() % 100) + 1, b.build());
     }

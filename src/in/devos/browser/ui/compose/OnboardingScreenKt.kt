@@ -8,6 +8,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -21,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -68,7 +70,7 @@ fun OnboardingComposeScreen(
         OnboardingStep(
             R.drawable.play,
             BrandPalette.Red,
-            t("UC-Style Player & Fast Downloads", "वीडियो प्लेयर व तेज़ डाउनलोड"),
+            t("Video Player & Fast Downloads", "वीडियो प्लेयर व तेज़ डाउनलोड"),
             t(
                 "Tap ▶ Player over web videos for swipe gestures, auto-rotate, background audio, A–B loop, subtitles, and 6-thread offline saving.",
                 "वेब वीडियो पर ▶ प्लेयर दबाएँ — जेस्चर, ऑटो-रोटेट, बैकग्राउंड ऑडियो, उपशीर्षक और 6-थ्रेड डाउनलोड।"
@@ -130,7 +132,15 @@ fun OnboardingComposeScreen(
             ) { idx ->
                 val item = steps[idx]
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    TintedIconBadge(item.icon, item.accent, size = 86.dp)
+                    if (idx == 0) {
+                        Image(
+                            painter = painterResource(R.drawable.browseros_icon),
+                            contentDescription = "browserOS",
+                            modifier = Modifier.size(86.dp)
+                        )
+                    } else {
+                        TintedIconBadge(item.icon, item.accent, size = 86.dp)
+                    }
                     Spacer(Modifier.height(28.dp))
                     Text(
                         text = item.title,

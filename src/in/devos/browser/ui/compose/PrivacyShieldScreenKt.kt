@@ -38,7 +38,6 @@ fun PrivacyShieldComposeScreen(
     val ctx = LocalContext.current
     val c = LocalBrowserOsColors.current
     val appPrefs = remember { ctx.getSharedPreferences("Browser", Context.MODE_PRIVATE) }
-    val customPrefs = remember { ctx.getSharedPreferences("devos_custom_blocklist", Context.MODE_PRIVATE) }
 
     fun t(en: String, hi: String) = if (hindi) hi else en
 
@@ -46,7 +45,9 @@ fun PrivacyShieldComposeScreen(
     var popupBlock by remember { mutableStateOf(initialPopupBlock) }
     var strict by remember { mutableStateOf(initialStrict) }
     var allowSite by remember { mutableStateOf(initialAllowSite) }
-    var noHistory by remember { mutableStateOf(appPrefs.getBoolean("no_history_tracking", true)) }
+    var noHistory by remember(guest) {
+        mutableStateOf(if (guest) true else appPrefs.getBoolean("no_history_tracking", true))
+    }
     var showDomainsDialog by remember { mutableStateOf(false) }
     var customDomains by remember { mutableStateOf(Policy.userBlockDomains().sorted()) }
     val subscriptions = remember { Policy.subscriptions() }
@@ -68,7 +69,11 @@ fun PrivacyShieldComposeScreen(
         Column(modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             ComposeTopBar(
                 title = t("Privacy Shield", "प्राइवेसी शील्ड"),
-                subtitle = if (currentHost.isNotBlank()) currentHost else t("HaGeZi + Popup Guard + Zero History", "विज्ञापन, पॉपअप और ज़ीरो हिस्ट्री"),
+                subtitle = when {
+                    currentHost.isNotBlank() -> currentHost
+                    guest -> t("Private session · Ephemeral & isolated", "निजी सत्र · अस्थायी व अलग")
+                    else -> t("HaGeZi + Popup Guard + Zero History", "विज्ञापन, पॉपअप और ज़ीरो हिस्ट्री")
+                },
                 onBack = onBack,
                 trailing = {
                     TextButton(onClick = onResetStats) {
@@ -194,14 +199,45 @@ fun PrivacyShieldComposeScreen(
                 }
 
                 item {
-                    ToggleRowCard(
-                        iconRes = R.drawable.private_mode,
-                        iconColor = BrandPalette.Emerald,
-                        title = t("No History Tracking (Zero Logs)", "इतिहास ट्रैकिंग बंद रखें"),
-                        subtitle = t("Never save history, closed tabs, or watch positions", "कोई लॉग या वॉच हिस्ट्री नहीं"),
-                        checked = noHistory,
-                        onCheckedChange = { noHistory = it }
-                    )
+                    if (guest) {
+                        GlassCard(
+                            borderColor = BrandPalette.Cyan.copy(alpha = 0.45f),
+                            backgroundColor = BrandPalette.Cyan.copy(alpha = if (c.isDark) 0.10f else 0.07f)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TintedIconBadge(R.drawable.private_mode, BrandPalette.Cyan)
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        t("Private Session (No History Saved)", "निजी सत्र (कोई इतिहास नहीं)"),
+                                        color = c.text,
+                                        fontSize = 14.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        t(
+                                            "This private session is already ephemeral and isolated. Global regular-browsing Zero Logs settings live in regular mode.",
+                                            "यह निजी सत्र पहले से अस्थायी व अलग है। वैश्विक ज़ीरो लॉग सेटिंग्स सामान्य मोड में प्रबंधित होती हैं।"
+                                        ),
+                                        color = c.textMuted,
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.sp
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                StatusPill(t("EPHEMERAL", "अस्थायी"), BrandPalette.Cyan)
+                            }
+                        }
+                    } else {
+                        ToggleRowCard(
+                            iconRes = R.drawable.private_mode,
+                            iconColor = BrandPalette.Emerald,
+                            title = t("No History Tracking (Zero Logs)", "इतिहास ट्रैकिंग बंद रखें"),
+                            subtitle = t("Never save history, closed tabs, or watch positions", "कोई लॉग या वॉच हिस्ट्री नहीं"),
+                            checked = noHistory,
+                            onCheckedChange = { noHistory = it }
+                        )
+                    }
                 }
 
                 if (!guest && currentHost.isNotBlank()) {
@@ -233,7 +269,10 @@ fun PrivacyShieldComposeScreen(
                                     fontSize = 12.sp
                                 )
                             }
-                            StatusPill(t("Manage", "प्रबंधित"), BrandPalette.Cyan)
+                            StatusPill(
+                                if (guest) t("View", "देखें") else t("Manage", "प्रबंधित"),
+                                BrandPalette.Cyan
+                            )
                         }
                     }
                 }
@@ -243,21 +282,19 @@ fun PrivacyShieldComposeScreen(
                 GradientActionButton(
                     text = t("Apply & Reload Tabs", "लागू करें व रीलोड करें"),
                     onClick = {
-                        appPrefs.edit().putBoolean("no_history_tracking", noHistory).apply()
-                        if (noHistory) {
-                            DevOsDb.get(ctx).clearHistory()
-                            DevOsDb.get(ctx).replaceTabs(emptyList())
-                            ctx.getSharedPreferences("player_positions", Context.MODE_PRIVATE).edit().clear().apply()
-                        }
-                        if (currentHost.isNotBlank()) {
-                            val nextLevel = when {
-                                allowSite || !shield -> FilterSubscriptionManager.ProtectionLevel.OFF
-                                strict -> FilterSubscriptionManager.ProtectionLevel.STRICT
-                                else -> FilterSubscriptionManager.ProtectionLevel.BALANCED
+                        PrivateModeSettingsGuard.applyPrivacyShieldChanges(
+                            ctx = ctx,
+                            guest = guest,
+                            noHistory = noHistory,
+                            currentHost = currentHost,
+                            shield = shield,
+                            popupBlock = popupBlock,
+                            strict = strict,
+                            allowSite = allowSite,
+                            onApply = PrivacyApplyCallback { s, p, st, allow ->
+                                onApply(s, p, st, allow)
                             }
-                            subscriptions.setSiteProtection(currentHost, nextLevel)
-                        }
-                        onApply(shield, popupBlock, strict, allowSite)
+                        )
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -289,27 +326,34 @@ fun PrivacyShieldComposeScreen(
                         }
                         HorizontalDivider(color = c.border, modifier = Modifier.padding(vertical = 4.dp))
                     }
-                    OutlinedTextField(
-                        value = newDomain,
-                        onValueChange = { newDomain = it },
-                        singleLine = true,
-                        placeholder = { Text("ads.example.com", color = c.textMuted) },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Button(
-                        onClick = {
-                            val d = newDomain.trim().lowercase().removePrefix("https://").removePrefix("http://").substringBefore("/")
-                            if (Policy.isValidBlockDomain(d)) {
-                                Policy.addUserBlockDomain(d)
-                                val next = (customPrefs.getStringSet("domains", emptySet()) ?: emptySet()).toMutableSet()
-                                next.add(d)
-                                customPrefs.edit().putStringSet("domains", next).apply()
-                                customDomains = Policy.userBlockDomains().sorted()
-                                newDomain = ""
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text(t("Add Domain", "डोमेन जोड़ें")) }
+                    if (guest) {
+                        Text(
+                            t(
+                                "Custom blocklist rules are managed in regular mode so private sessions cannot change global filters.",
+                                "कस्टम ब्लॉकलिस्ट नियम सामान्य मोड में प्रबंधित होते हैं ताकि निजी सत्र वैश्विक फ़िल्टर न बदल सके।"
+                            ),
+                            color = c.textMuted,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = newDomain,
+                            onValueChange = { newDomain = it },
+                            singleLine = true,
+                            placeholder = { Text("ads.example.com", color = c.textMuted) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Button(
+                            onClick = {
+                                if (PrivateModeSettingsGuard.addCustomBlockDomainIfRegular(ctx, guest, newDomain)) {
+                                    customDomains = Policy.userBlockDomains().sorted()
+                                    newDomain = ""
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(t("Add Domain", "डोमेन जोड़ें")) }
+                    }
 
                     customDomains.forEach { dom ->
                         Row(
@@ -317,13 +361,13 @@ fun PrivacyShieldComposeScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(dom, color = c.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                            TextButton(onClick = {
-                                Policy.removeUserBlockDomain(dom)
-                                val next = (customPrefs.getStringSet("domains", emptySet()) ?: emptySet()).toMutableSet()
-                                next.remove(dom)
-                                customPrefs.edit().putStringSet("domains", next).apply()
-                                customDomains = Policy.userBlockDomains().sorted()
-                            }) { Text(t("Remove", "हटाएँ"), color = BrandPalette.Red, fontSize = 12.sp) }
+                            if (!guest) {
+                                TextButton(onClick = {
+                                    if (PrivateModeSettingsGuard.removeCustomBlockDomainIfRegular(ctx, guest, dom)) {
+                                        customDomains = Policy.userBlockDomains().sorted()
+                                    }
+                                }) { Text(t("Remove", "हटाएँ"), color = BrandPalette.Red, fontSize = 12.sp) }
+                            }
                         }
                     }
                 }

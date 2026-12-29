@@ -49,6 +49,7 @@ fun LocalModelsComposeScreen(
     var refreshTick by remember { mutableIntStateOf(0) }
     var loadingName by remember { mutableStateOf<String?>(null) }
     var deleteTarget by remember { mutableStateOf<LocalModelManager.DownloadableModel?>(null) }
+    var unverifiedTarget by remember { mutableStateOf<LocalModelManager.DownloadableModel?>(null) }
 
     DisposableEffect(Unit) {
         val listener = ModelDownloadService.Listener { snap ->
@@ -127,11 +128,24 @@ fun LocalModelsComposeScreen(
                             ModelDownloadService.pauseAll(ctx)
                         } else {
                             requestNotifPermission()
-                            val missing = LocalModelManager.CATALOG.filter { !manager.isDownloaded(it) }.map { it.id }
+                            val missing = LocalModelManager.CATALOG.filter { !manager.isDownloaded(it) && it.hasExpectedSha256() }.map { it.id }
+                            val skippedUnverified = LocalModelManager.CATALOG.count { !manager.isDownloaded(it) && !it.hasExpectedSha256() }
                             if (missing.isEmpty()) {
-                                Toast.makeText(ctx, t("All models downloaded!", "सभी मॉडल डाउनलोड हैं!"), Toast.LENGTH_SHORT).show()
+                                val msg = if (skippedUnverified > 0) {
+                                    t("Skipped $skippedUnverified model(s) lacking trusted SHA-256.", "$skippedUnverified मॉडल में विश्वसनीय SHA-256 नहीं है।")
+                                } else {
+                                    t("All models downloaded!", "सभी मॉडल डाउनलोड हैं!")
+                                }
+                                Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
                             } else {
                                 ModelDownloadService.enqueueAll(ctx, ArrayList(missing))
+                                if (skippedUnverified > 0) {
+                                    Toast.makeText(
+                                        ctx,
+                                        t("Skipped $skippedUnverified model(s) without trusted SHA-256.", "$skippedUnverified मॉडल बिना SHA-256 के छोड़े गए।"),
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
                             }
                         }
                     }) {
@@ -220,6 +234,8 @@ fun LocalModelsComposeScreen(
                 }
                 items(filteredModels, key = { it.id }) { m ->
                     val done = manager.isDownloaded(m)
+                    val verified = done && manager.isVerified(m)
+                    val integrityRec = remember(done, refreshTick, liveStates) { if (done) manager.integrityRecord(m) else null }
                     val isActive = activeModel != null && activeModel.id == m.id
                     val partial = manager.partialBytes(m)
                     val st = liveStates[m.id]
@@ -227,10 +243,15 @@ fun LocalModelsComposeScreen(
                     val fits = device.availRamMb >= (m.sizeMb + 400L) && manager.freeStorageMb() >= (m.sizeMb + 250L)
 
                     val (tierText, tierColor) = when {
-                        isActive -> t("ACTIVE", "सक्रिय") to BrandPalette.Emerald
-                        done -> t("READY", "तैयार") to BrandPalette.Emerald
+                        isActive && verified -> t("ACTIVE · VERIFIED", "सक्रिय · सत्यापित") to BrandPalette.Emerald
+                        isActive -> t("ACTIVE · UNVERIFIED", "सक्रिय · असत्यापित") to BrandPalette.Orange
+                        done && verified -> t("READY · VERIFIED", "तैयार · सत्यापित") to BrandPalette.Emerald
+                        done && integrityRec?.status == ModelDownloadVerifier.IntegrityStatus.USER_IMPORTED -> t("USER IMPORTED", "उपयोगकर्ता फ़ाइल") to BrandPalette.Cyan
+                        done -> t("UNVERIFIED", "असत्यापित") to BrandPalette.Orange
                         st?.state == ModelDownloadService.State.DOWNLOADING -> "DL · ${st.percent}%" to BrandPalette.Orange
                         st?.state == ModelDownloadService.State.QUEUED -> t("QUEUED", "कतार") to BrandPalette.Cyan
+                        st?.state == ModelDownloadService.State.ERROR -> t("FAILED", "विफल") to BrandPalette.Red
+                        !m.hasExpectedSha256() -> t("NO SHA-256", "SHA-256 नहीं") to BrandPalette.Orange
                         partial > 0 -> t("PAUSED", "रुका") to BrandPalette.Orange
                         m.sizeMb <= 500 -> t("LIGHT · FAST", "हल्का") to BrandPalette.Emerald
                         m.sizeMb <= 1200 -> t("BALANCED", "संतुलित") to BrandPalette.Cyan
@@ -257,7 +278,10 @@ fun LocalModelsComposeScreen(
                         Spacer(Modifier.height(8.dp))
                         Text(m.name, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(m.description(hindi), color = c.textMuted, fontSize = 12.sp, lineHeight = 16.sp)
-                        Text("${m.license} · ~${m.minRamBudgetMb} MB RAM", color = c.textMuted.copy(alpha = 0.8f), fontSize = 11.sp)
+                        Text("${m.license} · ~${m.minRamBudgetMb} MB RAM · ${manager.integritySummary(m)}", color = c.textMuted.copy(alpha = 0.8f), fontSize = 11.sp)
+                        if (!done && st?.state == ModelDownloadService.State.ERROR && st.message.isNotBlank()) {
+                            Text(st.message, color = BrandPalette.Red, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+                        }
 
                         if (!done && (running || partial > 0)) {
                             Spacer(Modifier.height(8.dp))
@@ -340,7 +364,8 @@ fun LocalModelsComposeScreen(
                                             .clip(RoundedCornerShape(12.dp))
                                             .clickable {
                                                 requestNotifPermission()
-                                                ModelDownloadService.enqueue(ctx, m.id)
+                                                if (m.hasExpectedSha256()) ModelDownloadService.enqueue(ctx, m.id)
+                                                else unverifiedTarget = m
                                             },
                                         shape = RoundedCornerShape(12.dp),
                                         color = BrandPalette.Orange.copy(alpha = 0.22f),
@@ -372,14 +397,21 @@ fun LocalModelsComposeScreen(
                                             .clip(RoundedCornerShape(12.dp))
                                             .clickable {
                                                 requestNotifPermission()
-                                                ModelDownloadService.enqueue(ctx, m.id)
+                                                if (m.hasExpectedSha256()) ModelDownloadService.enqueue(ctx, m.id)
+                                                else unverifiedTarget = m
                                             },
                                         shape = RoundedCornerShape(12.dp),
                                         color = c.surfaceElevated,
                                         border = BorderStroke(1.dp, c.border)
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
-                                            Text(t("⬇ Download (${m.sizeMb} MB)", "⬇ डाउनलोड (${m.sizeMb} MB)"), color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                            Text(
+                                                if (m.hasExpectedSha256()) t("⬇ Download (${m.sizeMb} MB)", "⬇ डाउनलोड (${m.sizeMb} MB)")
+                                                else t("⚠ Download Unverified (${m.sizeMb} MB)", "⚠ असत्यापित डाउनलोड (${m.sizeMb} MB)"),
+                                                color = if (m.hasExpectedSha256()) c.text else c.orangeText,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
                                         }
                                     }
                                 }
@@ -425,6 +457,33 @@ fun LocalModelsComposeScreen(
                     refreshTick++
                     deleteTarget = null
                 }) { Text(t("Delete", "हटाएँ"), color = BrandPalette.Red, fontWeight = FontWeight.Bold) }
+            }
+        )
+    }
+
+    unverifiedTarget?.let { m ->
+        AlertDialog(
+            onDismissRequest = { unverifiedTarget = null },
+            containerColor = c.surfaceElevated,
+            title = { Text(t("No Trusted SHA-256", "विश्वसनीय SHA-256 उपलब्ध नहीं"), color = c.text, fontWeight = FontWeight.Bold) },
+            text = {
+                ScrollableDialogBody {
+                    Text(
+                        t(
+                            "${m.name} has no pinned upstream SHA-256 digest in browserOS. Downloading it will be labeled UNVERIFIED and cannot overwrite a verified model.",
+                            "${m.name} के लिए browserOS में कोई विश्वसनीय SHA-256 नहीं है। डाउनलोड असत्यापित चिह्नित होगा।"
+                        ),
+                        color = c.textMuted,
+                        fontSize = 13.sp
+                    )
+                }
+            },
+            dismissButton = { TextButton(onClick = { unverifiedTarget = null }) { Text(t("Cancel", "रद्द करें"), color = c.textMuted) } },
+            confirmButton = {
+                TextButton(onClick = {
+                    ModelDownloadService.enqueue(ctx, m.id, true)
+                    unverifiedTarget = null
+                }) { Text(t("Download Unverified", "असत्यापित डाउनलोड"), color = BrandPalette.Orange, fontWeight = FontWeight.Bold) }
             }
         )
     }

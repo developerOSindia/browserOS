@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import `in`.devos.browser.Offline
 import `in`.devos.browser.R
+import `in`.devos.browser.agent.AgentActionParser
 import `in`.devos.browser.ai.AiProvider
 import `in`.devos.browser.ai.EmbeddedLlamaRuntime
 import `in`.devos.browser.ai.LocalModelManager
@@ -180,13 +181,15 @@ fun AiChatComposeScreen(
                             val now = System.currentTimeMillis()
                             if (now - lastUiPushMs.get() >= 45L) {
                                 lastUiPushMs.set(now)
-                                val snap = acc.toString()
-                                scope.launch(Dispatchers.Main) { updateReply(snap) }
+                                val snap = AgentActionParser.stripThinkTags(acc.toString())
+                                val display = snap.ifEmpty { t("Thinking…", "सोच रहे हैं…") }
+                                scope.launch(Dispatchers.Main) { updateReply(display) }
                             }
                         }
 
                         override fun onComplete(stats: NativeInferenceRuntime.BenchmarkResult) {
-                            val finalTxt = acc.toString().trim().ifEmpty { t("(empty response)", "(खाली उत्तर)") }
+                            val finalTxt = AgentActionParser.stripThinkTags(acc.toString())
+                                .ifEmpty { t("(empty response)", "(खाली उत्तर)") }
                             val meta = String.format(
                                 Locale.ROOT,
                                 "%.1f tok/s · %d tokens · On-device",
@@ -201,7 +204,9 @@ fun AiChatComposeScreen(
 
                         override fun onError(message: String) {
                             scope.launch(Dispatchers.Main) {
-                                if (acc.isEmpty()) updateReply(message)
+                                if (AgentActionParser.stripThinkTags(acc.toString()).isEmpty()) {
+                                    updateReply(message)
+                                }
                                 generating = false
                             }
                         }
@@ -246,7 +251,8 @@ fun AiChatComposeScreen(
                         sys,
                         trimmed
                     )
-                    replyText = resp.text
+                    replyText = AgentActionParser.stripThinkTags(resp.text)
+                        .ifEmpty { t("(empty response)", "(खाली उत्तर)") }
                     meta = "${kindSnap.label(hindi)} · ${resp.completionTokens} tok"
                 } catch (e: Exception) {
                     replyText = if (kindSnap == AiProvider.Kind.LOCAL) {

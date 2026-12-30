@@ -1,0 +1,44 @@
+#!/bin/sh
+set -eu
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DESK="$ROOT/desktop"
+OUT="$DESK/build/core-classes"
+JAR="$DESK/build/browseros-core.jar"
+
+if [ -z "${JAVA_HOME:-}" ] && [ -d "/private/tmp/amazon-corretto-17.jdk/Contents/Home" ]; then
+  JAVA_HOME="/private/tmp/amazon-corretto-17.jdk/Contents/Home"
+fi
+JAVAC="${JAVA_HOME:+$JAVA_HOME/bin/}javac"
+JAR_BIN="${JAVA_HOME:+$JAVA_HOME/bin/}jar"
+
+rm -rf "$OUT"
+mkdir -p "$OUT"
+
+"$JAVAC" -encoding UTF-8 --release 17 -d "$OUT" \
+  "$ROOT/tests/stubs/org/json/JSONException.java" \
+  "$ROOT/tests/stubs/org/json/JsonParser.java" \
+  "$ROOT/tests/stubs/org/json/JSONObject.java" \
+  "$ROOT/tests/stubs/org/json/JSONArray.java" \
+  "$ROOT/src/in/devos/browser/Policy.java" \
+  "$ROOT/src/in/devos/browser/Offline.java" \
+  "$ROOT/src/in/devos/browser/privacy/PrivacyEngine.java" \
+  "$ROOT/src/in/devos/browser/privacy/PinnedHttpsClient.java" \
+  "$ROOT/src/in/devos/browser/privacy/FilterSubscriptionManager.java" \
+  "$ROOT/src/in/devos/browser/privacy/SitePermissionPolicy.java" \
+  "$ROOT/src/in/devos/browser/extensions/api/SimpleJson.java" \
+  "$ROOT/src/in/devos/browser/engine/BookmarkStore.java" \
+  "$ROOT/src/in/devos/browser/engine/DownloadQueuePolicy.java" \
+  "$ROOT/src/in/devos/browser/agent/RiskLevel.java" \
+  "$ROOT/src/in/devos/browser/agent/AgentMode.java" \
+  "$ROOT/src/in/devos/browser/agent/AgentTool.java" \
+  "$ROOT/src/in/devos/browser/agent/ToolRegistry.java" \
+  "$ROOT/src/in/devos/browser/agent/AgentStudio.java" \
+  "$ROOT/src/in/devos/browser/agent/AgentAction.java" \
+  "$ROOT/src/in/devos/browser/agent/PermissionGateway.java" \
+  "$ROOT/src/in/devos/browser/agent/AgentMemory.java" \
+  "$ROOT/src/in/devos/browser/agent/AgentActionParser.java" \
+  "$DESK/core/src/in/devos/browser/DesktopPolicyBridge.java" \
+  "$DESK/core/src/in/devos/browser/desktop/DesktopCoreMain.java"
+
+"$JAR_BIN" cfe "$JAR" in.devos.browser.desktop.DesktopCoreMain -C "$OUT" .
+echo "Built $JAR"

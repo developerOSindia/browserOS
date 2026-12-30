@@ -35,6 +35,22 @@ This ARM64 APK requires Android 10 or later (`minSdk 29`, `targetSdk 36`).
   - **Security scope note**: Direct HTTPS callers (`McpClient`, `Hls`, `DownloadLibrary`, `ModelDownloadVerifier`, `CronBotScheduler`, non-loopback `AiProvider`) use `PinnedHttpsClient` (verifying the connected peer matches the exact validated public address across all `SSLSocketFactory` paths, including layered `createSocket(Socket, host, port, autoClose)`). All **14/14** `LocalModelManager.CATALOG` and **7/7** `ModelCatalog.MODELS` Hugging Face GGUF entries (including `SmolLM2 360M Q8_0` replacing unavailable `Q4_K_M`) are commit-pinned with verified SHA-256 digests and exact byte sizes before rollback-safe replacement. Android System WebView does not expose Chromium socket DNS-rebinding pinning, so WebView navigation enforces URL/DNS pre-checks and main-frame redirect/scope checks only.
   - **Bot Team & Mission Board** (adapted local-first patterns from open-source `grok-bot-alternative` tools): 8 named coworkers (`@research`, `@study`, `@shopping`, `@coding`, `@news`, `@translator`, `@files`, `@productivity`) + validated custom bots, leading **`@mention` routing**, privacy-synchronized per-bot isolated memory (`BotTeamPrefs` + `BotMemoryStore.MemoryCoordinator`), bounded narrow-only **`Hand off ↗`** work packets preserving originating report provenance and non-overridable bot/handoff domain restrictions (max 2 hops), and Mission Board status tracking (respecting Zero History & Private Mode).
 
+## Screenshots (Android)
+
+| Home (Light) | Home (AMOLED) | Home (Hindi) | Menu (AMOLED) |
+| --- | --- | --- | --- |
+| <img src="docs/screenshots/android/home-light.png" alt="Home Light" width="180"/> | <img src="docs/screenshots/android/home-amoled.png" alt="Home AMOLED" width="180"/> | <img src="docs/screenshots/android/home-hindi.png" alt="Home Hindi" width="180"/> | <img src="docs/screenshots/android/menu-amoled.png" alt="Menu AMOLED" width="180"/> |
+
+| Bookmarks & Folders | Tab Manager | Performance Metrics | Site Permissions |
+| --- | --- | --- | --- |
+| <img src="docs/screenshots/android/bookmarks-folders.png" alt="Bookmarks" width="180"/> | <img src="docs/screenshots/android/tabs-manager.png" alt="Tab Manager" width="180"/> | <img src="docs/screenshots/android/settings-performance.png" alt="Performance Settings" width="180"/> | <img src="docs/screenshots/android/settings-site-permissions.png" alt="Site Permissions" width="180"/> |
+
+## Desktop (macOS App & Windows Core)
+
+An experimental desktop companion lives under [`desktop/`](desktop/README.md):
+- **Shared pure-Java core (`desktop/build/browseros-core.jar`)**: Reuses `PrivacyEngine`, `Policy` (100,899-entry filter list), `BookmarkStore`, `DownloadQueuePolicy`, `AgentActionParser.stripThinkTags`, `Offline`, `SitePermissionPolicy`, `AgentStudio`, `PermissionGateway`, and `PinnedHttpsClient` over `stdin`/`stdout` JSON-lines (zero open TCP ports). Build with `desktop/build-core.sh` (macOS/Linux) or `desktop/build-core.bat` (Windows).
+- **Native macOS app (`desktop/build-macos.sh`)**: SwiftUI + AppKit `WKWebView` Arc-style vertical sidebar, Spaces (`Personal`, `Work`, `Research`, ephemeral `Private`), Favorites grid, Split View, Command Palette (`⌘K`), `WKContentRuleList` subresource ad/tracker blocking, Extensions Hub (6 built-in declarative extensions), History, Downloads, Ollama/local LLM auto-detection, and Comet-style multi-step Agent mode.
+
 ## Brand Assets
 
 | Asset | Preview | Usage |

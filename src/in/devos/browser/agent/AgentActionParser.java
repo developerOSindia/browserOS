@@ -251,11 +251,12 @@ public final class AgentActionParser {
         if (hasPage && cameFromSearch && !extracted) {
             return AgentAction.call("extract_links", Collections.emptyMap(), "Discover distinct public source links");
         }
-        Set<String> visited = new HashSet<>(memory == null ? Collections.emptyList() : memory.visitedUrls());
         if (hasPage && !extracted) {
             return AgentAction.call("extract_links", Collections.emptyMap(), "Discover additional public source links");
         }
-        if (hasPage && (memory == null || (!hasCitationForUrl(memory, currentUrl) && !isLikelySearchResultsUrl(currentUrl)))) {
+        AgentAction readAction = AgentAction.call("read_page", Collections.emptyMap(), "Read source page for evidence");
+        boolean readAttempted = memory != null && memory.countFor(readAction, currentUrl) > 0;
+        if (hasPage && !readAttempted && (memory == null || (!hasCitationForUrl(memory, currentUrl) && !isLikelySearchResultsUrl(currentUrl)))) {
             return AgentAction.call("read_page", Collections.emptyMap(), "Read source page for evidence");
         }
         Set<String> attemptedUrls = new HashSet<>(memory == null ? Collections.emptyList() : memory.visitedUrls());
@@ -282,7 +283,7 @@ public final class AgentActionParser {
             }
         }
         // Fallback: if no non-search links were available, still read the current page so we never return empty unnecessarily.
-        if (hasPage && (memory == null || !hasCitationForUrl(memory, currentUrl))) {
+        if (hasPage && !readAttempted && (memory == null || !hasCitationForUrl(memory, currentUrl))) {
             return AgentAction.call("read_page", Collections.emptyMap(), "Read current page for evidence");
         }
         String report = memory == null

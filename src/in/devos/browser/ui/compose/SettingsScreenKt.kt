@@ -1,6 +1,7 @@
 package `in`.devos.browser.ui.compose
 
 import android.content.Context
+import androidx.core.content.edit
 import android.widget.Toast
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
@@ -37,10 +38,14 @@ import `in`.devos.browser.engine.PageWatchStore
 import `in`.devos.browser.monetization.MonetizationManager
 import `in`.devos.browser.privacy.FilterSubscriptionManager
 import `in`.devos.browser.privacy.PrivacyEngine
+import `in`.devos.browser.privacy.SitePermissionPolicy
 import `in`.devos.browser.storage.DevOsDb
 import `in`.devos.browser.storage.ZeroHistoryPolicy
 import `in`.devos.browser.ui.Theme as LegacyTheme
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 fun interface PrivacyApplyCallback {
     fun onApply(shield: Boolean, popupBlock: Boolean, strict: Boolean, allowSite: Boolean)
@@ -180,6 +185,7 @@ fun SettingsComposeScreen(
     var engineIdx by remember { mutableIntStateOf(bp.getInt("search_engine", 0)) }
     var customEngine by remember { mutableStateOf(bp.getString("custom_search_url", "") ?: "") }
     var bottomOmnibar by remember { mutableStateOf(bp.getBoolean("bottom_omnibar", false)) }
+    var toolbarClassicOrder by remember { mutableStateOf(bp.getBoolean("toolbar_classic_order", false)) }
     var simpleMode by remember { mutableStateOf(bp.getBoolean("simple_mode", false)) }
     var stripParams by remember { mutableStateOf(bp.getBoolean("strip_tracking", true)) }
     var persistTabs by remember { mutableStateOf(bp.getBoolean("persist_tabs", true)) }
@@ -385,6 +391,24 @@ fun SettingsComposeScreen(
                                 if (PrivateModeSettingsGuard.canModifyGlobalPreferences(guest)) {
                                     bottomOmnibar = it
                                     bp.edit().putBoolean("bottom_omnibar", it).apply()
+                                }
+                            }
+                        )
+                    }
+                    item {
+                        ToggleRowCard(
+                            iconRes = R.drawable.home,
+                            iconColor = BrandPalette.Cyan,
+                            title = t("Bottom Toolbar: Home Center", "निचला टूलबार: होम मध्य में"),
+                            subtitle = if (guest) t("Managed in regular mode", "सामान्य मोड में प्रबंधित")
+                                       else if (toolbarClassicOrder) t("Order: Back · Forward · Home · Tabs · Menu", "क्रम: पीछे · आगे · होम · टैब · मेन्यू")
+                                       else t("Order: Back · Forward · Menu · Tabs · Home", "क्रम: पीछे · आगे · मेन्यू · टैब · होम"),
+                            checked = toolbarClassicOrder,
+                            enabled = !guest,
+                            onCheckedChange = {
+                                if (PrivateModeSettingsGuard.canModifyGlobalPreferences(guest)) {
+                                    toolbarClassicOrder = it
+                                    bp.edit { putBoolean("toolbar_classic_order", it) }
                                 }
                             }
                         )
@@ -735,6 +759,197 @@ fun SettingsComposeScreen(
                     }
                 }
 
+                if (matches("performance memory storage cache downloads models ram")) {
+                    item {
+                        SectionLabel(t("Performance & Storage", "प्रदर्शन और स्टोरेज"))
+                        val rt = Runtime.getRuntime()
+                        val usedMb = ((rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L)).coerceAtLeast(1L)
+                        val maxMb = (rt.maxMemory() / (1024L * 1024L)).coerceAtLeast(usedMb)
+                        val scope = rememberCoroutineScope()
+                        var perfTick by remember { mutableIntStateOf(0) }
+                        var metricsReady by remember { mutableStateOf(false) }
+                        var clearingCache by remember { mutableStateOf(false) }
+                        var cacheBytes by remember { mutableLongStateOf(0L) }
+                        var dlBytes by remember { mutableLongStateOf(0L) }
+                        var modelBytes by remember { mutableLongStateOf(0L) }
+                        var availBytes by remember { mutableLongStateOf(0L) }
+                        LaunchedEffect(perfTick, guest) {
+                            if (guest) {
+                                metricsReady = true
+                                return@LaunchedEffect
+                            }
+                            val result = withContext(Dispatchers.IO) {
+                                val cache = dirSizeBytes(ctx.cacheDir)
+                                val dl = dirSizeBytes(java.io.File(ctx.filesDir, "video-library"))
+                                val mdl = dirSizeBytes(java.io.File(ctx.filesDir, "local-models"))
+                                val avail = try {
+                                    android.os.StatFs(ctx.filesDir.absolutePath).availableBytes
+                                } catch (_: Exception) { 0L }
+                                longArrayOf(cache, dl, mdl, avail)
+                            }
+                            cacheBytes = result[0]
+                            dlBytes = result[1]
+                            modelBytes = result[2]
+                            availBytes = result[3]
+                            metricsReady = true
+                        }
+                        GlassCard {
+                            Text(
+                                t("Live Device Metrics", "लाइव डिवाइस आँकड़े"),
+                                color = c.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            if (guest) {
+                                Text(
+                                    t(
+                                        "JVM Memory: ${usedMb} MB / ${maxMb} MB\nRegular-profile cache & download storage are hidden and protected in private mode.",
+                                        "JVM मेमोरी: ${usedMb} MB / ${maxMb} MB\nनिजी मोड में सामान्य प्रोफ़ाइल का कैश व डाउनलोड स्टोरेज छिपा और सुरक्षित है।"
+                                    ),
+                                    color = c.textMuted, fontSize = 12.sp, lineHeight = 18.sp
+                                )
+                            } else if (!metricsReady) {
+                                Text(
+                                    t("Calculating storage usage…", "स्टोरेज उपयोग गिना जा रहा है…"),
+                                    color = c.textMuted, fontSize = 12.sp
+                                )
+                            } else {
+                                Text(
+                                    t(
+                                        "JVM Memory: ${usedMb} MB / ${maxMb} MB\n" +
+                                        "Web Cache: ${android.text.format.Formatter.formatShortFileSize(ctx, cacheBytes)}\n" +
+                                        "Downloads: ${android.text.format.Formatter.formatShortFileSize(ctx, dlBytes)}\n" +
+                                        "AI Models: ${android.text.format.Formatter.formatShortFileSize(ctx, modelBytes)}\n" +
+                                        "Available Storage: ${android.text.format.Formatter.formatShortFileSize(ctx, availBytes)}",
+                                        "JVM मेमोरी: ${usedMb} MB / ${maxMb} MB\n" +
+                                        "वेब कैश: ${android.text.format.Formatter.formatShortFileSize(ctx, cacheBytes)}\n" +
+                                        "डाउनलोड: ${android.text.format.Formatter.formatShortFileSize(ctx, dlBytes)}\n" +
+                                        "AI मॉडल: ${android.text.format.Formatter.formatShortFileSize(ctx, modelBytes)}\n" +
+                                        "उपलब्ध स्टोरेज: ${android.text.format.Formatter.formatShortFileSize(ctx, availBytes)}"
+                                    ),
+                                    color = c.textMuted, fontSize = 12.sp, lineHeight = 18.sp
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedButton(
+                                    enabled = !clearingCache,
+                                    onClick = {
+                                        if (PrivateModeSettingsGuard.canClearBrowsingData(guest)) {
+                                            clearingCache = true
+                                            scope.launch {
+                                                withContext(Dispatchers.IO) { clearDirChildren(ctx.cacheDir) }
+                                                clearingCache = false
+                                                perfTick++
+                                                Toast.makeText(ctx, t("Cache cleared", "कैश साफ़ किया गया"), Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                ) {
+                                    Text(
+                                        if (clearingCache) t("Clearing…", "साफ़ हो रहा है…") else t("Clear Cache", "कैश साफ़ करें"),
+                                        color = c.cyanText, fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
+                }
+
+                if (matches("site permissions camera microphone location reset revoke")) {
+                    item {
+                        SectionLabel(t("Site Permissions", "साइट अनुमतियाँ"))
+                        var permTick by remember { mutableIntStateOf(0) }
+                        val permPrefs = remember { ctx.getSharedPreferences("devos_site_permissions", Context.MODE_PRIVATE) }
+                        val savedGrants = remember(permTick, guest) {
+                            if (guest) emptyList()
+                            else SitePermissionPolicy().apply {
+                                loadPersistent(permPrefs.getString("rules", "") ?: "")
+                            }.listGrants(false)
+                        }
+                        GlassCard {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                TintedIconBadge(R.drawable.lock, BrandPalette.Emerald)
+                                Spacer(Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        t("Camera, Microphone & Location", "कैमरा, माइक व लोकेशन"),
+                                        color = c.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        if (guest) {
+                                            t(
+                                                "Private session rules live only in memory inside the private tab and are wiped when you exit.",
+                                                "निजी सत्र के नियम केवल मेमोरी में रहते हैं और बाहर जाते ही मिट जाते हैं।"
+                                            )
+                                        } else {
+                                            t(
+                                                "Per-site permissions are requested only on HTTPS pages. Tap Revoke on any rule below or manage via the lock icon.",
+                                                "अनुमतियाँ केवल HTTPS पेज पर माँगी जाती हैं। नीचे से किसी भी साइट का नियम हटाएँ।"
+                                            )
+                                        },
+                                        color = c.textMuted, fontSize = 12.sp, lineHeight = 16.sp
+                                    )
+                                }
+                            }
+                            if (!guest) {
+                                if (savedGrants.isEmpty()) {
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        t("No saved site permissions yet.", "अभी कोई साइट अनुमति सहेजी नहीं है।"),
+                                        color = c.textMuted, fontSize = 12.sp
+                                    )
+                                } else {
+                                    Spacer(Modifier.height(8.dp))
+                                    savedGrants.forEach { entry ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(entry.origin, color = c.text, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                                Text(
+                                                    "${entry.type.label(hindi)} · ${entry.decision.name}",
+                                                    color = if (entry.decision == SitePermissionPolicy.Decision.ALLOW) c.emeraldText else BrandPalette.Red,
+                                                    fontSize = 11.5.sp
+                                                )
+                                            }
+                                            TextButton(
+                                                onClick = {
+                                                    if (PrivateModeSettingsGuard.canModifyGlobalPreferences(guest)) {
+                                                        val p = SitePermissionPolicy().apply {
+                                                            loadPersistent(permPrefs.getString("rules", "") ?: "")
+                                                        }
+                                                        p.revokePermission(entry.origin, entry.type, false)
+                                                        permPrefs.edit { putString("rules", p.serializePersistent()) }
+                                                        permTick++
+                                                        Toast.makeText(ctx, t("Permission revoked", "अनुमति हटाई गई"), Toast.LENGTH_SHORT).show()
+                                                    }
+                                                }
+                                            ) {
+                                                Text(t("Revoke", "हटाएँ"), color = BrandPalette.Red, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (PrivateModeSettingsGuard.canModifyGlobalPreferences(guest)) {
+                                                permPrefs.edit { remove("rules") }
+                                                permTick++
+                                                Toast.makeText(ctx, t("Saved site permissions reset", "सहेजी गई अनुमतियाँ रीसेट हुईं"), Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                                    ) {
+                                        Text(t("Reset All Site Permissions", "सभी साइट अनुमतियाँ रीसेट करें"), color = BrandPalette.Red, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
+                }
+
                 if (matches("about version build monetization free open license")) {
                     item {
                         SectionLabel(t("About browserOS", "browserOS के बारे में"))
@@ -929,6 +1144,24 @@ fun SettingsComposeScreen(
                 }) { Text(t("Clear", "साफ़ करें"), color = BrandPalette.Red, fontWeight = FontWeight.Bold) }
             }
         )
+    }
+}
+
+private fun dirSizeBytes(dir: java.io.File?): Long {
+    if (dir == null || !dir.exists()) return 0L
+    if (dir.isFile) return dir.length()
+    var sum = 0L
+    dir.listFiles()?.forEach { child ->
+        sum += dirSizeBytes(child)
+    }
+    return sum
+}
+
+private fun clearDirChildren(dir: java.io.File?) {
+    if (dir == null || !dir.isDirectory) return
+    dir.listFiles()?.forEach { child ->
+        if (child.isDirectory) clearDirChildren(child)
+        child.delete()
     }
 }
 

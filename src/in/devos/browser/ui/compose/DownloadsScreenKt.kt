@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import `in`.devos.browser.DownloadLibrary
 import `in`.devos.browser.R
+import `in`.devos.browser.engine.DownloadQueuePolicy
 import kotlinx.coroutines.delay
 
 @Composable
@@ -45,6 +46,8 @@ fun DownloadsComposeScreen(
     var savedOnly by remember { mutableStateOf(initialSavedOnly) }
     var searchQuery by remember { mutableStateOf("") }
     var activeFolder by remember { mutableStateOf("") }
+    var activeCategory by remember { mutableStateOf<DownloadQueuePolicy.Category?>(null) }
+    var statusFilter by remember { mutableStateOf("ALL") } // ALL, DOWNLOADING, PAUSED, FAILED, COMPLETED
     var tick by remember { mutableIntStateOf(0) }
     var selectedJob by remember { mutableStateOf<DownloadLibrary.Job?>(null) }
     var renameJob by remember { mutableStateOf<DownloadLibrary.Job?>(null) }
@@ -61,9 +64,19 @@ fun DownloadsComposeScreen(
     val folders = remember(allJobs) {
         allJobs.map { it.collection }.filter { it.isNotBlank() }.distinct().sorted()
     }
-    val visibleJobs = remember(allJobs, savedOnly, searchQuery, activeFolder) {
+    val visibleJobs = remember(allJobs, savedOnly, searchQuery, activeFolder, activeCategory, statusFilter) {
         allJobs.filter { job ->
+            val catOk = activeCategory == null || DownloadQueuePolicy.classify(job.displayName, "") == activeCategory
+            val stOk = when (statusFilter) {
+                "DOWNLOADING" -> !job.complete() && !job.paused && !job.failed
+                "PAUSED" -> !job.complete() && job.paused && !job.failed
+                "FAILED" -> !job.complete() && job.failed
+                "COMPLETED" -> job.complete()
+                else -> true
+            }
             (!savedOnly || job.complete()) &&
+                catOk &&
+                stOk &&
                 (activeFolder.isBlank() || job.collection == activeFolder) &&
                 (searchQuery.isBlank() || job.displayName.contains(searchQuery.trim(), ignoreCase = true))
         }
@@ -169,6 +182,38 @@ fun DownloadsComposeScreen(
                     unfocusedTextColor = c.text
                 )
             )
+
+            if (!savedOnly) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        "ALL" to t("All", "सभी"),
+                        "DOWNLOADING" to t("Downloading", "डाउनलोड"),
+                        "PAUSED" to t("Paused", "रुके"),
+                        "FAILED" to t("Failed", "विफल"),
+                        "COMPLETED" to t("Completed", "पूर्ण")
+                    ).forEach { (code, label) ->
+                        FilterChip(
+                            selected = statusFilter == code,
+                            onClick = { statusFilter = code },
+                            label = { Text(label, fontSize = 11.5.sp) }
+                        )
+                    }
+                    DownloadQueuePolicy.Category.values().forEach { cat ->
+                        FilterChip(
+                            selected = activeCategory == cat,
+                            onClick = { activeCategory = if (activeCategory == cat) null else cat },
+                            label = { Text(cat.label(hindi), fontSize = 11.5.sp) }
+                        )
+                    }
+                }
+            }
 
             if (folders.isNotEmpty()) {
                 Row(
@@ -347,10 +392,14 @@ private fun DownloadItemCard(
         Formatter.formatShortFileSize(ctx, job.file().length()) +
             if (job.collection.isNotBlank()) " · ${job.collection}" else ""
     } else {
+        val eta = if (!job.paused && !job.failed && job.speedBytesPerSec > 0 && job.totalBytes > job.downloadedBytes) {
+            val formatted = DownloadQueuePolicy.formatEta(job.totalBytes - job.downloadedBytes, job.speedBytesPerSec)
+            if (formatted.isNotEmpty()) " · ETA $formatted" else ""
+        } else ""
         val sp = if (!job.paused && !job.failed && job.speedBytesPerSec > 0) {
             " · ⚡ ${Formatter.formatShortFileSize(ctx, job.speedBytesPerSec)}/s"
         } else ""
-        "${job.percent}%$sp"
+        "${job.percent}%$sp$eta"
     }
 
     GlassCard {

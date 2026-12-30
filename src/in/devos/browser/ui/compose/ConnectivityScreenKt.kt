@@ -51,7 +51,7 @@ fun ConnectivityComposeScreen(
         ConnectivityEntry(
             R.drawable.download,
             BrandPalette.Cyan,
-            "BETA",
+            "ALPHA",
             t("browserOS Drop (LAN Transfer)", "browserOS ड्रॉप"),
             t("Approval-gated local transfer protocol with 6-digit PIN & SHA-256 verification.", "6-अंक PIN व SHA-256 सत्यापन वाला लोकल ट्रांसफर मॉडल।"),
             t("Status: Core protocol & safety gates implemented and JVM-tested (DropProtocol.java). Live mDNS/LAN HTTP server is not enabled yet.", "स्थिति: प्रोटोकॉल नियम लागू व परीक्षित।")

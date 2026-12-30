@@ -30,9 +30,24 @@ final class Player {
     private static final int MAX_SAVED_POSITIONS = 50;
     private static final long MIN_RESUME_DURATION_MS = 20_000L;
     private static final long MIN_RESUME_POS_MS = 3_000L;
-    private static final long SEEK_STEP_MS = 10_000L;
-    private static final float[] SPEED_RATES = {0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f};
-    private static final String[] SPEED_LABELS = {"0.5×", "0.75×", "1×", "1.25×", "1.5×", "1.75×", "2×", "2.5×", "3×"};
+    private static final float[] SPEED_RATES = in.devos.browser.engine.PlaybackPrefs.SPEED_RATES;
+    private static final String[] SPEED_LABELS = in.devos.browser.engine.PlaybackPrefs.SPEED_LABELS;
+    private long seekStepMs = 10_000L;
+    private int subtitleStyleMode = 0; // 0=Standard, 1=High Contrast, 2=Large, 3=Minimal
+    private Uri externalSubUri;
+    private String externalSubMime;
+    private String externalSubRawText;
+    private long subtitleDelayMs = 0L;
+    private java.io.File tempDelayedSubFile;
+    private final java.util.List<java.io.File> staleSubFiles = new java.util.ArrayList<>();
+    private final java.util.concurrent.atomic.AtomicInteger subtitleLoadGen = new java.util.concurrent.atomic.AtomicInteger(0);
+    private final java.util.concurrent.ExecutorService subtitleExecutor =
+        java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+            Thread th = new Thread(r, "browseros-sub-io");
+            th.setDaemon(true);
+            return th;
+        });
+    private volatile boolean dismissed;
 
     final Browser b;
     final Dialog dialog;
@@ -161,6 +176,15 @@ final class Player {
         this.audioManager = b.getSystemService(AudioManager.class);
         this.maxStreamVolume = audioManager != null ? audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC) : 0;
         this.touchSlop = ViewConfiguration.get(b).getScaledTouchSlop();
+        SharedPreferences playerPrefs = b.getSharedPreferences("devos_player_prefs", Context.MODE_PRIVATE);
+        int savedSeekSec = in.devos.browser.engine.PlaybackPrefs.clampSeekStepSeconds(
+            playerPrefs.getInt("seek_step_sec", 10));
+        this.seekStepMs = savedSeekSec * 1000L;
+        if (!b.guest) {
+            this.rate = in.devos.browser.engine.PlaybackPrefs.clampSpeed(
+                playerPrefs.getFloat("default_speed", 1f));
+        }
+        this.subtitleStyleMode = Math.max(0, Math.min(3, playerPrefs.getInt("subtitle_style_mode", 0)));
 
         MediaPlaybackService.releaseDetachedEngine();
         this.engine = buildEngine();
@@ -185,13 +209,7 @@ final class Player {
         video.setUseController(false);
         video.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
         video.setPlayer(engine);
-        SubtitleView subs = video.getSubtitleView();
-        if (subs != null) {
-            subs.setStyle(new CaptionStyleCompat(
-                Color.WHITE, 0x99000000, Color.TRANSPARENT,
-                CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, null));
-            subs.setFractionalTextSize(0.052f);
-        }
+        applySubtitleStyle();
         stage.addView(video, new FrameLayout.LayoutParams(-1, -1, Gravity.CENTER));
 
         View touch = new View(b);
@@ -350,10 +368,10 @@ final class Player {
         quality.setEllipsize(TextUtils.TruncateAt.END);
         quality.setTextSize(12.5f);
         quality.setTypeface(in.devos.browser.ui.Theme.font(b, true));
-        backSkip = control("−10", () -> jump(-SEEK_STEP_MS, true));
+        backSkip = control("−" + (seekStepMs / 1000L), () -> jump(-seekStepMs, true));
         backSkip.setTextSize(12.5f);
         backSkip.setTypeface(in.devos.browser.ui.Theme.font(b, true));
-        fwdSkip = control("+10", () -> jump(SEEK_STEP_MS, true));
+        fwdSkip = control("+" + (seekStepMs / 1000L), () -> jump(seekStepMs, true));
         fwdSkip.setTextSize(12.5f);
         fwdSkip.setTypeface(in.devos.browser.ui.Theme.font(b, true));
         row.addView(backSkip, b.dp(38), -1);
@@ -362,7 +380,7 @@ final class Player {
         row.addView(quality, new LinearLayout.LayoutParams(0, -1, 1));
         if (!qualityAvailable) quality.setVisibility(View.INVISIBLE);
 
-        speed = control("1×", this::speedMenu);
+        speed = control(in.devos.browser.engine.PlaybackPrefs.formatSpeedLabel(rate), this::speedMenu);
         speed.setTextSize(12.5f);
         speed.setTypeface(in.devos.browser.ui.Theme.font(b, true));
         row.addView(speed, b.dp(42), -1);
@@ -436,6 +454,9 @@ final class Player {
         });
 
         dialog.setOnDismissListener(d -> {
+            dismissed = true;
+            subtitleLoadGen.incrementAndGet();
+            subtitleExecutor.shutdownNow();
             video.removeCallbacks(tick);
             video.removeCallbacks(hide);
             video.removeCallbacks(hideUnlock);
@@ -453,6 +474,7 @@ final class Player {
                 if (engineListener != null) engine.removeListener(engineListener);
                 engine.release();
             }
+            cleanupTempSubtitleFiles();
             if (b.player == this) b.player = null;
         });
 
@@ -1245,12 +1267,93 @@ final class Player {
         opts.add(b.t("Load external subtitle (.srt / .vtt)", "बाहरी उपशीर्षक चुनें (.srt / .vtt)"));
         actions.add(this::pickExternalSubtitle);
 
+        opts.add(b.t("Seek interval: " + (seekStepMs / 1000L) + "s", "सीक अंतराल: " + (seekStepMs / 1000L) + "s"));
+        actions.add(this::showSeekIntervalMenu);
+
+        opts.add(b.t("Subtitle style & size", "उपशीर्षक शैली व आकार"));
+        actions.add(this::showSubtitleStyleMenu);
+
+        if (hasExternalSubtitle && externalSubRawText != null) {
+            long delaySecLabel = Math.round(subtitleDelayMs / 100.0);
+            opts.add(b.t("Subtitle delay: " + (delaySecLabel / 10.0) + "s", "उपशीर्षक देरी: " + (delaySecLabel / 10.0) + "s"));
+            actions.add(this::showSubtitleDelayMenu);
+        }
+
         new AlertDialog.Builder(b, b.theme.dialogTheme())
-            .setTitle(b.t("Player Controls (UC Mode)", "प्लेयर नियंत्रण"))
+            .setTitle(b.t("Player Controls", "प्लेयर नियंत्रण"))
             .setItems(opts.toArray(new String[0]), (d, i) -> {
                 if (i >= 0 && i < actions.size()) actions.get(i).run();
                 controls(true);
             }).setNegativeButton(b.t("Close", "बंद करें"), null).show();
+    }
+
+    void showSeekIntervalMenu() {
+        int[] steps = in.devos.browser.engine.PlaybackPrefs.SEEK_STEPS_SECONDS;
+        String[] labels = new String[steps.length];
+        int checked = 1;
+        for (int i = 0; i < steps.length; i++) {
+            labels[i] = steps[i] + "s";
+            if (steps[i] * 1000L == seekStepMs) checked = i;
+        }
+        new AlertDialog.Builder(b, b.theme.dialogTheme())
+            .setTitle(b.t("Seek Step Duration", "सीक अवधि"))
+            .setSingleChoiceItems(labels, checked, (d, i) -> {
+                d.dismiss();
+                seekStepMs = steps[i] * 1000L;
+                backSkip.setText("−" + steps[i]);
+                fwdSkip.setText("+" + steps[i]);
+                if (!b.guest) {
+                    b.getSharedPreferences("devos_player_prefs", Context.MODE_PRIVATE)
+                        .edit().putInt("seek_step_sec", steps[i]).apply();
+                }
+                showHint(b.t("Seek step: ", "सीक: ") + steps[i] + "s", true);
+            }).show();
+    }
+
+    void showSubtitleStyleMenu() {
+        String[] labels = {
+            b.t("Standard (outlined)", "सामान्य"),
+            b.t("High Contrast (yellow / black)", "उच्च कंट्रास्ट"),
+            b.t("Large Text", "बड़ा टेक्स्ट"),
+            b.t("Minimal (no box)", "मिनिमल")
+        };
+        new AlertDialog.Builder(b, b.theme.dialogTheme())
+            .setTitle(b.t("Subtitle Style", "उपशीर्षक शैली"))
+            .setSingleChoiceItems(labels, subtitleStyleMode, (d, i) -> {
+                d.dismiss();
+                subtitleStyleMode = i;
+                applySubtitleStyle();
+                if (!b.guest) {
+                    b.getSharedPreferences("devos_player_prefs", Context.MODE_PRIVATE)
+                        .edit().putInt("subtitle_style_mode", i).apply();
+                }
+            }).show();
+    }
+
+    void applySubtitleStyle() {
+        SubtitleView subs = video.getSubtitleView();
+        if (subs == null) return;
+        if (subtitleStyleMode == 1) {
+            subs.setStyle(new CaptionStyleCompat(
+                Color.YELLOW, 0xcc000000, Color.TRANSPARENT,
+                CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, null));
+            subs.setFractionalTextSize(0.056f);
+        } else if (subtitleStyleMode == 2) {
+            subs.setStyle(new CaptionStyleCompat(
+                Color.WHITE, 0xaa000000, Color.TRANSPARENT,
+                CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, null));
+            subs.setFractionalTextSize(0.072f);
+        } else if (subtitleStyleMode == 3) {
+            subs.setStyle(new CaptionStyleCompat(
+                Color.WHITE, Color.TRANSPARENT, Color.TRANSPARENT,
+                CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, Color.BLACK, null));
+            subs.setFractionalTextSize(0.048f);
+        } else {
+            subs.setStyle(new CaptionStyleCompat(
+                Color.WHITE, 0x99000000, Color.TRANSPARENT,
+                CaptionStyleCompat.EDGE_TYPE_OUTLINE, Color.BLACK, null));
+            subs.setFractionalTextSize(0.052f);
+        }
     }
 
     void showSleepTimerMenu() {
@@ -1315,45 +1418,218 @@ final class Player {
         return MimeTypes.APPLICATION_SUBRIP;
     }
 
-    void attachExternalSubtitle(Uri subUri) {
-        if (subUri == null) return;
-        try {
-            try {
-                b.getContentResolver().takePersistableUriPermission(subUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            } catch (Exception ignored) {}
-            String mime = detectSubtitleMime(subUri);
-            long pos = Math.max(0, engine.getCurrentPosition());
-            boolean keepPlaying = playing;
-            MediaItem.SubtitleConfiguration sub = new MediaItem.SubtitleConfiguration.Builder(subUri)
-                .setMimeType(mime)
-                .setLanguage("und")
-                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
-                .build();
-            MediaItem currentItem = engine.getCurrentMediaItem();
-            if (currentItem == null) return;
-            engine.setTrackSelectionParameters(
-                engine.getTrackSelectionParameters().buildUpon()
-                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                    .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-                    .build()
-            );
-            MediaItem updated = currentItem.buildUpon()
-                .setSubtitleConfigurations(Collections.singletonList(sub))
-                .build();
-            hasExternalSubtitle = true;
-            ready = false;
-            errorVisible = false;
-            errorBox.setVisibility(View.GONE);
-            spinner.setVisibility(View.VISIBLE);
-            engine.setMediaItem(updated, pos);
-            engine.prepare();
-            engine.setPlayWhenReady(keepPlaying);
-            tracksBtn.setVisibility(View.VISIBLE);
-            showHint(b.t("Subtitle loaded", "उपशीर्षक जोड़ा गया"), true);
-        } catch (Exception e) {
-            spinner.setVisibility(View.GONE);
-            b.say(b.t("Could not load subtitle file", "उपशीर्षक लोड नहीं हो सका"));
+    void showSubtitleDelayMenu() {
+        if (externalSubUri == null || externalSubRawText == null) return;
+        String[] labels = {
+            b.t("−1.0s earlier", "−1.0s पहले"),
+            b.t("−0.5s earlier", "−0.5s पहले"),
+            b.t("Reset (0.0s)", "रीसेट (0.0s)"),
+            b.t("+0.5s later", "+0.5s बाद में"),
+            b.t("+1.0s later", "+1.0s बाद में")
+        };
+        long[] deltas = {-1000L, -500L, 0L, 500L, 1000L};
+        new AlertDialog.Builder(b, b.theme.dialogTheme())
+            .setTitle(b.t("Subtitle Delay", "उपशीर्षक देरी"))
+            .setItems(labels, (d, i) -> {
+                long next = deltas[i] == 0L ? 0L : in.devos.browser.engine.PlaybackPrefs.clampSubtitleDelayMs(subtitleDelayMs + deltas[i]);
+                subtitleDelayMs = next;
+                applyDelayedSubtitle(next);
+            }).setNegativeButton(b.t("Close", "बंद करें"), null).show();
+    }
+
+    private void cleanupTempSubtitleFiles() {
+        if (tempDelayedSubFile != null) {
+            tempDelayedSubFile.delete();
+            tempDelayedSubFile = null;
         }
+        synchronized (staleSubFiles) {
+            for (java.io.File f : staleSubFiles) {
+                if (f != null) f.delete();
+            }
+            staleSubFiles.clear();
+        }
+    }
+
+    void applyDelayedSubtitle(long delayMs) {
+        final Uri origUri = externalSubUri;
+        final String origMime = externalSubMime;
+        final String rawText = externalSubRawText;
+        if (origUri == null) return;
+        if (delayMs == 0L || rawText == null) {
+            subtitleLoadGen.incrementAndGet();
+            subtitleDelayMs = delayMs;
+            spinner.setVisibility(View.GONE);
+            applySubtitleSource(origUri, origMime, false);
+            showHint(b.t("Subtitle delay: ", "उपशीर्षक देरी: ") + (Math.round(delayMs / 100.0) / 10.0) + "s", true);
+            return;
+        }
+        final int gen = subtitleLoadGen.incrementAndGet();
+        final int playerId = System.identityHashCode(this);
+        final java.io.File cacheDir = b.getCacheDir();
+        spinner.setVisibility(View.VISIBLE);
+        try {
+            subtitleExecutor.execute(() -> {
+                java.io.File outFile = null;
+                boolean emptyCues = false;
+                try {
+                    List<in.devos.browser.engine.PlaybackPrefs.SubtitleCue> cues =
+                        in.devos.browser.engine.PlaybackPrefs.parseSrtOrVtt(rawText);
+                    List<in.devos.browser.engine.PlaybackPrefs.SubtitleCue> shifted =
+                        in.devos.browser.engine.PlaybackPrefs.applyDelay(cues, delayMs);
+                    if (shifted.isEmpty()) {
+                        emptyCues = true;
+                    } else {
+                        outFile = new java.io.File(cacheDir, "delayed_sub_" + playerId + "_" + gen + ".srt");
+                        try (java.io.FileOutputStream fos = new java.io.FileOutputStream(outFile)) {
+                            fos.write(in.devos.browser.engine.PlaybackPrefs.toSrt(shifted).getBytes(StandardCharsets.UTF_8));
+                        }
+                    }
+                } catch (Exception e) {
+                    if (outFile != null) outFile.delete();
+                    final Exception err = e;
+                    b.runOnUiThread(() -> {
+                        if (dismissed || !dialog.isShowing() || gen != subtitleLoadGen.get()) return;
+                        spinner.setVisibility(View.GONE);
+                        android.util.Log.w("browserOSPlayer", "Failed shifting subtitle delay", err);
+                        b.say(b.t("Could not adjust subtitle delay", "उपशीर्षक देरी नहीं बदली जा सकी"));
+                    });
+                    return;
+                }
+                final java.io.File readyFile = outFile;
+                final boolean noCues = emptyCues;
+                b.runOnUiThread(() -> {
+                    if (dismissed || !dialog.isShowing() || gen != subtitleLoadGen.get()
+                            || !origUri.equals(externalSubUri)) {
+                        if (readyFile != null) readyFile.delete();
+                        return;
+                    }
+                    if (noCues || readyFile == null) {
+                        spinner.setVisibility(View.GONE);
+                        b.say(b.t("No valid SRT/VTT cues to shift", "शिफ्ट करने हेतु वैध SRT/VTT क्यू नहीं"));
+                        return;
+                    }
+                    if (tempDelayedSubFile != null && !tempDelayedSubFile.equals(readyFile)) {
+                        synchronized (staleSubFiles) {
+                            staleSubFiles.add(tempDelayedSubFile);
+                            // Keep at most 2 previous temp files while ExoPlayer releases old URIs.
+                            while (staleSubFiles.size() > 2) {
+                                java.io.File old = staleSubFiles.remove(0);
+                                if (old != null) old.delete();
+                            }
+                        }
+                    }
+                    tempDelayedSubFile = readyFile;
+                    subtitleDelayMs = delayMs;
+                    applySubtitleSource(Uri.fromFile(readyFile), MimeTypes.APPLICATION_SUBRIP, false);
+                    showHint(b.t("Subtitle delay: ", "उपशीर्षक देरी: ") + (Math.round(delayMs / 100.0) / 10.0) + "s", true);
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            spinner.setVisibility(View.GONE);
+        }
+    }
+
+    void attachExternalSubtitle(Uri subUri) {
+        if (subUri == null || dismissed) return;
+        final int gen = subtitleLoadGen.incrementAndGet();
+        externalSubUri = subUri;
+        externalSubMime = null;
+        subtitleDelayMs = 0L;
+        externalSubRawText = null;
+        spinner.setVisibility(View.VISIBLE);
+        final ContentResolver cr = b.getContentResolver();
+        try {
+            subtitleExecutor.execute(() -> {
+                String mime;
+                String rawText = null;
+                try {
+                    try {
+                        cr.takePersistableUriPermission(subUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    } catch (Exception ignored) {}
+                    mime = detectSubtitleMime(subUri);
+                    if (MimeTypes.APPLICATION_SUBRIP.equals(mime) || MimeTypes.TEXT_VTT.equals(mime)) {
+                        try (java.io.InputStream in = cr.openInputStream(subUri)) {
+                            if (in != null) {
+                                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                                byte[] buf = new byte[4096];
+                                int total = 0;
+                                int n;
+                                while ((n = in.read(buf)) != -1) {
+                                    if (Thread.currentThread().isInterrupted() || dismissed || gen != subtitleLoadGen.get()) {
+                                        return;
+                                    }
+                                    total += n;
+                                    if (total > 1024 * 1024) { out = null; break; }
+                                    out.write(buf, 0, n);
+                                }
+                                if (out != null) {
+                                    rawText = new String(out.toByteArray(), StandardCharsets.UTF_8);
+                                    if (!rawText.isEmpty() && rawText.charAt(0) == '\uFEFF') {
+                                        rawText = rawText.substring(1);
+                                    }
+                                }
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                } catch (Exception e) {
+                    b.runOnUiThread(() -> {
+                        if (dismissed || !dialog.isShowing() || gen != subtitleLoadGen.get()) return;
+                        spinner.setVisibility(View.GONE);
+                        b.say(b.t("Could not load subtitle file", "उपशीर्षक लोड नहीं हो सका"));
+                    });
+                    return;
+                }
+                final String finalMime = mime;
+                final String finalRawText = rawText;
+                b.runOnUiThread(() -> {
+                    if (dismissed || !dialog.isShowing() || gen != subtitleLoadGen.get()
+                            || !subUri.equals(externalSubUri)) {
+                        return;
+                    }
+                    try {
+                        externalSubMime = finalMime;
+                        externalSubRawText = finalRawText;
+                        applySubtitleSource(subUri, finalMime, true);
+                    } catch (Exception e) {
+                        spinner.setVisibility(View.GONE);
+                        b.say(b.t("Could not load subtitle file", "उपशीर्षक लोड नहीं हो सका"));
+                    }
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            spinner.setVisibility(View.GONE);
+        }
+    }
+
+    void applySubtitleSource(Uri subUri, String mime, boolean showLoadedHint) {
+        long pos = Math.max(0, engine.getCurrentPosition());
+        boolean keepPlaying = playing;
+        MediaItem.SubtitleConfiguration sub = new MediaItem.SubtitleConfiguration.Builder(subUri)
+            .setMimeType(mime)
+            .setLanguage("und")
+            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT)
+            .build();
+        MediaItem currentItem = engine.getCurrentMediaItem();
+        if (currentItem == null) return;
+        engine.setTrackSelectionParameters(
+            engine.getTrackSelectionParameters().buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                .build()
+        );
+        MediaItem updated = currentItem.buildUpon()
+            .setSubtitleConfigurations(Collections.singletonList(sub))
+            .build();
+        hasExternalSubtitle = true;
+        ready = false;
+        errorVisible = false;
+        errorBox.setVisibility(View.GONE);
+        spinner.setVisibility(View.VISIBLE);
+        engine.setMediaItem(updated, pos);
+        engine.prepare();
+        engine.setPlayWhenReady(keepPlaying);
+        tracksBtn.setVisibility(View.VISIBLE);
+        if (showLoadedHint) showHint(b.t("Subtitle loaded", "उपशीर्षक जोड़ा गया"), true);
     }
 
     void controls(boolean visible) {
@@ -1425,7 +1701,7 @@ final class Player {
     }
 
     void speedMenu() {
-        int checked = 2;
+        int checked = 3;
         for (int i = 0; i < SPEED_RATES.length; i++) {
             if (Math.abs(rate - SPEED_RATES[i]) < 0.01f) { checked = i; break; }
         }
@@ -1434,6 +1710,10 @@ final class Player {
                 d.dismiss();
                 rate = SPEED_RATES[i];
                 speed.setText(SPEED_LABELS[i]);
+                if (!b.guest) {
+                    b.getSharedPreferences("devos_player_prefs", Context.MODE_PRIVATE)
+                        .edit().putFloat("default_speed", rate).apply();
+                }
                 applySpeed();
                 controls(true);
             }).setNegativeButton(b.t("Cancel", "रद्द करें"), null).show();
@@ -1519,7 +1799,7 @@ final class Player {
                 if (pendingSeekDelta != 0 && SystemClock.uptimeMillis() - lastSeekTapTime < 700) {
                     int side = e.getX() < touch.getWidth() * 0.35f ? -1 : (e.getX() > touch.getWidth() * 0.65f ? 1 : 0);
                     if (side != 0 && side == lastSeekSide) {
-                        applyTapSeek(side * SEEK_STEP_MS);
+                        applyTapSeek(side * seekStepMs);
                         swallowedTap = true;
                         return true;
                     }
@@ -1540,10 +1820,10 @@ final class Player {
                 if (locked || errorVisible) return true;
                 if (e.getX() < touch.getWidth() * 0.35f) {
                     lastSeekSide = -1;
-                    applyTapSeek(-SEEK_STEP_MS);
+                    applyTapSeek(-seekStepMs);
                 } else if (e.getX() > touch.getWidth() * 0.65f) {
                     lastSeekSide = 1;
-                    applyTapSeek(SEEK_STEP_MS);
+                    applyTapSeek(seekStepMs);
                 } else {
                     toggle();
                     showHint(playing ? "▶" : "Ⅱ", true);
@@ -1638,10 +1918,10 @@ final class Player {
                                         audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, idx, 0);
                                     }
                                     int pct = Math.round(idx * 100f / maxStreamVolume);
-                                    showHud(pct == 0 ? "🔇 " + b.t("Muted", "म्यूट") : "🔊 " + b.t("Volume ", "आवाज़ ") + pct + "%", pct / 100f, 0xff00cbe5, false);
+                                    showHud(pct == 0 ? b.t("Muted", "म्यूट") : b.t("Volume ", "आवाज़ ") + pct + "%", pct / 100f, 0xff00cbe5, false);
                                 } else {
                                     engine.setVolume(value);
-                                    showHud("🔊 " + b.t("Volume ", "आवाज़ ") + Math.round(value * 100) + "%", value, 0xff00cbe5, false);
+                                    showHud(b.t("Volume ", "आवाज़ ") + Math.round(value * 100) + "%", value, 0xff00cbe5, false);
                                 }
                             }
                         }

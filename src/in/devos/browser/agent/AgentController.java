@@ -229,6 +229,9 @@ public final class AgentController {
         AgentMemory memory = new AgentMemory();
         long startMs = System.currentTimeMillis();
         int step = 0;
+        String normalizedGoal = goal == null ? "" : goal.toLowerCase(Locale.ROOT);
+        boolean summarizePage = mode != AgentMode.ASSISTANT && (normalizedGoal.contains("summarize") || normalizedGoal.contains("summarise"))
+            && (normalizedGoal.contains("page") || normalizedGoal.contains("tab"));
 
         emitState(AgentTaskState.QUEUED, "Queued task");
         if (token.isCancelled()) {
@@ -265,7 +268,15 @@ public final class AgentController {
                     return new Result(AgentTaskState.TIMED_OUT, msg, step, memory, "Time budget exceeded");
                 }
 
+                PageContext summaryContext = summarizePage ? safeContext() : null;
+                if (summarizePage && step == 0 && (summaryContext.url == null || summaryContext.url.isEmpty())) {
+                    emitState(AgentTaskState.FAILED, "No active page");
+                    return new Result(AgentTaskState.FAILED, "Open a webpage before asking for a page summary.", 0, memory, "No active page");
+                }
                 AgentAction action = planner.nextAction(goal, mode, registry, memory);
+                if (summarizePage && step == 0 && action != null && action.complete) {
+                    action = AgentAction.call("read_page", Collections.emptyMap(), "Read the page before summarizing");
+                }
                 if (token.isCancelled()) {
                     audit.record("agent", "LOW", "CANCELLED", "Task cancelled during planning");
                     emitState(AgentTaskState.CANCELLED, "Cancelled by user");
@@ -278,6 +289,20 @@ public final class AgentController {
                 }
                 if (action.complete) {
                     String answer = AgentActionParser.stripThinkTags(action.finalAnswer);
+                    if (summarizePage && memory.citations().isEmpty()) {
+                        emitState(AgentTaskState.FAILED, "Page could not be read");
+                        return new Result(AgentTaskState.FAILED, "Could not read the page, so no summary was produced.", step, memory, "Page could not be read");
+                    }
+                    String lowerAnswer = answer.toLowerCase(Locale.ROOT);
+                    if (summarizePage && (answer.trim().isEmpty() || lowerAnswer.startsWith("denied:")
+                            || lowerAnswer.contains("not suitable for summariz") || lowerAnswer.contains("cannot summarize")
+                            || lowerAnswer.contains("unable to summarize"))) {
+                        AgentMemory.Citation source = memory.citations().iterator().next();
+                        emitState(AgentTaskState.FAILED, "Model could not summarize the page");
+                        return new Result(AgentTaskState.FAILED,
+                            "The model could not produce a summary. Page extract:\n\n" + source.excerpt
+                                + memory.formatCitationsMarkdown(), step, memory, "Model could not summarize the page");
+                    }
                     String report = answer + insufficientEvidenceNote(mode, memory) + memory.formatCitationsMarkdown();
                     audit.record("finish", "LOW", "COMPLETED", "Steps executed: " + step);
                     emitState(AgentTaskState.COMPLETED, "Completed");
@@ -367,6 +392,18 @@ public final class AgentController {
                 if (token.isCancelled()) {
                     emitState(AgentTaskState.CANCELLED, "Cancelled by user");
                     return new Result(AgentTaskState.CANCELLED, "Task cancelled." + memory.formatCitationsMarkdown(), step, memory, "Cancelled before execution");
+                }
+
+                // Approval can take longer than the task budget. Never start a new
+                // browser action after that budget has expired.
+                elapsed = System.currentTimeMillis() - startMs;
+                if (elapsed > gateway.maxDurationMs) {
+                    audit.record(tool.name, riskName, "TIMED_OUT", "Time budget reached before execution");
+                    emitState(AgentTaskState.TIMED_OUT, "Time budget exceeded");
+                    return new Result(AgentTaskState.TIMED_OUT,
+                        "Timed out after " + (elapsed / 1000L) + "s and " + step + " step(s)."
+                            + insufficientEvidenceNote(mode, memory) + memory.formatCitationsMarkdown(),
+                        step, memory, "Time budget exceeded before execution");
                 }
 
                 notifyStep(step + 1, conciseActionLabel(tool, action));

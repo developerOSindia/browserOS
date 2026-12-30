@@ -82,7 +82,7 @@ fun AiHubComposeScreen(
             { onOpenRoute(ComposeHostActivity.ROUTE_MCP) }
         ),
         AiHubItem(
-            R.drawable.reload, BrandPalette.Orange, "ALPHA",
+            R.drawable.reload, BrandPalette.Orange, "BETA",
             t("Automation Studio", "ऑटोमेशन स्टूडियो"),
             t("Declarative workflows with dry-run & approval gates", "ड्राई-रन व अनुमति वाले वर्कफ़्लो"),
             { onOpenRoute(ComposeHostActivity.ROUTE_WORKFLOWS) }

@@ -19,7 +19,7 @@ import java.util.*;
  */
 public final class DevOsDb extends SQLiteOpenHelper {
     private static final String DB_NAME = "devos.db";
-    private static final int DB_VERSION = 4;
+    private static final int DB_VERSION = 5;
     private static DevOsDb instance;
     private final Context appCtx;
 
@@ -66,7 +66,9 @@ public final class DevOsDb extends SQLiteOpenHelper {
             "url TEXT PRIMARY KEY," +
             "title TEXT NOT NULL DEFAULT ''," +
             "folder TEXT NOT NULL DEFAULT ''," +
-            "created_at INTEGER NOT NULL)");
+            "created_at INTEGER NOT NULL," +
+            "favorite INTEGER NOT NULL DEFAULT 0," +
+            "sort_order INTEGER NOT NULL DEFAULT 0)");
         db.execSQL("CREATE INDEX idx_bookmarks_folder ON bookmarks(folder)");
 
         db.execSQL("CREATE TABLE knowledge (" +
@@ -120,6 +122,25 @@ public final class DevOsDb extends SQLiteOpenHelper {
         }
         if (oldVersion < 4) {
             migrateV4PendingApprovals(db);
+        }
+        if (oldVersion < 5) {
+            migrateV5Bookmarks(db);
+        }
+    }
+
+    public static void migrateV5Bookmarks(SQLiteDatabase db) {
+        Set<String> cols = new HashSet<>();
+        try (Cursor c = db.rawQuery("PRAGMA table_info(bookmarks)", null)) {
+            while (c.moveToNext()) {
+                int nameIdx = c.getColumnIndex("name");
+                if (nameIdx >= 0) cols.add(c.getString(nameIdx).toLowerCase(Locale.ROOT));
+            }
+        }
+        if (!cols.contains("favorite")) {
+            db.execSQL("ALTER TABLE bookmarks ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0");
+        }
+        if (!cols.contains("sort_order")) {
+            db.execSQL("ALTER TABLE bookmarks ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0");
         }
     }
 
@@ -303,6 +324,21 @@ public final class DevOsDb extends SQLiteOpenHelper {
         getWritableDatabase().delete("history", "id=?", new String[]{String.valueOf(id)});
     }
 
+    public synchronized int deleteHistorySince(long sinceEpochMs) {
+        if (sinceEpochMs <= 0L) {
+            int count = getWritableDatabase().delete("history", null, null);
+            return count;
+        }
+        return getWritableDatabase().delete("history", "visited_at>=?",
+            new String[]{String.valueOf(sinceEpochMs)});
+    }
+
+    public synchronized int pruneHistoryOlderThan(long cutoffEpochMs) {
+        if (cutoffEpochMs <= 0L) return 0;
+        return getWritableDatabase().delete("history", "visited_at<?",
+            new String[]{String.valueOf(cutoffEpochMs)});
+    }
+
     public synchronized void clearHistory() {
         getWritableDatabase().delete("history", null, null);
     }
@@ -311,20 +347,150 @@ public final class DevOsDb extends SQLiteOpenHelper {
 
     public static final class Bookmark {
         public final String url, title, folder;
+        public final boolean favorite;
+        public final int sortOrder;
+        public final long createdAt;
+
         public Bookmark(String url, String title, String folder) {
+            this(url, title, folder, false, 0, 0L);
+        }
+
+        public Bookmark(String url, String title, String folder, boolean favorite, int sortOrder, long createdAt) {
             this.url = url;
             this.title = title;
             this.folder = folder;
+            this.favorite = favorite;
+            this.sortOrder = sortOrder;
+            this.createdAt = createdAt;
         }
     }
 
     public synchronized void saveBookmark(String url, String title, String folder) {
+        saveBookmark(url, title, folder, false, 0);
+    }
+
+    public synchronized void saveBookmark(String url, String title, String folder, boolean favorite, int sortOrder) {
+        if (!in.devos.browser.engine.BookmarkStore.isValidBookmarkUrl(url)) return;
+        String safeTitle = in.devos.browser.engine.BookmarkStore.normalizeTitle(title, url);
+        String safeFolder = in.devos.browser.engine.BookmarkStore.normalizeFolder(folder);
         ContentValues v = new ContentValues();
-        v.put("url", url);
-        v.put("title", title == null ? "" : title.trim());
-        v.put("folder", folder == null ? "" : folder.trim());
+        v.put("url", url.trim());
+        v.put("title", safeTitle);
+        v.put("folder", safeFolder);
+        v.put("favorite", favorite ? 1 : 0);
+        v.put("sort_order", sortOrder);
         v.put("created_at", System.currentTimeMillis());
         getWritableDatabase().insertWithOnConflict("bookmarks", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    public synchronized boolean updateBookmark(String oldUrl, String newUrl, String title, String folder, boolean favorite) {
+        if (oldUrl == null || !in.devos.browser.engine.BookmarkStore.isValidBookmarkUrl(newUrl)) return false;
+        String trimmedNew = newUrl.trim();
+        String oldKey = in.devos.browser.engine.BookmarkStore.canonicalKey(oldUrl);
+        String newKey = in.devos.browser.engine.BookmarkStore.canonicalKey(trimmedNew);
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            int existingOrder = 0;
+            long existingCreated = System.currentTimeMillis();
+            try (Cursor c = db.query("bookmarks", new String[]{"sort_order", "created_at"},
+                    "url=?", new String[]{oldUrl}, null, null, null)) {
+                if (c.moveToFirst()) {
+                    existingOrder = c.getInt(0);
+                    existingCreated = c.getLong(1);
+                }
+            }
+            if (!oldKey.equals(newKey)) {
+                try (Cursor dup = db.query("bookmarks", new String[]{"url"}, null, null, null, null, null)) {
+                    while (dup.moveToNext()) {
+                        String u = dup.getString(0);
+                        if (!u.equals(oldUrl) && in.devos.browser.engine.BookmarkStore.canonicalKey(u).equals(newKey)) {
+                            return false;
+                        }
+                    }
+                }
+            }
+            ContentValues v = new ContentValues();
+            v.put("url", trimmedNew);
+            v.put("title", in.devos.browser.engine.BookmarkStore.normalizeTitle(title, trimmedNew));
+            v.put("folder", in.devos.browser.engine.BookmarkStore.normalizeFolder(folder));
+            v.put("favorite", favorite ? 1 : 0);
+            v.put("sort_order", existingOrder);
+            v.put("created_at", existingCreated);
+            if (!oldUrl.equals(trimmedNew)) {
+                db.delete("bookmarks", "url=?", new String[]{oldUrl});
+                db.insertOrThrow("bookmarks", null, v);
+            } else {
+                int updated = db.update("bookmarks", v, "url=?", new String[]{oldUrl});
+                if (updated == 0) db.insertOrThrow("bookmarks", null, v);
+            }
+            db.setTransactionSuccessful();
+            return true;
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    public synchronized boolean hasCanonicalBookmark(String rawUrl) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) return false;
+        String trimmed = rawUrl.trim();
+        if (isBookmarked(trimmed)) return true;
+        String key = in.devos.browser.engine.BookmarkStore.canonicalKey(trimmed);
+        if (key.isEmpty()) return false;
+        try (Cursor c = getReadableDatabase().query("bookmarks", new String[]{"url"}, null, null, null, null, null)) {
+            while (c.moveToNext()) {
+                if (in.devos.browser.engine.BookmarkStore.canonicalKey(c.getString(0)).equals(key)) return true;
+            }
+        }
+        return false;
+    }
+
+    public synchronized int bulkRemoveBookmarks(Collection<String> urls) {
+        if (urls == null || urls.isEmpty()) return 0;
+        SQLiteDatabase db = getWritableDatabase();
+        int removed = 0;
+        db.beginTransaction();
+        try {
+            for (String u : urls) {
+                if (u != null) removed += db.delete("bookmarks", "url=?", new String[]{u});
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        return removed;
+    }
+
+    public synchronized int renameBookmarkFolder(String oldFolder, String newFolder) {
+        String from = in.devos.browser.engine.BookmarkStore.normalizeFolder(oldFolder);
+        String to = in.devos.browser.engine.BookmarkStore.normalizeFolder(newFolder);
+        if (from.isEmpty() || from.equals(to)) return 0;
+        SQLiteDatabase db = getWritableDatabase();
+        int updated = 0;
+        db.beginTransaction();
+        try {
+            ContentValues exact = new ContentValues();
+            exact.put("folder", to);
+            updated += db.update("bookmarks", exact, "folder=?", new String[]{from});
+            String prefix = from + "/";
+            String escapedPrefix = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%";
+            try (Cursor c = db.query("bookmarks", new String[]{"url", "folder"},
+                    "folder LIKE ? ESCAPE '\\'", new String[]{escapedPrefix}, null, null, null)) {
+                while (c.moveToNext()) {
+                    String u = c.getString(0);
+                    String child = c.getString(1);
+                    String suffix = child.substring(prefix.length());
+                    String next = to.isEmpty() ? suffix : (to + "/" + suffix);
+                    ContentValues cv = new ContentValues();
+                    cv.put("folder", in.devos.browser.engine.BookmarkStore.normalizeFolder(next));
+                    updated += db.update("bookmarks", cv, "url=?", new String[]{u});
+                }
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        return updated;
     }
 
     public synchronized void removeBookmark(String url) {
@@ -338,15 +504,81 @@ public final class DevOsDb extends SQLiteOpenHelper {
         }
     }
 
+    public synchronized Set<String> bookmarkUrls() {
+        Set<String> out = new TreeSet<>();
+        try (Cursor c = getReadableDatabase().query("bookmarks", new String[]{"url"},
+            null, null, null, null, null)) {
+            while (c.moveToNext()) out.add(c.getString(0));
+        }
+        return out;
+    }
+
+    public synchronized List<String> listBookmarkFolders() {
+        TreeSet<String> out = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        try (Cursor c = getReadableDatabase().query(true, "bookmarks", new String[]{"folder"},
+            "folder != ''", null, null, null, "folder COLLATE NOCASE ASC", null)) {
+            while (c.moveToNext()) {
+                String f = in.devos.browser.engine.BookmarkStore.normalizeFolder(c.getString(0));
+                if (!f.isEmpty()) out.add(f);
+            }
+        }
+        return new ArrayList<>(out);
+    }
+
+    public synchronized int importBookmarks(List<in.devos.browser.engine.BookmarkStore.Entry> entries) {
+        if (entries == null || entries.isEmpty()) return 0;
+        SQLiteDatabase db = getWritableDatabase();
+        int inserted = 0;
+        db.beginTransaction();
+        try {
+            Set<String> existing = new HashSet<>();
+            try (Cursor c = db.query("bookmarks", new String[]{"url"}, null, null, null, null, null)) {
+                while (c.moveToNext()) {
+                    existing.add(in.devos.browser.engine.BookmarkStore.canonicalKey(c.getString(0)));
+                }
+            }
+            for (in.devos.browser.engine.BookmarkStore.Entry e : entries) {
+                if (e == null || !in.devos.browser.engine.BookmarkStore.isValidBookmarkUrl(e.url)) continue;
+                String key = in.devos.browser.engine.BookmarkStore.canonicalKey(e.url);
+                if (!existing.add(key)) continue;
+                ContentValues v = new ContentValues();
+                v.put("url", e.url.trim());
+                v.put("title", e.title);
+                v.put("folder", e.folder);
+                v.put("favorite", e.favorite ? 1 : 0);
+                v.put("sort_order", e.sortOrder);
+                v.put("created_at", e.createdAt > 0L ? e.createdAt : System.currentTimeMillis());
+                if (db.insertWithOnConflict("bookmarks", null, v, SQLiteDatabase.CONFLICT_IGNORE) != -1L) {
+                    inserted++;
+                }
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        return inserted;
+    }
+
     public synchronized List<Bookmark> listBookmarks(String folder) {
         List<Bookmark> out = new ArrayList<>();
         String sel = (folder == null || folder.isEmpty()) ? null : "folder=?";
         String[] args = (folder == null || folder.isEmpty()) ? null : new String[]{folder};
         try (Cursor c = getReadableDatabase().query("bookmarks",
-            new String[]{"url", "title", "folder"}, sel, args, null, null, "title COLLATE NOCASE ASC")) {
+            new String[]{"url", "title", "folder", "favorite", "sort_order", "created_at"},
+            sel, args, null, null, "favorite DESC, sort_order ASC, title COLLATE NOCASE ASC")) {
             while (c.moveToNext()) {
-                out.add(new Bookmark(c.getString(0), c.getString(1), c.getString(2)));
+                out.add(new Bookmark(c.getString(0), c.getString(1), c.getString(2),
+                    c.getInt(3) == 1, c.getInt(4), c.getLong(5)));
             }
+        }
+        return out;
+    }
+
+    public synchronized List<in.devos.browser.engine.BookmarkStore.Entry> listBookmarkEntries() {
+        List<in.devos.browser.engine.BookmarkStore.Entry> out = new ArrayList<>();
+        for (Bookmark b : listBookmarks(null)) {
+            out.add(new in.devos.browser.engine.BookmarkStore.Entry(
+                b.url, b.title, b.folder, b.favorite, b.sortOrder, b.createdAt));
         }
         return out;
     }

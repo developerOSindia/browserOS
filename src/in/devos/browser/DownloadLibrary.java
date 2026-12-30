@@ -84,11 +84,21 @@ public final class DownloadLibrary {
     Job add(String url,boolean hls,String fileName,URI audio)throws IOException {
         validateDownloadUrl(url);
         if(audio!=null)validateDownloadUrl(audio.toString());
+        try {
+            long avail = new android.os.StatFs(base.getAbsolutePath()).getAvailableBytes();
+            if (!in.devos.browser.engine.DownloadQueuePolicy.hasEnoughStorage(avail, 0L)) {
+                throw new IOException("Low storage space (need at least 64 MB free)");
+            }
+        } catch (IOException ioe) {
+            throw ioe;
+        } catch (Throwable ignored) {}
         File folder=new File(base,UUID.randomUUID().toString());
         if(!folder.mkdir())throw new IOException("Cannot create job directory");
-        String safe=fileName.replaceAll("[^A-Za-z0-9._-]","_");
-        if(safe.length()>100)safe=safe.substring(0,100);
-        if(safe.isEmpty() || safe.startsWith(".") || Arrays.asList("job.json","chunks.json","working.part","deleted","validator","segments","mux").contains(safe))safe="video-"+safe+".mp4";
+        String safe=in.devos.browser.engine.DownloadQueuePolicy.sanitizeFilename(fileName);
+        if(safe.equals("download.bin")) {
+            String suffix = Long.toHexString(url.hashCode() & 0xffffffffL);
+            safe = hls ? ("video-" + suffix + ".mp4") : ("download-" + suffix + ".bin");
+        }
         Job job=new Job(folder,url,safe,audio==null?"":audio.toString(),hls);
         try{write(job);}
         catch(IOException error){erase(folder);throw error;}

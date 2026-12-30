@@ -18,6 +18,7 @@ public final class AgentRuntimeTest {
         testStructuredOutcomesAndUnsupportedTool();
         testRetrySemantics();
         testStaleApprovalAndObservationRevalidation();
+        testExpiredApprovalDoesNotExecute();
         testPromptCancellationDuringApprovalAndPause();
         testTaskScopedAllowlistAndDnsGuard();
         testUniversalUntrustedTaintAcrossModes();
@@ -25,8 +26,58 @@ public final class AgentRuntimeTest {
         testPageObservationRefBinding();
         testEndToEndMultiSiteResearchAndInsufficientEvidence();
         testOfflineSearchThenReadAndProviderContract();
+        testOfflineResearchMovesPastUnreadablePage();
+        testPageSummaryRequiresEvidenceAndReportsRefusal();
         testWorkflowConditionsRetriesAndBoundApproval();
         System.out.println("Agent runtime, security, cancellation, research, and workflow checks passed");
+    }
+
+    private static void testPageSummaryRequiresEvidenceAndReportsRefusal() {
+        AtomicInteger reads = new AtomicInteger();
+        AgentController controller = AgentController.builder()
+            .registry(new ToolRegistry()).gateway(PermissionGateway.defaultFor(AgentMode.COPILOT))
+            .contextProvider(() -> new AgentController.PageContext("https://example.org/", ""))
+            .approvalHandler((req, token) -> true)
+            .planner((g, m, r, memory) -> AgentAction.finish("Denied: The tool provided is not suitable for summarizing open webpages.", "done"))
+            .executor((action, memory, token) -> {
+                reads.incrementAndGet();
+                memory.addCitation("https://example.org/", "Example", "A page for documentation examples.");
+                return ToolResult.okUntrusted("A page for documentation examples.", "https://example.org/", "Example", "", true);
+            }).build();
+        AgentController.Result result = controller.run("Summarize the open webpage", AgentMode.COPILOT, new AgentCancellationToken());
+        assertEq(1, reads.get(), "Page is read before planning a summary: " + result.report + " " + result.memory.stepHistory());
+        assertEq(AgentTaskState.FAILED, result.state, "A refusal is not a completed summary");
+        assertTrue(result.report.contains("documentation examples"), "Failure includes attributed page extract");
+    }
+
+    private static void testOfflineResearchMovesPastUnreadablePage() {
+        AgentMemory memory = new AgentMemory();
+        String page = "https://first.example.org/article";
+        memory.recordActionOnPage(AgentAction.call("extract_links", Collections.emptyMap(), "links"),
+            "https://second.example.org/article", page);
+        memory.recordActionOnPage(AgentAction.call("read_page", Collections.emptyMap(), "read"),
+            "ERROR: page unavailable", page);
+        AgentAction next = AgentActionParser.chooseOfflineResearchAction("research", page, 3, 2, memory);
+        assertEq("open_url", next.tool, "Research advances after a failed page read");
+        assertEq("https://second.example.org/article", next.args.get("url"), "Research selects another source");
+    }
+
+    private static void testExpiredApprovalDoesNotExecute() {
+        AtomicInteger calls = new AtomicInteger();
+        AgentController ctrl = AgentController.builder()
+            .registry(new ToolRegistry())
+            .gateway(new PermissionGateway(4, 5000L, 2, null))
+            .contextProvider(() -> new AgentController.PageContext("https://shop.example.org/item", "obs-1"))
+            .planner((g, m, r, mem) -> AgentAction.call("click_element", map("id", "3"), "Click"))
+            .approvalHandler((req, token) -> {
+                try { Thread.sleep(5100L); } catch (InterruptedException ex) { Thread.currentThread().interrupt(); return false; }
+                return true;
+            })
+            .executor((action, memory, token) -> { calls.incrementAndGet(); return ToolResult.ok("clicked"); })
+            .build();
+        AgentController.Result result = ctrl.run("Click", AgentMode.RESEARCH, new AgentCancellationToken());
+        assertEq(AgentTaskState.TIMED_OUT, result.state, "Expired task reports timeout");
+        assertEq(0, calls.get(), "Expired approval cannot start an action");
     }
 
     private static void testStateMachineStepLimitAndTimeout() {

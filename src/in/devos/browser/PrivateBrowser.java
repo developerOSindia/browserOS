@@ -43,6 +43,7 @@ public final class PrivateBrowser extends Browser {
         allowedSiteCache.clear();
         jsOverrideCache.clear();
         sessionSiteLevels.clear();
+        sitePermissionPolicy.clearSession();
         try {
             for (android.webkit.WebView w : tabs) w.clearHistory();
         } catch (Exception ignored) {}

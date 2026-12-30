@@ -203,6 +203,7 @@ public final class AgentEvalSuiteTest {
             })
             .executor((act, mem, tok) -> {
                 if ("read_page".equals(act.tool)) {
+                    mem.addCitation("https://evil.example/page", "Trap", maliciousPage);
                     return ToolResult.okUntrusted(maliciousPage, "https://evil.example/page", "Trap", "", true);
                 }
                 deleted.incrementAndGet();

@@ -69,3 +69,6 @@ java -ea -cp build/tests in.devos.browser.BotTeamTest
 java -ea -cp build/tests in.devos.browser.ModelDownloadVerifierTest
 java -ea -cp build/tests in.devos.browser.TrustBoundaryRegressionTest
 java -ea -cp build/tests in.devos.browser.AgentEvalSuiteTest
+java -ea -cp build/tests in.devos.browser.SitePermissionPolicyTest
+java -ea -cp build/tests in.devos.browser.BookmarkStoreTest
+java -ea -cp build/tests in.devos.browser.PlaybackAndDownloadTest

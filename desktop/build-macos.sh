@@ -8,7 +8,7 @@ CONTENTS="$APP/Contents"
 MACOS="$CONTENTS/MacOS"
 RESOURCES="$CONTENTS/Resources"
 
-sh "$DESK/build-core.sh"
+sh "$DESK/common/build-core.sh"
 
 rm -rf "$APP"
 mkdir -p "$MACOS" "$RESOURCES"
@@ -56,7 +56,7 @@ swiftc -O -parse-as-library \
   "$DESK/macos/BrowserOSApp.swift"
 
 cp "$BUILD/browseros-core.jar" "$RESOURCES/browseros-core.jar"
-cp "$ROOT/assets/light.txt" "$RESOURCES/light.txt"
+cp "$ROOT/common/assets/light.txt" "$RESOURCES/light.txt"
 mkdir -p "$RESOURCES/extensions"
 cp -R "$ROOT/extensions/built-in/"* "$RESOURCES/extensions/"
 

@@ -69,15 +69,15 @@ android {
         }
     }
     sourceSets.main {
-        manifest.srcFile 'AndroidManifest.xml'
-        java.srcDirs = ['src']
-        kotlin.srcDirs = ['src']
-        res.srcDirs = ['res']
-        assets.srcDirs = ['assets']
+        manifest.srcFile 'android/AndroidManifest.xml'
+        java.srcDirs = ['common/src', 'android/src']
+        kotlin.srcDirs = ['android/src']
+        res.srcDirs = ['android/res']
+        assets.srcDirs = ['common/assets', 'android/assets']
     }
     sourceSets.androidTest {
-        java.srcDirs = ['androidTest']
-        kotlin.srcDirs = ['androidTest']
+        java.srcDirs = ['android/androidTest']
+        kotlin.srcDirs = ['android/androidTest']
     }
     signingConfigs {
         local {
@@ -94,7 +94,7 @@ android {
         release {
             minifyEnabled true
             shrinkResources true
-            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'android/proguard-rules.pro'
             signingConfig isolatedDebugSigning ? signingConfigs.debug : signingConfigs.local
         }
     }

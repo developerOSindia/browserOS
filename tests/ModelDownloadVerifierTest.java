@@ -65,7 +65,7 @@ public final class ModelDownloadVerifierTest {
         Pattern pinnedHfUrl = Pattern.compile("^https://huggingface\\.co/[^/]+/[^/]+/resolve/[0-9a-f]{40}/[^\\s]+\\.gguf$");
 
         String localSrc = new String(
-            Files.readAllBytes(Path.of("src/in/devos/browser/ai/LocalModelManager.java")),
+            Files.readAllBytes(Path.of("android/src/in/devos/browser/ai/LocalModelManager.java")),
             StandardCharsets.UTF_8);
         int localStart = localSrc.indexOf("public static final List<DownloadableModel> CATALOG");
         int localEnd = localSrc.indexOf("));", localStart);
@@ -108,7 +108,7 @@ public final class ModelDownloadVerifierTest {
         assert localMatched == 14 && foundSmolLocal : "Expected 14/14 pinned LocalModelManager entries, got " + localMatched;
 
         String catSrc = new String(
-            Files.readAllBytes(Path.of("src/in/devos/browser/ai/ModelCatalog.java")),
+            Files.readAllBytes(Path.of("android/src/in/devos/browser/ai/ModelCatalog.java")),
             StandardCharsets.UTF_8);
         int catStart = catSrc.indexOf("public static final List<Entry> MODELS");
         int catEnd = catSrc.indexOf("));", catStart);

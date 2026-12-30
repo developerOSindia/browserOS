@@ -6,7 +6,7 @@ import java.util.*;
 
 public class MediaTest {
     public static void main(String[] args) throws Exception {
-        Policy.load(new FileInputStream("assets/light.txt"));
+        Policy.load(new FileInputStream("common/assets/light.txt"));
         assert Policy.blocked("sub.telemetry.001-studio.com");
         assert !Policy.blocked("nottelemetry.001-studio.com");
         assert !Policy.blocked("interactive-examples.mdn.mozilla.net");

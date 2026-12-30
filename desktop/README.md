@@ -4,14 +4,10 @@ Cross-platform desktop companion to the Android `browserOS` app (`in.devos.brows
 
 ## Architecture
 
-- **`core/` (`browseros-core.jar`)**: Compiles the **shared pure-Java engines** directly from `../src/` with zero Android dependencies and zero open TCP ports (communicates over `stdin`/`stdout` JSON-lines):
-  - `PrivacyEngine` (public HTTPS validation, tracker parameter stripping)
-  - `Policy` + `DesktopPolicyBridge` (loads the 100,899-entry `assets/light.txt` blocklist)
-  - `BookmarkStore` (nested folders, canonical keys, JSON persistence, Netscape HTML export)
-  - `DownloadQueuePolicy` (safe filename sanitization, categories, ETA)
-  - `AgentActionParser` (`stripThinkTags` for Qwen3 `<think>...</think>` reasoning output)
-  - `Offline`, `SitePermissionPolicy`, `AgentStudio`, `PermissionGateway`, `PinnedHttpsClient`
-- **`macos/` (`browserOS.app`)**: Native SwiftUI + AppKit `WKWebView` desktop browser:
+- **`common/` (repo root)**: Shared pure-Java engines (zero Android imports) + `common/assets/light.txt` (100,899-entry filter list).
+- **`desktop/common/` (`browseros-core.jar`)**: Desktop JSON-lines host over `stdin`/`stdout` (zero open TCP ports):
+  - `PrivacyEngine`, `Policy` + `DesktopPolicyBridge`, `BookmarkStore`, `DownloadQueuePolicy`, `AgentActionParser.stripThinkTags`, `Offline`, `SitePermissionPolicy`, `AgentStudio`, `PermissionGateway`, `PinnedHttpsClient`
+- **`desktop/macos/` (`browserOS.app`)**: Native SwiftUI + AppKit `WKWebView` desktop browser:
   - Multi-tab browsing + Private tabs (`WKWebsiteDataStore.nonPersistent()`)
   - HTTPS-only navigation, tracking parameter stripping, 100,899-entry ad/tracker blocking
   - Bookmarks sidebar persisted to `~/Library/Application Support/browserOS/bookmarks.json` + HTML export
@@ -32,8 +28,8 @@ open desktop/build/browserOS.app
 On Windows (JDK 17+):
 
 ```bat
-desktop\build-core.bat
-java -jar desktop\build\browseros-core.jar --filters assets\light.txt
+desktop\windows\build-windows-core.bat
+java -jar desktop\build\browseros-core.jar --filters common\assets\light.txt
 ```
 
 This builds and runs the exact same `browseros-core.jar` (`%APPDATA%\browserOS\bookmarks.json`) for pairing with a Windows WebView2 (WinUI/Tauri) or Compose Multiplatform + JCEF UI shell.

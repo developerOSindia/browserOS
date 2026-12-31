@@ -28,8 +28,60 @@ public final class AgentRuntimeTest {
         testOfflineSearchThenReadAndProviderContract();
         testOfflineResearchMovesPastUnreadablePage();
         testPageSummaryRequiresEvidenceAndReportsRefusal();
+        testTextToolCallProducesRealSummary();
         testWorkflowConditionsRetriesAndBoundApproval();
         System.out.println("Agent runtime, security, cancellation, research, and workflow checks passed");
+    }
+
+    private static void testTextToolCallProducesRealSummary() {
+        AgentController controller = AgentController.builder()
+            .registry(new ToolRegistry()).gateway(PermissionGateway.defaultFor(AgentMode.COPILOT))
+            .contextProvider(() -> new AgentController.PageContext("https://example.org/", ""))
+            .approvalHandler((req, token) -> true)
+            .planner((g, m, r, memory) -> AgentAction.finish("summary_content({})", "done"))
+            .executor((action, memory, token) -> {
+                if ("read_page".equals(action.tool)) {
+                    memory.addCitation("https://example.org/", "Example", "A domain for documentation examples.");
+                    return ToolResult.okUntrusted("A domain for documentation examples.", "https://example.org/", "Example", "", true);
+                }
+                if ("summarize_content".equals(action.tool)) return ToolResult.ok("A domain for documentation examples.");
+                return ToolResult.error("Unexpected tool", false);
+            }).build();
+        AgentController.Result result = controller.run("Summarize the open webpage", AgentMode.COPILOT, new AgentCancellationToken());
+        assertEq(AgentTaskState.COMPLETED, result.state, "Summary tool result completes task");
+        assertTrue(result.report.contains("A domain for documentation examples"), "Actual summary is returned");
+        assertTrue(!result.report.contains("summary_content({})"), "Tool expression is never shown as summary");
+        AgentController malformedController = AgentController.builder()
+            .registry(new ToolRegistry()).gateway(PermissionGateway.defaultFor(AgentMode.COPILOT))
+            .contextProvider(() -> new AgentController.PageContext("https://example.org/", ""))
+            .approvalHandler((req, token) -> true)
+            .planner((g, m, r, memory) -> AgentAction.finish("{\"action\":\"tool\"} OR {\"complete\":true}", "done"))
+            .executor((action, memory, token) -> {
+                if ("read_page".equals(action.tool)) {
+                    memory.addCitation("https://example.org/", "Example", "A domain for documentation examples.");
+                    return ToolResult.ok("Page read");
+                }
+                return ToolResult.ok("A domain for documentation examples.");
+            }).build();
+        AgentController.Result malformed = malformedController.run("Summarize the open webpage", AgentMode.COPILOT, new AgentCancellationToken());
+        assertEq(AgentTaskState.COMPLETED, malformed.state, "Malformed tool syntax runs the summary tool");
+        assertTrue(malformed.report.contains("A domain for documentation examples"), "Malformed model output is replaced by the tool summary");
+        AgentController genericTool = AgentController.builder()
+            .registry(new ToolRegistry()).gateway(PermissionGateway.defaultFor(AgentMode.COPILOT))
+            .contextProvider(() -> new AgentController.PageContext("https://example.org/", ""))
+            .approvalHandler((req, token) -> true)
+            .planner((g, m, r, memory) -> AgentAction.call("tool", Collections.singletonMap("read_page", "ignored"), "summarize"))
+            .executor((action, memory, token) -> {
+                if ("read_page".equals(action.tool)) {
+                    memory.addCitation("https://example.org/", "Example", "A domain for documentation examples.");
+                    return ToolResult.ok("Page read");
+                }
+                if ("summarize_content".equals(action.tool)) return ToolResult.ok("A domain for documentation examples.");
+                return ToolResult.error("Unexpected tool", false);
+            }).build();
+        AgentController.Result generic = genericTool.run("Summarize the open webpage", AgentMode.COPILOT, new AgentCancellationToken());
+        assertEq(AgentTaskState.COMPLETED, generic.state, "Generic model tool request produces a real summary");
+        assertTrue(generic.report.contains("Extractive summary") && !generic.report.contains("DENIED"), "Tool output is labeled and returned");
     }
 
     private static void testPageSummaryRequiresEvidenceAndReportsRefusal() {

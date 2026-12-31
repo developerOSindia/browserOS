@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.0-alpha.1 (Wave 6 — Rachana Rebrand & BrowserOS-Inspired Enhancements, `2026-12-31`)
+- **Rebrand from browserOS to Rachana (by developerOS)**:
+  - Renamed product branding, documentation, CI (`Rachana CI` in `.github/workflows/ci.yml`), Gradle project name (`rootProject.name = "Rachana"`), Android `applicationId` (`in.devos.rachana`), macOS desktop bundle (`desktop/build/Rachana.app`), and non-agent shared core display strings (`Rachana Bookmarks`, `Rachana Preferences Export`, `Rachana does not read passwords...`, `Rachana Agent` extension/permission labels) to avoid naming collision with `browseros.com`.
+  - Preserved internal Java/Kotlin source namespaces (`in.devos.browser`), bookmark backup JSON `"format":"browseros-bookmarks-v1"`, and built-in extension IDs (`browseros.*`) for compatibility.
+- **Wave 6 BrowserOS-Inspired Capabilities**:
+  - **Desktop Local MCP Server (`127.0.0.1`)**: Loopback-only MCP endpoint guarded by `DevOsServerGuard` bearer token (constant-time SHA-256 verification and per-minute rate limiting), exposing structured safe browser tools only — zero arbitrary JavaScript execution and zero shell access.
+  - **Chromium / Chrome / Brave / Arc Bookmark JSON Importer (`bookmarks_import_chromium`)**: Direct importer for standard Chromium `Bookmarks` JSON files preserving nested folders and canonical public `https://` deduplication alongside Netscape HTML and `browseros-bookmarks-v1` backups.
+  - **WebView Console Error Capture**: In-shell capture of webpage `console.error` and uncaught JS error diagnostics for Developer Tools and Agent inspection without exposing privileged bridges to webpages.
+  - **Agent Tab Workspace & Login / CAPTCHA Pause-Resume**: Dedicated Agent tab workspace keeping agent tabs grouped/scoped, paired with `AgentPageGuard` automatic pause on login walls and CAPTCHAs with manual **Take Over** / **Resume** (never bypassing CAPTCHAs).
+  - **Honest Native-Engine Extension Compatibility Documentation**: Clarifies declarative v1 extension boundaries across native platform webviews (Android System WebView, macOS `WKWebView`, Windows Edge WebView2, Linux WebKit2GTK) versus full Chromium/CEF JavaScript WebExtensions (`chrome.scripting`, service workers, `.crx` auto-install).
+
 ## 1.0.0-alpha.1
 - **P0/P1/P2 Production-Readiness Upgrade (`2026-12-30`)**:
   - **Origin-specific Website Permissions**: Added `CAMERA`, `RECORD_AUDIO`, `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION` manifest declarations (`required="false"` hardware features) and pure-Java `SitePermissionPolicy` (`SitePermissionPolicyTest`), enforcing individual WebView resource mapping, unsupported-resource denial, `onPermissionRequestCanceled`/`onGeolocationPermissionsHidePrompt`, stale navigation generation checks, disjoint private-mode session storage, per-origin review/revoke in `siteInfo()`, and Settings reset reloaded in `Browser.onResume()`.

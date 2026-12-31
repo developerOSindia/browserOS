@@ -536,7 +536,7 @@ fun KnowledgeComposeScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { copyText("browserOS Comparison", cmp.markdown) }) { Text(t("Copy Markdown", "कॉपी करें"), color = c.cyanText) }
+                TextButton(onClick = { copyText("Rachana Comparison", cmp.markdown) }) { Text(t("Copy Markdown", "कॉपी करें"), color = c.cyanText) }
             },
             confirmButton = { TextButton(onClick = { compareResult = null }) { Text(t("Close", "बंद करें"), color = c.accent) } }
         )

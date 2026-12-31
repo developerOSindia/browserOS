@@ -265,8 +265,8 @@ public final class BookmarkStore {
         StringBuilder sb = new StringBuilder();
         sb.append("<!DOCTYPE NETSCAPE-Bookmark-file-1>\n")
             .append("<META HTTP-EQUIV=\"Content-Type\" CONTENT=\"text/html; charset=UTF-8\">\n")
-            .append("<TITLE>browserOS Bookmarks</TITLE>\n")
-            .append("<H1>browserOS Bookmarks</H1>\n")
+            .append("<TITLE>Rachana Bookmarks</TITLE>\n")
+            .append("<H1>Rachana Bookmarks</H1>\n")
             .append("<DL><p>\n");
 
         Map<String, List<Entry>> byFolder = new TreeMap<>(FOLDER_TREE_COMPARATOR);

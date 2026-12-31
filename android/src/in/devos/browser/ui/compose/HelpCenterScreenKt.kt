@@ -89,7 +89,7 @@ fun HelpCenterComposeScreen(
         Column(modifier = Modifier.fillMaxSize().imePadding().navigationBarsPadding()) {
             ComposeTopBar(
                 title = t("Help & Getting Started", "सहायता व गाइड"),
-                subtitle = t("Plain-language guide to browserOS", "browserOS की सरल मार्गदर्शिका"),
+                subtitle = t("Plain-language guide to Rachana", "रचना की सरल मार्गदर्शिका"),
                 onBack = onBack
             )
 

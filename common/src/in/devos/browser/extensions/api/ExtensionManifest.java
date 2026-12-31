@@ -120,7 +120,7 @@ public final class ExtensionManifest {
         }
         String minVer = optionalString(obj, "min_browser_version", "0.9.0");
         if (mv == 1 && compareVersions(CURRENT_BROWSER_VERSION, minVer) < 0) {
-            throw new IllegalArgumentException("Requires browserOS >= " + minVer);
+            throw new IllegalArgumentException("Requires Rachana >= " + minVer);
         }
 
         Set<String> perms = readPermissions(obj, "permissions", mv == 1);

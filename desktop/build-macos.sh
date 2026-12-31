@@ -3,7 +3,7 @@ set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DESK="$ROOT/desktop"
 BUILD="$DESK/build"
-APP="$BUILD/browserOS.app"
+APP="$BUILD/Rachana.app"
 CONTENTS="$APP/Contents"
 MACOS="$CONTENTS/MacOS"
 RESOURCES="$CONTENTS/Resources"
@@ -49,11 +49,11 @@ for (name, px) in sizes {
 SWIFT
 iconutil -c icns "$ICONSET" -o "$RESOURCES/AppIcon.icns"
 
-# Compile native SwiftUI + WKWebView macOS shell.
+# Compile modular native SwiftUI + WKWebView macOS shell.
 swiftc -O -parse-as-library \
-  -framework SwiftUI -framework AppKit -framework WebKit \
-  -o "$MACOS/browserOS" \
-  "$DESK/macos/BrowserOSApp.swift"
+  -framework SwiftUI -framework AppKit -framework WebKit -framework UniformTypeIdentifiers \
+  -o "$MACOS/Rachana" \
+  "$DESK"/macos/*.swift
 
 cp "$BUILD/browseros-core.jar" "$RESOURCES/browseros-core.jar"
 cp "$ROOT/common/assets/light.txt" "$RESOURCES/light.txt"
@@ -66,17 +66,17 @@ cat > "$CONTENTS/Info.plist" <<'PLIST'
 <plist version="1.0">
 <dict>
   <key>CFBundleName</key>
-  <string>browserOS</string>
+  <string>Rachana</string>
   <key>CFBundleDisplayName</key>
-  <string>browserOS</string>
+  <string>Rachana</string>
   <key>CFBundleIdentifier</key>
-  <string>in.devos.browser.desktop</string>
+  <string>in.devos.rachana.desktop</string>
   <key>CFBundleVersion</key>
   <string>11</string>
   <key>CFBundleShortVersionString</key>
   <string>1.0.0-alpha.1</string>
   <key>CFBundleExecutable</key>
-  <string>browserOS</string>
+  <string>Rachana</string>
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundlePackageType</key>

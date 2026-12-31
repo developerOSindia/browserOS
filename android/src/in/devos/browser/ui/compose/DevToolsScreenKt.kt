@@ -69,7 +69,7 @@ fun DevToolsComposeScreen(
                     if (output.isNotEmpty()) {
                         TextButton(onClick = {
                             val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            cm?.setPrimaryClip(ClipData.newPlainText("browserOS DevTools", output))
+                            cm?.setPrimaryClip(ClipData.newPlainText("Rachana DevTools", output))
                             Toast.makeText(ctx, t("Copied", "कॉपी हुआ"), Toast.LENGTH_SHORT).show()
                         }) { Text(t("Copy", "कॉपी"), color = c.cyanText, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                     }

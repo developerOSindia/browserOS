@@ -114,7 +114,7 @@ public final class ExtensionValidator {
         ExtensionManifest manifest = ExtensionManifest.parseAndValidate(
             new String(manifestBytes, StandardCharsets.UTF_8));
         if (manifest.manifestVersion != 1) {
-            throw new IOException("Only browserOS declarative manifest_version 1 can be installed (got " +
+            throw new IOException("Only Rachana declarative manifest_version 1 can be installed (got " +
                 manifest.manifestVersion + "). Use Compatibility Checker for MV2/MV3 inspection.");
         }
         if (manifest.hasUnsupportedScripts) {

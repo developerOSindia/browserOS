@@ -224,7 +224,7 @@ fun LocalModelsComposeScreen(
                             backgroundColor = BrandPalette.Emerald.copy(alpha = 0.14f)
                         ) {
                             Text(
-                                "⬇ $activeCount download(s) running in background — safe to minimize browserOS",
+                                "⬇ $activeCount download(s) running in background — safe to minimize Rachana",
                                 color = c.emeraldText,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold
@@ -492,8 +492,8 @@ fun LocalModelsComposeScreen(
                 ScrollableDialogBody {
                     Text(
                         t(
-                            "${m.name} has no pinned upstream SHA-256 digest in browserOS. Downloading it will be labeled UNVERIFIED and cannot overwrite a verified model.",
-                            "${m.name} के लिए browserOS में कोई विश्वसनीय SHA-256 नहीं है। डाउनलोड असत्यापित चिह्नित होगा।"
+                            "${m.name} has no pinned upstream SHA-256 digest in Rachana. Downloading it will be labeled UNVERIFIED and cannot overwrite a verified model.",
+                            "${m.name} के लिए रचना में कोई विश्वसनीय SHA-256 नहीं है। डाउनलोड असत्यापित चिह्नित होगा।"
                         ),
                         color = c.textMuted,
                         fontSize = 13.sp

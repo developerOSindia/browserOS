@@ -563,7 +563,7 @@ fun SettingsComposeScreen(
                                     0, 1.0f, "", simpleMode, dataSaver, activeProfile
                                 )
                                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                cm?.setPrimaryClip(android.content.ClipData.newPlainText("browserOS Preferences", prefsObj.exportSummaryText()))
+                                cm?.setPrimaryClip(android.content.ClipData.newPlainText("Rachana Preferences", prefsObj.exportSummaryText()))
                                 Toast.makeText(ctx, t("Preferences copied (no secrets included)", "प्राथमिकताएँ कॉपी हुईं"), Toast.LENGTH_SHORT).show()
                             }) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -952,20 +952,20 @@ fun SettingsComposeScreen(
 
                 if (matches("about version build monetization free open license")) {
                     item {
-                        SectionLabel(t("About browserOS", "browserOS के बारे में"))
+                        SectionLabel(t("About Rachana", "रचना के बारे में"))
                         GlassCard {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Image(
                                     painter = painterResource(R.drawable.browseros_icon),
-                                    contentDescription = "browserOS",
+                                    contentDescription = "Rachana",
                                     modifier = Modifier.size(44.dp)
                                 )
                                 Spacer(Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         buildAnnotatedString {
-                                            withStyle(SpanStyle(color = if (c.isDark) Color.White else Color(0xFF26162A))) { append("browser") }
-                                            withStyle(SpanStyle(color = if (c.isDark) Color(0xFFFF873D) else c.orangeText)) { append("OS") }
+                                            withStyle(SpanStyle(color = if (c.isDark) Color.White else Color(0xFF26162A))) { append("Rach") }
+                                            withStyle(SpanStyle(color = if (c.isDark) Color(0xFFFF873D) else c.orangeText)) { append("ana") }
                                         },
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.Bold,

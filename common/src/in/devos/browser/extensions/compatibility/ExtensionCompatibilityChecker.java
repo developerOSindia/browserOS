@@ -36,9 +36,9 @@ public final class ExtensionCompatibilityChecker {
         if (manifest.manifestVersion == 1) {
             if (manifest.hasUnsupportedScripts) {
                 unsupported.add("Executable content_scripts / background scripts are disabled in declarative v1");
-                return new Report(Level.PARTIAL, "browserOS v1", warnings, unsupported);
+                return new Report(Level.PARTIAL, "Rachana v1", warnings, unsupported);
             }
-            return new Report(Level.FULL, "browserOS v1 (declarative)", warnings, unsupported);
+            return new Report(Level.FULL, "Rachana v1 (declarative)", warnings, unsupported);
         }
         String fmt = manifest.manifestVersion == 2 ? "WebExtensions MV2" : "WebExtensions MV3";
         if (manifest.hasUnsupportedScripts) {

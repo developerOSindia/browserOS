@@ -60,7 +60,7 @@ public final class AccessibilityPrefs {
     }
 
     public String exportSummaryText() {
-        return "browserOS Preferences Export (no passwords, keys, or private history)\n"
+        return "Rachana Preferences Export (no passwords, keys, or private history)\n"
             + "profile=" + activeProfileId + "\n"
             + "text_zoom_pct=" + textZoomPct + "\n"
             + "high_contrast=" + highContrast + "\n"

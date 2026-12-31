@@ -1,6 +1,6 @@
-name: browserOS CI
+name: Rachana CI
 
-# Note: Actions are intentionally pinned on major version tags (e.g., @v4, @v3, @v2).
+# Note: Actions are intentionally pinned on major version tags (e.g., @v5, @v4, @v3, @v2).
 # Physical-device, battery, and thermal testing are outside hosted CI scope.
 
 on:
@@ -157,3 +157,73 @@ jobs:
             build/reports/androidTests/**
             build/outputs/androidTest-results/**
           if-no-files-found: ignore
+
+  desktop-common-and-linux:
+    name: Desktop Core Tests & Linux Shell Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Python 3
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Run desktop pure-Java core IPC & persistence suite
+        run: sh desktop/common/test-core.sh
+
+      - name: Syntax-check Linux shell Python sources and launch script
+        run: |
+          python3 -m py_compile desktop/linux/core_bridge.py desktop/linux/browseros_linux.py
+          bash -n desktop/linux/build-linux.sh
+
+  desktop-macos:
+    name: macOS Desktop App Build & Codesign Check
+    runs-on: macos-14
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build macOS desktop app
+        run: sh desktop/build-macos.sh
+
+      - name: Verify macOS app bundle signature
+        run: codesign --verify --deep --strict desktop/build/Rachana.app
+
+  desktop-windows:
+    name: Windows Core & WebView2 Shell Build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Build shared desktop core JAR
+        shell: cmd
+        run: desktop\windows\build-windows-core.bat
+
+      - name: Build Windows desktop shell (Release)
+        run: dotnet build desktop/windows/BrowserOS.Windows.csproj -c Release

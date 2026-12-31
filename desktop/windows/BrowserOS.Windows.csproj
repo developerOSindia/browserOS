@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>BrowserOS.Windows</RootNamespace>
+    <AssemblyName>Rachana</AssemblyName>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <Version>1.0.0-alpha.1</Version>
+    <Product>Rachana</Product>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.3065.39" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\build\browseros-core.jar"
+          Link="browseros-core.jar"
+          CopyToOutputDirectory="PreserveNewest"
+          Condition="Exists('..\build\browseros-core.jar')" />
+    <None Include="..\..\common\assets\light.txt"
+          Link="light.txt"
+          CopyToOutputDirectory="PreserveNewest"
+          Condition="Exists('..\..\common\assets\light.txt')" />
+    <None Include="..\..\extensions\built-in\**\*"
+          Link="extensions\built-in\%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          Condition="Exists('..\..\extensions\built-in')" />
+  </ItemGroup>
+
+</Project>

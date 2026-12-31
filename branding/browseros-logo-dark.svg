@@ -8,6 +8,6 @@
     <path d="M242,174 C254,166 267,166 280,173 L326,195 C339,202 346,212 346,226 L346,251 C346,265 339,273 326,279 L288,296 L288,221 C288,211 280,205 270,209 L242,221 Z" fill="#FF6B1A"/>
     </g>
   </g>
-  <text x="228" y="133" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="88" font-weight="700" fill="#FFFFFF">browser<tspan fill="#FF873D">OS</tspan></text>
+  <text x="228" y="133" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="88" font-weight="700" fill="#FFFFFF">Rach<tspan fill="#FF873D">ana</tspan></text>
   <text x="232" y="172" font-family="Inter, -apple-system, BlinkMacSystemFont, sans-serif" font-size="24" font-weight="500" fill="#FFFFFF" opacity=".72">A more helpful way to browse</text>
 </svg>

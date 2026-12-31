@@ -291,7 +291,7 @@ public final class PageActionHelper {
             if (++shown >= 25) break;
         }
         if (shown == 0) {
-            return "Only protected or non-text controls were detected. browserOS does not read passwords, OTPs, payment details, or hidden fields.";
+            return "Only protected or non-text controls were detected. Rachana does not read passwords, OTPs, payment details, or hidden fields.";
         }
         sb.append("\n> Always verify who runs the site before entering personal information. You decide what to enter.");
         return sb.toString().trim();

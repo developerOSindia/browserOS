@@ -26,7 +26,7 @@ public final class ExtensionApiRegistry {
     }
 
     public static final List<ApiEntry> APIS = Collections.unmodifiableList(Arrays.asList(
-        new ApiEntry("manifest_version: 1 (browserOS declarative)", Support.SUPPORTED, "Native styles, filter rules, permissions, native tool declarations"),
+        new ApiEntry("manifest_version: 1 (Rachana declarative)", Support.SUPPORTED, "Native styles, filter rules, permissions, native tool declarations"),
         new ApiEntry("manifest_version: 2 (WebExtensions)", Support.PARTIAL, "Manifest parsing & compatibility report only; JS background pages unsupported"),
         new ApiEntry("manifest_version: 3 (WebExtensions)", Support.PARTIAL, "Manifest parsing & compatibility report only; service workers unsupported"),
         new ApiEntry("content_styles (CSS injection)", Support.SUPPORTED, "Sanitized CSS injected into matching HTTPS pages"),

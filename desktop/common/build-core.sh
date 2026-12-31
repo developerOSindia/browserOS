@@ -25,7 +25,13 @@ mkdir -p "$OUT"
   "$ROOT/common/src/in/devos/browser/privacy/PinnedHttpsClient.java" \
   "$ROOT/common/src/in/devos/browser/privacy/FilterSubscriptionManager.java" \
   "$ROOT/common/src/in/devos/browser/privacy/SitePermissionPolicy.java" \
+  "$ROOT/common/src/in/devos/browser/connectivity/DropProtocol.java" \
+  "$ROOT/common/src/in/devos/browser/connectivity/WebDavSyncPlan.java" \
   "$ROOT/common/src/in/devos/browser/extensions/api/SimpleJson.java" \
+  "$ROOT/common/src/in/devos/browser/extensions/api/ExtensionPermission.java" \
+  "$ROOT/common/src/in/devos/browser/extensions/sandbox/ExtensionSandbox.java" \
+  "$ROOT/common/src/in/devos/browser/extensions/api/ExtensionManifest.java" \
+  "$ROOT/common/src/in/devos/browser/extensions/installer/ExtensionValidator.java" \
   "$ROOT/common/src/in/devos/browser/engine/BookmarkStore.java" \
   "$ROOT/common/src/in/devos/browser/engine/DownloadQueuePolicy.java" \
   "$ROOT/common/src/in/devos/browser/agent/RiskLevel.java" \
@@ -37,7 +43,9 @@ mkdir -p "$OUT"
   "$ROOT/common/src/in/devos/browser/agent/PermissionGateway.java" \
   "$ROOT/common/src/in/devos/browser/agent/AgentMemory.java" \
   "$ROOT/common/src/in/devos/browser/agent/AgentActionParser.java" \
+  "$ROOT/common/src/in/devos/browser/ai/DevOsServerGuard.java" \
   "$DESK/common/src/in/devos/browser/DesktopPolicyBridge.java" \
+  "$DESK/common/src/in/devos/browser/desktop/DesktopMcpServer.java" \
   "$DESK/common/src/in/devos/browser/desktop/DesktopCoreMain.java"
 
 "$JAR_BIN" cfe "$JAR" in.devos.browser.desktop.DesktopCoreMain -C "$OUT" .

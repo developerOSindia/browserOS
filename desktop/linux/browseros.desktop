@@ -1,0 +1,17 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Rachana
+GenericName=Privacy Web Browser
+Comment=Fast, private, AI-assisted desktop browser (developerOS)
+# Install a launcher wrapper named `rachana-linux` onto PATH (e.g. ~/.local/bin/rachana-linux)
+# or replace Exec with the path where you placed desktop/linux/browseros_linux.py.
+Exec=rachana-linux %u
+TryExec=rachana-linux
+Icon=web-browser
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/https;
+StartupNotify=true
+StartupWMClass=Rachana
+Keywords=browser;privacy;spaces;ai;rachana;

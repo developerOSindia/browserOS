@@ -354,7 +354,7 @@ public final class ModelDownloadService extends Service {
     }
 
     private void ensureForeground(String text, int progress, boolean indeterminate) {
-        Notification n = buildProgressNotification("browserOS AI Models", text, progress, indeterminate);
+        Notification n = buildProgressNotification("Rachana AI Models", text, progress, indeterminate);
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         } else {
@@ -408,7 +408,7 @@ public final class ModelDownloadService extends Service {
         b.setSmallIcon(android.R.drawable.stat_sys_download_done)
                 .setContentTitle(verified ? "Model Verified & Ready" : "Model Downloaded (Unverified)")
                 .setContentText(verified
-                    ? modelName + " verified by SHA-256. Open browserOS → Run AI on Phone."
+                    ? modelName + " verified by SHA-256. Open Rachana → Run AI on Phone."
                     : modelName + " saved WITHOUT SHA-256 verification. Review before use.")
                 .setAutoCancel(true);
         notifMgr.notify(NOTIF_ID + Math.abs(modelName.hashCode() % 100) + 1, b.build());

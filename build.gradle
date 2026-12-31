@@ -18,7 +18,7 @@ android {
     compileSdk 36
     buildToolsVersion '35.0.1'
     defaultConfig {
-        applicationId 'in.devos.browser'
+        applicationId 'in.devos.rachana'
         minSdk 29
         targetSdk 36
         versionCode 11

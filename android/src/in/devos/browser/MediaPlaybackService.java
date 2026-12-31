@@ -56,7 +56,7 @@ public final class MediaPlaybackService extends Service {
     private static volatile androidx.media3.common.Player.Listener detachedListener;
     private static volatile Context appContext;
     private static volatile MediaPlaybackService activeInstance;
-    private static volatile String activeTitle = "browserOS Media";
+    private static volatile String activeTitle = "Rachana Media";
     private static volatile boolean activePlaying = true;
     private static volatile long activePositionMs = 0L;
     private static volatile long activeDurationMs = C.TIME_UNSET;
@@ -68,7 +68,7 @@ public final class MediaPlaybackService extends Service {
     public static void detach(Controller c) { if (controller == c) controller = null; }
 
     private static String sanitizeTitle(String title) {
-        return (title == null || title.trim().isEmpty()) ? "browserOS Media" : title.trim();
+        return (title == null || title.trim().isEmpty()) ? "Rachana Media" : title.trim();
     }
 
     public static void update(Context ctx, String title, boolean playing) {
@@ -224,7 +224,7 @@ public final class MediaPlaybackService extends Service {
             ch.setDescription("Controls for background video/audio playback");
             nm.createNotificationChannel(ch);
         }
-        session = new MediaSession(this, "browserOSMedia");
+        session = new MediaSession(this, "RachanaMedia");
         session.setCallback(new MediaSession.Callback() {
             @Override public void onPlay() { handlePlay(); }
             @Override public void onPause() { handlePause(); }
@@ -467,7 +467,7 @@ public final class MediaPlaybackService extends Service {
 
         MediaMetadata.Builder meta = new MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, activeTitle)
-            .putString(MediaMetadata.METADATA_KEY_ARTIST, "browserOS Media");
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, "Rachana Media");
         if (dur > 0L && dur != C.TIME_UNSET) {
             meta.putLong(MediaMetadata.METADATA_KEY_DURATION, dur);
         }

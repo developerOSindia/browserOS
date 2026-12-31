@@ -37,8 +37,8 @@ public enum ExtensionPermission {
         "Apply styles or rules on all HTTPS websites",
         "सभी HTTPS वेबसाइटों पर स्टाइल लागू करें"),
     AI_TOOLS("aiTools", RiskLevel.MEDIUM,
-        "Register structured tools for browserOS Agent",
-        "browserOS एजेंट के लिए सुरक्षित टूल पंजीकृत करें"),
+        "Register structured tools for Rachana Agent",
+        "Rachana एजेंट के लिए सुरक्षित टूल पंजीकृत करें"),
     MCP_TOOLS("mcpTools", RiskLevel.HIGH,
         "Request access to configured external MCP tools",
         "बाहरी MCP टूल्स का अनुरोध करें");

@@ -255,8 +255,8 @@ fun BotTeamComposeScreen(
                                 Spacer(Modifier.height(4.dp))
                                 Text(
                                     t(
-                                        "Unlike desktop Docker/VM agent tools (OpenMausBot, rakazo, 5dive), browserOS runs natively inside Android's sandbox with zero shell/VM access and no unattended background WebViews. Use Workflows for approval-gated steps and Page Watch for pinned read-only HTTPS title checks.",
-                                        "डेस्कटॉप Docker/VM टूल्स के विपरीत, browserOS सुरक्षित Android सैंडबॉक्स में बिना शेल या बैकग्राउंड WebView के चलता है।"
+                                        "Unlike desktop Docker/VM agent tools (OpenMausBot, rakazo, 5dive), Rachana runs natively inside Android's sandbox with zero shell/VM access and no unattended background WebViews. Use Workflows for approval-gated steps and Page Watch for pinned read-only HTTPS title checks.",
+                                        "डेस्कटॉप Docker/VM टूल्स के विपरीत, रचना सुरक्षित Android सैंडबॉक्स में बिना शेल या बैकग्राउंड WebView के चलता है।"
                                     ),
                                     color = c.textMuted,
                                     fontSize = 12.sp,

@@ -273,10 +273,9 @@ public final class AgentController {
                     emitState(AgentTaskState.FAILED, "No active page");
                     return new Result(AgentTaskState.FAILED, "Open a webpage before asking for a page summary.", 0, memory, "No active page");
                 }
-                AgentAction action = planner.nextAction(goal, mode, registry, memory);
-                if (summarizePage && step == 0 && action != null && action.complete) {
-                    action = AgentAction.call("read_page", Collections.emptyMap(), "Read the page before summarizing");
-                }
+                AgentAction action = summarizePage && step == 0
+                    ? AgentAction.call("read_page", Collections.emptyMap(), "Read the page before summarizing")
+                    : planner.nextAction(goal, mode, registry, memory);
                 if (token.isCancelled()) {
                     audit.record("agent", "LOW", "CANCELLED", "Task cancelled during planning");
                     emitState(AgentTaskState.CANCELLED, "Cancelled by user");
@@ -287,6 +286,14 @@ public final class AgentController {
                     emitState(AgentTaskState.FAILED, "Planner returned no action");
                     return new Result(AgentTaskState.FAILED, "Planner returned no action." + memory.formatCitationsMarkdown(), step, memory, "No planner action");
                 }
+                // Small local models sometimes emit a tool call as plain text.
+                // Route this known read-only request through the normal permission gate.
+                if (summarizePage && !memory.citations().isEmpty() &&
+                        ((!action.complete && ("tool".equalsIgnoreCase(action.tool) || "summary_content".equalsIgnoreCase(action.tool)))
+                        || (action.complete && (action.finalAnswer.trim().matches("(?i)(?:summary_content|summarize_content|tool)\\s*\\(.*")
+                        || action.finalAnswer.trim().startsWith("{"))))) {
+                    action = AgentAction.call("summarize_content", Collections.emptyMap(), "Summarize the collected page");
+                }
                 if (action.complete) {
                     String answer = AgentActionParser.stripThinkTags(action.finalAnswer);
                     if (summarizePage && memory.citations().isEmpty()) {
@@ -294,7 +301,7 @@ public final class AgentController {
                         return new Result(AgentTaskState.FAILED, "Could not read the page, so no summary was produced.", step, memory, "Page could not be read");
                     }
                     String lowerAnswer = answer.toLowerCase(Locale.ROOT);
-                    if (summarizePage && (answer.trim().isEmpty() || lowerAnswer.startsWith("denied:")
+                    if (summarizePage && (answer.trim().isEmpty() || lowerAnswer.startsWith("denied:") || lowerAnswer.contains("-> denied:")
                             || lowerAnswer.contains("not suitable for summariz") || lowerAnswer.contains("cannot summarize")
                             || lowerAnswer.contains("unable to summarize"))) {
                         AgentMemory.Citation source = memory.citations().iterator().next();
@@ -412,6 +419,14 @@ public final class AgentController {
                 if (token.isCancelled()) {
                     emitState(AgentTaskState.CANCELLED, "Cancelled by user");
                     return new Result(AgentTaskState.CANCELLED, "Task cancelled." + memory.formatCitationsMarkdown(), step, memory, "Cancelled during execution");
+                }
+
+                if (summarizePage && "summarize_content".equals(tool.name)
+                        && outcome.status == ToolResult.Status.OK && !outcome.message.trim().isEmpty()
+                        && !memory.citations().isEmpty()) {
+                    emitState(AgentTaskState.COMPLETED, "Extractive summary completed");
+                    return new Result(AgentTaskState.COMPLETED, "Extractive summary:\n\n" + outcome.message
+                        + memory.formatCitationsMarkdown(), step + 1, memory, "");
                 }
 
                 boolean treatUntrusted = outcome.untrusted

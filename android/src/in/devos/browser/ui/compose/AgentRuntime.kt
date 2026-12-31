@@ -225,9 +225,13 @@ class AgentTaskRunner(
         if (paused) resume() else pause()
     }
 
+    private fun requestLocalCancel() {
+        Thread({ runtime.cancel() }, "agent-local-cancel").apply { isDaemon = true }.start()
+    }
+
     fun cancel() {
         activeToken?.cancel()
-        runtime.cancel()
+        requestLocalCancel()
         provider.cancelActive()
     }
 
@@ -702,8 +706,8 @@ class AgentTaskRunner(
                 val errRef = AtomicReference<String?>(null)
                 val doneLatch = CountDownLatch(1)
                 val cancelWake = Runnable {
-                    runtime.cancel()
                     doneLatch.countDown()
+                    requestLocalCancel()
                 }
                 token?.onCancel(cancelWake)
                 mainHandler.post { currentActionLabel = t("Planning locally…", "लोकल योजना बना रहा है…") }
@@ -711,13 +715,14 @@ class AgentTaskRunner(
                     if (token?.isCancelled == true) {
                         doneLatch.countDown()
                     } else {
-                        runtime.generateStream(
+                        Thread({
+                        try { runtime.generateStream(
                             formatted,
                             384,
                             0.25,
                             object : NativeInferenceRuntime.TokenListener {
                                 override fun onToken(tokenStr: String) {
-                                    acc.append(tokenStr)
+                                    synchronized(acc) { acc.append(tokenStr) }
                                 }
                                 override fun onComplete(stats: NativeInferenceRuntime.BenchmarkResult) {
                                     doneLatch.countDown()
@@ -727,20 +732,25 @@ class AgentTaskRunner(
                                     doneLatch.countDown()
                                 }
                             }
-                        )
+                        ) } catch (e: Exception) {
+                            errRef.compareAndSet(null, e.message ?: "Local model planning failed")
+                            doneLatch.countDown()
+                        }
+                        }, "agent-local-planner").apply { isDaemon = true }.start()
                     }
                     if (!doneLatch.await(90, TimeUnit.SECONDS)) {
-                        runtime.cancel()
                         errRef.compareAndSet(null, "Local model planning timed out after 90s.")
+                        requestLocalCancel()
                     }
                 } finally {
                     token?.removeCancelListener(cancelWake)
                 }
                 val err = errRef.get()
-                if (acc.isEmpty() && err != null) {
+                val generated = synchronized(acc) { acc.toString() }
+                if (err != null) {
                     throw IllegalStateException(err)
                 }
-                AgentActionParser.parse(acc.toString())
+                AgentActionParser.parse(generated)
             }
         }
 
@@ -925,7 +935,7 @@ class AgentTaskRunner(
 
         // Promptly unwind model calls, browser waits, and approval prompts on cancel
         token.onCancel {
-            runtime.cancel()
+            requestLocalCancel()
             provider.cancelActive()
             mainHandler.post { pendingApproval = null }
         }

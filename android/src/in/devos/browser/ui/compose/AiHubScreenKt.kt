@@ -107,7 +107,7 @@ fun AiHubComposeScreen(
         ),
         AiHubItem(
             R.drawable.shield, BrandPalette.Orange, "PULSE",
-            t("browserOS Pulse", "browserOS पल्स"),
+            t("Rachana Pulse", "रचना पल्स"),
             t("Live RAM, storage, battery, thermals & model tier", "RAM, स्टोरेज, बैटरी व मॉडल सुझाव"),
             {
                 val p = DeviceCapabilityManager.inspect(ctx)
@@ -172,14 +172,14 @@ fun AiHubComposeScreen(
         ),
         AiHubItem(
             R.drawable.ic_browseros_mono, BrandPalette.Emerald, "FREE",
-            t("Support browserOS", "browserOS का समर्थन करें"),
+            t("Support Rachana", "रचना का समर्थन करें"),
             MonetizationManager.statusSummary(ctx, hindi),
             {
                 showInfo(
-                    t("Support browserOS", "browserOS का समर्थन करें"),
+                    t("Support Rachana", "रचना का समर्थन करें"),
                     t(
-                        "browserOS (by developerOS) is 100% free, local-first, and privacy-respecting.\n\n• No mandatory accounts\n• No subscriptions or paywalls\n• No hidden tracking or ads\n• Bring your own AI keys or offline models",
-                        "browserOS (developerOS) 100% निःशुल्क और लोकल-फ़र्स्ट है।\n\n• कोई अनिवार्य खाता नहीं\n• कोई विज्ञापन या ट्रैकिंग नहीं"
+                        "Rachana (by developerOS) is 100% free, local-first, and privacy-respecting.\n\n• No mandatory accounts\n• No subscriptions or paywalls\n• No hidden tracking or ads\n• Bring your own AI keys or offline models",
+                        "रचना (developerOS) 100% निःशुल्क और लोकल-फ़र्स्ट है।\n\n• कोई अनिवार्य खाता नहीं\n• कोई विज्ञापन या ट्रैकिंग नहीं"
                     )
                 )
             }
@@ -264,7 +264,7 @@ fun AiHubComposeScreen(
         AlertDialog(
             onDismissRequest = { showLabDialog = false },
             containerColor = c.surfaceElevated,
-            title = { Text(t("browserOS Lab", "browserOS लैब"), color = c.text, fontWeight = FontWeight.Bold) },
+            title = { Text(t("Rachana Lab", "रचना लैब"), color = c.text, fontWeight = FontWeight.Bold) },
             text = {
                 ScrollableDialogBody {
                     flags.forEach { (key, label) ->

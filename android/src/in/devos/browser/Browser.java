@@ -115,6 +115,16 @@ public class Browser extends Activity {
     final Set<WebView> sleepingTabs = Collections.newSetFromMap(new java.util.WeakHashMap<>());
     final java.util.Map<WebView, String> tabGroups = new java.util.WeakHashMap<>();
     final java.util.Map<String, Integer> tabGroupColors = new LinkedHashMap<>();
+    static final String SPACE_ALL = "All";
+    static final String[] SPACE_NAMES = {SPACE_ALL, "Personal", "Work", "Research"};
+    static final int[] SPACE_COLORS = {
+        Theme.BRAND_ORANGE,
+        0xffff6b1a,
+        0xff3b82f6,
+        0xff10b981
+    };
+    String activeSpaceFilter = SPACE_ALL;
+    String pendingNewTabSpace = null;
     boolean tabListView = false;
     boolean showHomeModeBar = true;
     boolean showHomeShortcuts = true;
@@ -630,7 +640,7 @@ public class Browser extends Activity {
         brand.setGravity(Gravity.CENTER_VERTICAL);
         ImageView logo = new ImageView(this);
         logo.setImageResource(R.drawable.browseros_icon);
-        logo.setContentDescription("browserOS");
+        logo.setContentDescription("Rachana");
         logo.setElevation(dp(8));
         SpatialEffects.attach3DTilt(logo, 10f);
         brand.addView(logo,dp(42),dp(42));
@@ -644,11 +654,11 @@ public class Browser extends Activity {
             title.setText(t("Private Mode","निजी मोड"));
             title.setTextColor(homePrimaryText);
         } else {
-            android.text.SpannableString wordmark = new android.text.SpannableString("browserOS");
+            android.text.SpannableString wordmark = new android.text.SpannableString("Rachana");
             int baseColor = homeBackdropColor != 0 ? homePrimaryText : (theme.isDark() ? 0xffffffff : 0xff26162a);
-            int osColor = homeIsDark ? 0xffff873d : 0xffb84a00;
-            wordmark.setSpan(new android.text.style.ForegroundColorSpan(baseColor), 0, 7, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            wordmark.setSpan(new android.text.style.ForegroundColorSpan(osColor), 7, 9, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            int accentColor = homeIsDark ? 0xffff873d : 0xffb84a00;
+            wordmark.setSpan(new android.text.style.ForegroundColorSpan(baseColor), 0, 4, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            wordmark.setSpan(new android.text.style.ForegroundColorSpan(accentColor), 4, 7, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             title.setText(wordmark);
         }
         title.setTypeface(Theme.font(this, true));
@@ -723,7 +733,7 @@ public class Browser extends Activity {
             });
             search.setHint(omnibarMode == 0 ? address.getHint()
                 : (omnibarMode == 1 ? t("Ask on-device AI anything…", "ऑफ़लाइन AI से कुछ भी पूछें…")
-                : t("Give browserOS Agent a task…", "एजेंट को कार्य दें…")));
+                : t("Give Rachana Agent a task…", "रचना एजेंट को कार्य दें…")));
         };
         for (int m = 0; m < 3; m++) {
             final int idx = m;
@@ -794,8 +804,50 @@ public class Browser extends Activity {
         SpatialEffects.attachSpringTap(voiceBtn, true);
         searchWrap.addView(voiceBtn, new LinearLayout.LayoutParams(dp(48), dp(48)));
         LinearLayout.LayoutParams box = new LinearLayout.LayoutParams(-1, dp(52));
-        box.setMargins(0, dp(8), 0, dp(12));
+        box.setMargins(0, dp(8), 0, dp(10));
         panel.addView(searchWrap, box);
+
+        // 1-tap "Browse for Me" Arc-style research launcher wired to the real AgentScreen flow
+        if (!homeMinimalMode) {
+            LinearLayout browseForMe = new LinearLayout(this);
+            browseForMe.setGravity(Gravity.CENTER_VERTICAL);
+            browseForMe.setPadding(dp(12), dp(8), dp(12), dp(8));
+            browseForMe.setBackground(DesignTokens.interactiveCard(
+                this,
+                theme.isDark() ? 0xdc1d1824 : 0xfffff3eb,
+                0x55ff7a26,
+                0x28ff7a26,
+                DesignTokens.RADIUS_PILL));
+            TextView bfmLabel = new TextView(this);
+            bfmLabel.setText(t("Browse for Me", "मेरे लिए खोजें"));
+            bfmLabel.setTextSize(12);
+            bfmLabel.setTypeface(Theme.font(this, true));
+            bfmLabel.setTextColor(theme.isDark() ? 0xffffb380 : Theme.BRAND_ORANGE);
+            bfmLabel.setSingleLine();
+            bfmLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            browseForMe.addView(bfmLabel, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView bfmHint = new TextView(this);
+            bfmHint.setText(t("Agent Research →", "एजेंट रिसर्च →"));
+            bfmHint.setTextSize(11);
+            bfmHint.setTypeface(Theme.font(this, true));
+            bfmHint.setTextColor(theme.textMuted);
+            bfmHint.setSingleLine();
+            browseForMe.addView(bfmHint);
+            browseForMe.setContentDescription(t("Browse for Me — open Agent research", "मेरे लिए खोजें — एजेंट रिसर्च खोलें"));
+            browseForMe.setOnClickListener(v -> {
+                String q = search.getText() == null ? "" : search.getText().toString().trim();
+                if (!q.isEmpty()) {
+                    search.setText("");
+                    openAgent(q, true);
+                } else {
+                    openAgent("", false);
+                }
+            });
+            SpatialEffects.attachSpringTap(browseForMe, true);
+            LinearLayout.LayoutParams bfmLp = new LinearLayout.LayoutParams(-1, -2);
+            bfmLp.bottomMargin = dp(10);
+            panel.addView(browseForMe, bfmLp);
+        }
 
         // Active Local AI status pill (shown cleanly when an offline GGUF is ready)
         in.devos.browser.ai.LocalModelManager.DownloadableModel activeModel =
@@ -878,8 +930,8 @@ public class Browser extends Activity {
             LinearLayout toggleRow = new LinearLayout(this);
             toggleRow.setGravity(Gravity.CENTER_VERTICAL);
             addHomeChip(toggleRow, t("AI Chat", "AI चैट"), Theme.BRAND_CYAN, this::ask);
-            addHomeChip(toggleRow, t("Dark Pages", "डार्क पेज"), Theme.BRAND_ORANGE, this::toggleDarkWeb);
             if (!guest) {
+                addHomeChip(toggleRow, t("Dark Pages", "डार्क पेज"), Theme.BRAND_ORANGE, this::toggleDarkWeb);
                 addHomeChip(toggleRow, t("Bookmarks", "बुकमार्क"), 0xff10b981, this::bookmarks);
                 addHomeChip(toggleRow, t("History", "इतिहास"), Theme.BRAND_CYAN, this::openHistory);
             }
@@ -1166,10 +1218,22 @@ public class Browser extends Activity {
         if (current == null) home();
     }
 
+    boolean isDarkPagesEnabled() {
+        if (guest) return false;
+        in.devos.browser.extensions.runtime.ExtensionManager em =
+            in.devos.browser.extensions.runtime.ExtensionManager.get(this);
+        in.devos.browser.extensions.registry.ExtensionRegistry.Record rec =
+            em.registry.get("browseros.dark-mode");
+        return rec != null && rec.enabled;
+    }
+
     void toggleDarkWeb() {
+        if (guest) {
+            say(t("Dark Pages is disabled in Private mode", "निजी मोड में डार्क पेज बंद है"));
+            return;
+        }
         in.devos.browser.extensions.runtime.ExtensionManager em = in.devos.browser.extensions.runtime.ExtensionManager.get(this);
-        in.devos.browser.extensions.registry.ExtensionRegistry.Record rec = em.registry.get("browseros.dark-mode");
-        boolean next = rec == null || !rec.enabled;
+        boolean next = !isDarkPagesEnabled();
         em.setEnabled("browseros.dark-mode", next);
         if (current != null) current.reload();
         say(next ? t("Dark Pages ON","डार्क पेज चालू") : t("Dark Pages OFF","डार्क पेज बंद"));
@@ -1677,8 +1741,8 @@ public class Browser extends Activity {
                 } else if (transcript.isEmpty()) {
                     engineView.setText(t("Video summary unavailable", "कैप्शन उपलब्ध नहीं"));
                     answerView.setText(t(
-                        "This video does not expose readable captions or transcript cues to WebView. browserOS will not guess or invent a video summary.",
-                        "इस वीडियो में पठनीय कैप्शन या ट्रांसक्रिप्ट नहीं मिले। browserOS बिना प्रमाण के सारांश नहीं बनाता।"));
+                        "This video does not expose readable captions or transcript cues to WebView. Rachana will not guess or invent a video summary.",
+                        "इस वीडियो में पठनीय कैप्शन या ट्रांसक्रिप्ट नहीं मिले। रचना बिना प्रमाण के सारांश नहीं बनाता।"));
                 } else {
                     runQuery.accept(in.devos.browser.engine.PageActionHelper.buildPrompt(
                         in.devos.browser.engine.PageActionHelper.ActionId.VIDEO_SUMMARY, detailLevel[0], "", "")
@@ -1897,6 +1961,7 @@ public class Browser extends Activity {
     }
 
     void select(WebView w) {
+        pendingNewTabSpace = null;
         if (current != null) current.onPause();
         stage.removeAllViews();
         current = w;
@@ -2033,7 +2098,7 @@ public class Browser extends Activity {
 
     void siteInfo() {
         if (current == null) { protections(); return; }
-        String url = current.getUrl() == null ? "" : current.getUrl();
+        String url = tabUrlOrLast(current);
         String host = PrivacyEngine.hostOf(url);
         syncSiteProtection(host);
         boolean isHttps = url.startsWith("https://");
@@ -2184,6 +2249,30 @@ public class Browser extends Activity {
                 });
         }
 
+        if (!guest) {
+            boolean darkPagesOn = isDarkPagesEnabled();
+            menuRow(panel, sheet, "moon",
+                darkPagesOn ? theme.adaptiveColor(Theme.BRAND_ORANGE) : theme.textMuted,
+                t("Dark Pages: ", "डार्क पेज: ") + (darkPagesOn ? "ON" : "OFF"),
+                darkPagesOn
+                    ? t("Dark reading CSS active on HTTPS sites · Tap to disable",
+                        "HTTPS साइटों पर डार्क रीडिंग CSS चालू है · बंद करने के लिए टैप करें")
+                    : t("Apply 1-tap dark reading CSS on HTTPS sites",
+                        "HTTPS साइटों पर 1-टैप डार्क रीडिंग CSS लागू करें"),
+                null, this::toggleDarkWeb);
+        }
+
+        boolean desktopOn = desktopTabs.contains(current);
+        menuRow(panel, sheet, "globe",
+            desktopOn ? theme.adaptiveColor(Theme.BRAND_CYAN) : theme.textMuted,
+            t("Desktop Mode: ", "डेस्कटॉप मोड: ") + (desktopOn ? "ON" : "OFF"),
+            desktopOn
+                ? t("Desktop site layout active for this tab · Tap for mobile view",
+                    "इस टैब में डेस्कटॉप लेआउट चालू है · मोबाइल दृश्य के लिए टैप करें")
+                : t("Switch this tab to desktop site layout",
+                    "इस टैब को डेस्कटॉप साइट लेआउट में बदलें"),
+            null, this::toggleDesktopMode);
+
         if (!host.isEmpty()) {
             String origin = in.devos.browser.privacy.SitePermissionPolicy.normalizeOrigin(url);
             List<in.devos.browser.privacy.SitePermissionPolicy.GrantEntry> grants =
@@ -2195,6 +2284,23 @@ public class Browser extends Activity {
                 t("Site Permissions", "साइट अनुमतियाँ"),
                 permSummary,
                 null, () -> showSitePermissionsDialog(origin));
+
+            if (!guest && isHttps && !origin.isEmpty() && PrivacyEngine.isPublicHttpsUrl(origin)) {
+                menuRow(panel, sheet, "close", theme.adaptiveColor(Theme.BRAND_ORANGE),
+                    t("Clear Visible Site Cookies", "साइट की दृश्य कुकीज़ हटाएँ"),
+                    t("Expires JS-visible cookies for " + host + ". HttpOnly cookies may require clearing all site data.",
+                      host + " की JS-दृश्य कुकीज़ समाप्त करता है। HttpOnly कुकीज़ के लिए पूरा साइट डेटा साफ़ करना पड़ सकता है।"),
+                    null, () -> {
+                        int expired = expireVisibleCookiesForOrigin(origin);
+                        if (expired > 0) {
+                            say(t("Expired JS-visible cookies for " + host + " (" + expired + "). HttpOnly cookies may require clearing all site data.",
+                                  host + " की " + expired + " JS-दृश्य कुकीज़ समाप्त की गईं। HttpOnly कुकीज़ के लिए पूरा साइट डेटा साफ़ करना पड़ सकता है।"));
+                        } else {
+                            say(t("No JS-visible cookies found for " + host + ". HttpOnly cookies may require clearing all site data.",
+                                  host + " के लिए कोई JS-दृश्य कुकी नहीं मिली। HttpOnly कुकीज़ के लिए पूरा साइट डेटा साफ़ करना पड़ सकता है।"));
+                        }
+                    });
+            }
         }
 
         LinearLayout footer = new LinearLayout(this);
@@ -2211,7 +2317,11 @@ public class Browser extends Activity {
         flp.topMargin = dp(4);
         panel.addView(footer, flp);
 
-        sheet.setContentView(panel);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+        scroll.addView(panel);
+        sheet.setContentView(scroll);
         Window window = sheet.getWindow();
         window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         window.setGravity(Gravity.BOTTOM);
@@ -2292,6 +2402,13 @@ public class Browser extends Activity {
         if (current == null) {
             WebView w = new WebView(this);
             tabs.add(w);
+            if (!guest && pendingNewTabSpace != null && !pendingNewTabSpace.isEmpty()) {
+                String targetSpace = pendingNewTabSpace;
+                pendingNewTabSpace = null;
+                tabGroups.put(w, targetSpace);
+                tabGroupColors.put(targetSpace, spaceColorFor(targetSpace));
+                persistTabGroupColors();
+            }
             WebSettings settings = w.getSettings();
             settings.setJavaScriptEnabled(isJsEnabledForSite(initHost));
             settings.setJavaScriptCanOpenWindowsAutomatically(!popupBlock);
@@ -3072,7 +3189,7 @@ public class Browser extends Activity {
         String[] spaces = {t("Personal","व्यक्तिगत"), t("Work","कार्य"), t("Study","अध्ययन"), t("Research","शोध")};
         int cur = bp.getInt("active_space", 0);
         new AlertDialog.Builder(this, theme.dialogTheme())
-            .setTitle(t("browserOS Spaces (logical)", "browserOS स्पेसेज़"))
+            .setTitle(t("Rachana Spaces (logical)", "रचना स्पेसेज़"))
             .setSingleChoiceItems(spaces, cur, (d, i) -> {
                 d.dismiss();
                 bp.edit().putInt("active_space", i).apply();
@@ -3702,7 +3819,7 @@ public class Browser extends Activity {
         if (current == null) return;
         android.print.PrintManager pm = getSystemService(android.print.PrintManager.class);
         if (pm == null) return;
-        String jobName = "browserOS-" + System.currentTimeMillis();
+        String jobName = "Rachana-" + System.currentTimeMillis();
         pm.print(jobName, current.createPrintDocumentAdapter(jobName), null);
     }
 
@@ -3968,6 +4085,50 @@ public class Browser extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
     }
 
+    String tabUrlOrLast(WebView w) {
+        if (w == null) return "";
+        String u = w.getUrl();
+        if (u != null && !u.isEmpty()) return u;
+        return tabLastDispatchedUrl.getOrDefault(w, "");
+    }
+
+    boolean isRecentlyClosedAllowed() {
+        return !guest && !noHistoryTracking;
+    }
+
+    boolean canReopenClosedTab() {
+        return isRecentlyClosedAllowed() && !recentlyClosed.isEmpty();
+    }
+
+    String reopenClosedTabLabel() {
+        if (!canReopenClosedTab()) return "";
+        int count = recentlyClosed.size();
+        return t("Reopen (" + count + ")", "फिर खोलें (" + count + ")");
+    }
+
+    boolean recordRecentlyClosedUrl(String rawUrl, int maxSize) {
+        if (!isRecentlyClosedAllowed() || rawUrl == null || !rawUrl.startsWith("https://")) return false;
+        String safe = Policy.secure(rawUrl);
+        if (safe == null || !safe.startsWith("https://")) return false;
+        recentlyClosed.addFirst(safe);
+        int cap = Math.max(1, maxSize);
+        while (recentlyClosed.size() > cap) recentlyClosed.removeLast();
+        return true;
+    }
+
+    int reopenClosedTab() {
+        if (!isRecentlyClosedAllowed()) return -1;
+        while (!recentlyClosed.isEmpty()) {
+            String candidate = recentlyClosed.removeFirst();
+            String safe = Policy.secure(candidate);
+            if (safe == null || !safe.startsWith("https://")) continue;
+            pendingNewTabSpace = null;
+            home();
+            return openInternal(safe, false, null);
+        }
+        return -1;
+    }
+
     void showTabs() {
         Dialog sheet = new Dialog(this);
         sheet.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -3987,56 +4148,172 @@ public class Browser extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         TextView hdrTitle = new TextView(this);
-        hdrTitle.setText(guest ? t("Private Tabs · ", "निजी टैब · ") + tabs.size()
-            : t("Open Tabs · ", "खुले टैब · ") + tabs.size());
         hdrTitle.setTextColor(theme.text);
         hdrTitle.setTextSize(18);
         hdrTitle.setTypeface(Theme.font(this, true));
         header.addView(hdrTitle, new LinearLayout.LayoutParams(0, -2, 1));
 
-        if (!tabs.isEmpty()) {
-            Button viewBtn = button(tabListView ? t("Grid", "ग्रिड") : t("List", "सूची"), () -> {
-                tabListView = !tabListView;
-                if (!guest) {
-                    getSharedPreferences("devos_browser_prefs", MODE_PRIVATE).edit().putBoolean("tab_list_view", tabListView).apply();
-                }
-                sheet.dismiss();
-                showTabs();
-            });
-            viewBtn.setTextSize(12);
-            viewBtn.setTypeface(Theme.font(this, true));
-            viewBtn.setTextColor(theme.textMuted);
-            viewBtn.setBackgroundColor(Color.TRANSPARENT);
-            viewBtn.setMinWidth(dp(48));
-            viewBtn.setPadding(dp(10), 0, dp(10), 0);
-            header.addView(viewBtn, new LinearLayout.LayoutParams(-2, dp(36)));
+        Button viewBtn = button(tabListView ? t("Grid", "ग्रिड") : t("List", "सूची"), () -> {
+            tabListView = !tabListView;
+            if (!guest) {
+                getSharedPreferences("devos_browser_prefs", MODE_PRIVATE).edit().putBoolean("tab_list_view", tabListView).apply();
+            }
+            sheet.dismiss();
+            showTabs();
+        });
+        viewBtn.setTextSize(12);
+        viewBtn.setTypeface(Theme.font(this, true));
+        viewBtn.setTextColor(theme.textMuted);
+        viewBtn.setBackgroundColor(Color.TRANSPARENT);
+        viewBtn.setMinWidth(dp(48));
+        viewBtn.setPadding(dp(10), 0, dp(10), 0);
+        header.addView(viewBtn, new LinearLayout.LayoutParams(-2, dp(36)));
 
-            Button moreTabsBtn = button("⋮", () -> {
-                List<String> tOpts = Arrays.asList(
-                    t("Ask AI about open tabs", "खुले टैब से AI प्रश्न"),
-                    t("Sleep inactive tabs", "निष्क्रिय टैब स्लीप करें"),
-                    t("Close duplicate tabs", "डुप्लिकेट टैब बंद करें"),
-                    t("Close unpinned tabs", "अनपिन टैब बंद करें"),
-                    (!guest && !noHistoryTracking)
-                        ? t("Close all tabs (Undo)", "सभी टैब बंद करें (Undo)")
-                        : t("Close all tabs", "सभी टैब बंद करें")
-                );
-                choose(tOpts, (td, ti) -> {
-                    sheet.dismiss();
-                    if (ti == 0) chatWithTabs();
-                    else if (ti == 1) sleepInactiveTabs();
-                    else if (ti == 2) closeDuplicateTabs();
-                    else if (ti == 3) closeUnpinnedTabs();
-                    else if (ti == 4) closeAllTabsWithUndo();
-                });
+        Button moreTabsBtn = button("⋮", () -> {
+            List<String> tOpts = Arrays.asList(
+                t("Ask AI about open tabs", "खुले टैब से AI प्रश्न"),
+                t("Sleep inactive tabs", "निष्क्रिय टैब स्लीप करें"),
+                t("Close duplicate tabs", "डुप्लिकेट टैब बंद करें"),
+                t("Close unpinned tabs", "अनपिन टैब बंद करें"),
+                (!guest && !noHistoryTracking)
+                    ? t("Close all tabs (Undo)", "सभी टैब बंद करें (Undo)")
+                    : t("Close all tabs", "सभी टैब बंद करें")
+            );
+            choose(tOpts, (td, ti) -> {
+                sheet.dismiss();
+                if (ti == 0) chatWithTabs();
+                else if (ti == 1) sleepInactiveTabs();
+                else if (ti == 2) closeDuplicateTabs();
+                else if (ti == 3) closeUnpinnedTabs();
+                else if (ti == 4) closeAllTabsWithUndo();
             });
-            moreTabsBtn.setTextSize(17);
-            moreTabsBtn.setTypeface(Theme.font(this, true));
-            moreTabsBtn.setTextColor(theme.text);
-            moreTabsBtn.setBackgroundColor(Color.TRANSPARENT);
-            header.addView(moreTabsBtn, new LinearLayout.LayoutParams(dp(40), dp(36)));
-        }
+        });
+        moreTabsBtn.setTextSize(17);
+        moreTabsBtn.setTypeface(Theme.font(this, true));
+        moreTabsBtn.setTextColor(theme.text);
+        moreTabsBtn.setBackgroundColor(Color.TRANSPARENT);
+        header.addView(moreTabsBtn, new LinearLayout.LayoutParams(dp(40), dp(36)));
+
+        Runnable updateHeaderUi = () -> {
+            hdrTitle.setText(guest ? t("Private Tabs · ", "निजी टैब · ") + tabs.size()
+                : t("Open Tabs · ", "खुले टैब · ") + tabs.size());
+            int vis = tabs.isEmpty() ? View.GONE : View.VISIBLE;
+            viewBtn.setVisibility(vis);
+            moreTabsBtn.setVisibility(vis);
+        };
+        updateHeaderUi.run();
         panel.addView(header, -1, -2);
+
+        final TextView[] spaceChips = new TextView[SPACE_NAMES.length];
+        final TextView[] spaceNoteRef = new TextView[1];
+        final TextView[] newTabBtnRef = new TextView[1];
+        final Runnable[] renderTabsRef = new Runnable[1];
+        final Runnable updateSpaceUi = () -> {
+            if (guest) return;
+            for (int i = 0; i < SPACE_NAMES.length; i++) {
+                TextView chip = spaceChips[i];
+                if (chip == null) continue;
+                String sp = SPACE_NAMES[i];
+                boolean selected = sp.equalsIgnoreCase(activeSpaceFilter);
+                int count = 0;
+                if (SPACE_ALL.equalsIgnoreCase(sp)) {
+                    count = tabs.size();
+                } else {
+                    for (WebView tw : tabs) {
+                        String g = tabGroups.get(tw);
+                        if (g != null && g.trim().equalsIgnoreCase(sp)) count++;
+                    }
+                }
+                int spColor = SPACE_COLORS[i];
+                int fgColor = selected ? adaptiveSpaceTextColor(spColor) : theme.text;
+                int fillColor = selected
+                    ? ((spColor & 0x00ffffff) | (theme.isDark() ? 0x38000000 : 0x22000000))
+                    : theme.surfaceAlt;
+                int strokeColor = selected
+                    ? (theme.isDark() ? spColor : adaptiveSpaceTextColor(spColor))
+                    : theme.border;
+                String label = spaceLabel(sp) + " (" + count + ")";
+                chip.setText(label);
+                chip.setTextColor(fgColor);
+                chip.setTypeface(Theme.font(this, selected));
+                chip.setSelected(selected);
+                chip.setBackground(SpatialEffects.glassCard(
+                    fillColor, strokeColor, dp(999), dp(selected ? 2 : 1)));
+                android.graphics.drawable.GradientDrawable dot = new android.graphics.drawable.GradientDrawable();
+                dot.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                dot.setColor(theme.isDark() ? spColor : adaptiveSpaceTextColor(spColor));
+                dot.setBounds(0, 0, dp(8), dp(8));
+                chip.setCompoundDrawables(dot, null, null, null);
+                chip.setCompoundDrawablePadding(dp(6));
+                chip.setContentDescription(label + (selected ? t(", selected", ", चयनित") : ""));
+            }
+            boolean filteredSpace = !SPACE_ALL.equalsIgnoreCase(activeSpaceFilter);
+            if (spaceNoteRef[0] != null) {
+                if (filteredSpace) {
+                    int activeColor = spaceColorFor(activeSpaceFilter);
+                    spaceNoteRef[0].setVisibility(View.VISIBLE);
+                    spaceNoteRef[0].setBackground(SpatialEffects.glassCard(
+                        (activeColor & 0x00ffffff) | (theme.isDark() ? 0x1f000000 : 0x14000000),
+                        (activeColor & 0x00ffffff) | 0x55000000,
+                        dp(10), dp(1)));
+                } else {
+                    spaceNoteRef[0].setVisibility(View.GONE);
+                }
+            }
+            if (newTabBtnRef[0] != null) {
+                String spLabel = spaceLabel(activeSpaceFilter);
+                newTabBtnRef[0].setText(filteredSpace
+                    ? t("+ New in " + spLabel, "+ " + spLabel + " में नया")
+                    : t("+ New Tab", "+ नया टैब"));
+            }
+        };
+
+        if (!guest) {
+            android.widget.HorizontalScrollView spaceScroll = new android.widget.HorizontalScrollView(this);
+            spaceScroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout spaceRow = new LinearLayout(this);
+            spaceRow.setOrientation(LinearLayout.HORIZONTAL);
+            spaceRow.setGravity(Gravity.CENTER_VERTICAL);
+            for (int i = 0; i < SPACE_NAMES.length; i++) {
+                final String sp = SPACE_NAMES[i];
+                TextView chip = new TextView(this);
+                chip.setTextSize(12);
+                chip.setGravity(Gravity.CENTER);
+                chip.setSingleLine();
+                chip.setMinHeight(dp(48));
+                chip.setMinimumHeight(dp(48));
+                chip.setMinWidth(dp(48));
+                chip.setMinimumWidth(dp(48));
+                chip.setPadding(dp(14), dp(8), dp(14), dp(8));
+                chip.setOnClickListener(v -> {
+                    activeSpaceFilter = sp;
+                    updateSpaceUi.run();
+                    if (renderTabsRef[0] != null) renderTabsRef[0].run();
+                });
+                spaceChips[i] = chip;
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, dp(48));
+                clp.rightMargin = dp(8);
+                spaceRow.addView(chip, clp);
+            }
+            spaceScroll.addView(spaceRow);
+            LinearLayout.LayoutParams sslp = new LinearLayout.LayoutParams(-1, -2);
+            sslp.topMargin = dp(8);
+            panel.addView(spaceScroll, sslp);
+
+            TextView spaceNote = new TextView(this);
+            spaceNote.setText(t(
+                "Logical tab space (Android WebView shares cookies across regular tabs; use Private for isolation).",
+                "लॉजिकल टैब स्पेस (Android WebView सामान्य टैब में कुकीज़ साझा करता है; अलगाव के लिए प्राइवेट मोड उपयोग करें)।"));
+            spaceNote.setTextColor(theme.textMuted);
+            spaceNote.setTextSize(11.5f);
+            spaceNote.setLineSpacing(0f, 1.15f);
+            spaceNote.setTypeface(Theme.font(this, false));
+            spaceNote.setPadding(dp(10), dp(7), dp(10), dp(7));
+            LinearLayout.LayoutParams snlp = new LinearLayout.LayoutParams(-1, -2);
+            snlp.topMargin = dp(6);
+            panel.addView(spaceNote, snlp);
+            spaceNoteRef[0] = spaceNote;
+        }
 
         EditText tabSearch = new EditText(this);
         tabSearch.setSingleLine();
@@ -4056,22 +4333,6 @@ public class Browser extends Activity {
         tslp.topMargin = dp(8);
         panel.addView(tabSearch, tslp);
 
-        if (!recentlyClosed.isEmpty()) {
-            android.widget.HorizontalScrollView rcScroll = new android.widget.HorizontalScrollView(this);
-            rcScroll.setHorizontalScrollBarEnabled(false);
-            LinearLayout rcRow = new LinearLayout(this);
-            String last = recentlyClosed.peekFirst();
-            String lastHost = PrivacyEngine.hostOf(last);
-            addHomeChip(rcRow, "↺ " + (lastHost.isEmpty() ? last : lastHost), Theme.BRAND_CYAN, () -> {
-                sheet.dismiss();
-                if (!recentlyClosed.isEmpty()) open(recentlyClosed.removeFirst());
-            });
-            rcScroll.addView(rcRow);
-            LinearLayout.LayoutParams rclp = new LinearLayout.LayoutParams(-1, -2);
-            rclp.topMargin = dp(8);
-            panel.addView(rcScroll, rclp);
-        }
-
         ScrollView scroll = new ScrollView(this);
         LinearLayout grid = new LinearLayout(this);
         grid.setOrientation(LinearLayout.VERTICAL);
@@ -4080,13 +4341,18 @@ public class Browser extends Activity {
         Runnable renderTabs = () -> {
             grid.removeAllViews();
             String query = tabSearch.getText().toString().trim().toLowerCase(Locale.ROOT);
+            boolean filterBySpace = !guest && !SPACE_ALL.equalsIgnoreCase(activeSpaceFilter);
             List<WebView> filtered = new ArrayList<>();
             for (WebView w : tabs) {
+                if (filterBySpace) {
+                    String g = tabGroups.get(w);
+                    if (g == null || !g.trim().equalsIgnoreCase(activeSpaceFilter)) continue;
+                }
                 if (query.isEmpty()) {
                     filtered.add(w);
                 } else {
                     String title = w.getTitle() == null ? "" : w.getTitle().toLowerCase(Locale.ROOT);
-                    String url = w.getUrl() == null ? "" : w.getUrl().toLowerCase(Locale.ROOT);
+                    String url = tabUrlOrLast(w).toLowerCase(Locale.ROOT);
                     if (title.contains(query) || url.contains(query)) filtered.add(w);
                 }
             }
@@ -4097,8 +4363,11 @@ public class Browser extends Activity {
                 empty.setBackground(SpatialEffects.glassCard(theme.surface, theme.border, dp(18), dp(1)));
                 empty.setPadding(dp(20), dp(28), dp(20), dp(28));
                 TextView et = new TextView(this);
+                String spLabel = spaceLabel(activeSpaceFilter);
                 et.setText(tabs.isEmpty() ? t("No open tabs yet", "अभी कोई खुला टैब नहीं")
-                    : t("No tabs match your search", "कोई टैब नहीं मिला"));
+                    : (filterBySpace && query.isEmpty()
+                        ? t("No tabs in " + spLabel + " space", spLabel + " स्पेस में कोई टैब नहीं")
+                        : t("No tabs match your search", "कोई टैब नहीं मिला")));
                 et.setTextColor(theme.text);
                 et.setTextSize(15.5f);
                 et.setTypeface(Theme.font(this, true));
@@ -4107,7 +4376,10 @@ public class Browser extends Activity {
                 TextView es = new TextView(this);
                 es.setText(tabs.isEmpty()
                     ? t("Tap + New Tab below to search or enter any website.", "कोई वेबसाइट खोलने के लिए नीचे + नया टैब दबाएँ।")
-                    : t("Clear the search box to see all open tabs.", "सभी टैब देखने के लिए खोज साफ़ करें।"));
+                    : (filterBySpace && query.isEmpty()
+                        ? t("Tap + New in " + spLabel + " below, or long-press any tab to assign it to a space.",
+                            "नीचे + " + spLabel + " में नया दबाएँ, या किसी टैब को दबाए रखकर स्पेस में जोड़ें।")
+                        : t("Clear the search box to see all open tabs.", "सभी टैब देखने के लिए खोज साफ़ करें।")));
                 es.setTextColor(theme.textMuted);
                 es.setTextSize(12.5f);
                 es.setTypeface(Theme.font(this, false));
@@ -4146,6 +4418,8 @@ public class Browser extends Activity {
                 }
             }
         };
+        renderTabsRef[0] = renderTabs;
+        updateSpaceUi.run();
         renderTabs.run();
         tabSearch.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -4157,17 +4431,99 @@ public class Browser extends Activity {
         panel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
 
         LinearLayout footer = new LinearLayout(this);
-        footer.setGravity(Gravity.CENTER_VERTICAL);
+        footer.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout reopenRow = new LinearLayout(this);
+        reopenRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView reopenBtn = DesignTokens.secondaryButton(this, theme, "");
+        reopenBtn.setMinHeight(dp(48));
+        reopenBtn.setMinimumHeight(dp(48));
+        reopenBtn.setSingleLine();
+        reopenBtn.setTypeface(Theme.font(this, true));
+        reopenBtn.setPadding(dp(14), dp(8), dp(14), dp(8));
+        android.graphics.drawable.Drawable reopenIcon = icon("reload", theme.adaptiveColor(Theme.BRAND_CYAN));
+        reopenIcon.setBounds(0, 0, dp(16), dp(16));
+        reopenBtn.setCompoundDrawables(reopenIcon, null, null, null);
+        reopenBtn.setCompoundDrawablePadding(dp(6));
+        reopenRow.addView(reopenBtn, new LinearLayout.LayoutParams(-2, -2));
+
+        TextView reopenHostHint = new TextView(this);
+        reopenHostHint.setTextColor(theme.textMuted);
+        reopenHostHint.setTextSize(11.5f);
+        reopenHostHint.setTypeface(Theme.font(this, false));
+        reopenHostHint.setSingleLine();
+        reopenHostHint.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        reopenHostHint.setPadding(dp(10), 0, 0, 0);
+        reopenRow.addView(reopenHostHint, new LinearLayout.LayoutParams(0, -2, 1));
+
+        LinearLayout.LayoutParams rrlp = new LinearLayout.LayoutParams(-1, -2);
+        rrlp.bottomMargin = dp(8);
+        footer.addView(reopenRow, rrlp);
+
+        Runnable updateReopenUi = () -> {
+            if (canReopenClosedTab()) {
+                String label = reopenClosedTabLabel();
+                reopenBtn.setText(label);
+                reopenBtn.setContentDescription(label);
+                String nextUrl = recentlyClosed.peekFirst();
+                String nextHost = nextUrl == null ? "" : PrivacyEngine.hostOf(nextUrl);
+                reopenHostHint.setText(nextHost);
+                reopenHostHint.setVisibility(nextHost.isEmpty() ? View.GONE : View.VISIBLE);
+                reopenRow.setVisibility(View.VISIBLE);
+            } else {
+                reopenRow.setVisibility(View.GONE);
+            }
+        };
+        updateReopenUi.run();
+
+        LinearLayout footerMain = new LinearLayout(this);
+        footerMain.setGravity(Gravity.CENTER_VERTICAL);
         TextView newTabBtn = DesignTokens.primaryButton(this, theme, t("+ New Tab", "+ नया टैब"));
-        newTabBtn.setOnClickListener(v -> { sheet.dismiss(); home(); });
-        footer.addView(newTabBtn, new LinearLayout.LayoutParams(0, dp(48), 1));
-        if (current != null && current.getUrl() != null && current.getUrl().startsWith("https://")) {
-            View gap = new View(this);
-            footer.addView(gap, new LinearLayout.LayoutParams(dp(8), 1));
-            TextView dupBtn = DesignTokens.secondaryButton(this, theme, t("Duplicate", "डुप्लिकेट"));
-            dupBtn.setOnClickListener(v -> { sheet.dismiss(); duplicateCurrentTab(); });
-            footer.addView(dupBtn, new LinearLayout.LayoutParams(-2, dp(48)));
-        }
+        newTabBtnRef[0] = newTabBtn;
+        updateSpaceUi.run();
+        newTabBtn.setOnClickListener(v -> {
+            if (!guest && !SPACE_ALL.equalsIgnoreCase(activeSpaceFilter)) {
+                pendingNewTabSpace = activeSpaceFilter;
+                String spLabel = spaceLabel(activeSpaceFilter);
+                sheet.dismiss();
+                home();
+                say(t("New tab will join " + spLabel + " space", "नया टैब " + spLabel + " स्पेस में खुलेगा"));
+            } else {
+                pendingNewTabSpace = null;
+                sheet.dismiss();
+                home();
+            }
+        });
+        footerMain.addView(newTabBtn, new LinearLayout.LayoutParams(0, dp(48), 1));
+        View dupGap = new View(this);
+        footerMain.addView(dupGap, new LinearLayout.LayoutParams(dp(8), 1));
+        TextView dupBtn = DesignTokens.secondaryButton(this, theme, t("Duplicate", "डुप्लिकेट"));
+        dupBtn.setOnClickListener(v -> { sheet.dismiss(); duplicateCurrentTab(); });
+        footerMain.addView(dupBtn, new LinearLayout.LayoutParams(-2, dp(48)));
+        Runnable updateDupBtnUi = () -> {
+            boolean showDup = current != null && tabUrlOrLast(current).startsWith("https://");
+            dupGap.setVisibility(showDup ? View.VISIBLE : View.GONE);
+            dupBtn.setVisibility(showDup ? View.VISIBLE : View.GONE);
+        };
+        updateDupBtnUi.run();
+
+        reopenBtn.setOnClickListener(v -> {
+            int res = reopenClosedTab();
+            if (res == OPEN_PAUSED_LINK_GATE) {
+                sheet.dismiss();
+                return;
+            }
+            if (!SPACE_ALL.equalsIgnoreCase(activeSpaceFilter)) {
+                activeSpaceFilter = SPACE_ALL;
+            }
+            updateHeaderUi.run();
+            updateSpaceUi.run();
+            renderTabs.run();
+            updateReopenUi.run();
+            updateDupBtnUi.run();
+        });
+
+        footer.addView(footerMain, -1, -2);
         panel.addView(footer, -1, -2);
 
         sheet.setContentView(panel);
@@ -4186,7 +4542,7 @@ public class Browser extends Activity {
         boolean muted = mutedTabs.contains(w);
         boolean sleeping = sleepingTabs.contains(w);
         String groupName = tabGroups.get(w);
-        String url = w.getUrl() == null ? "" : w.getUrl();
+        String url = tabUrlOrLast(w);
         String host = PrivacyEngine.hostOf(url);
         String title = (w.getTitle() == null || w.getTitle().trim().isEmpty())
             ? (host.isEmpty() ? t("New Tab", "नया टैब") : host)
@@ -4256,10 +4612,7 @@ public class Browser extends Activity {
         closeBtn.setGravity(Gravity.CENTER);
         closeBtn.setPadding(dp(8), dp(2), dp(4), dp(2));
         closeBtn.setOnClickListener(v -> {
-            if (!noHistoryTracking && url.startsWith("https://")) {
-                recentlyClosed.addFirst(url);
-                while (recentlyClosed.size() > 10) recentlyClosed.removeLast();
-            }
+            recordRecentlyClosedUrl(url, 10);
             if (pendingWvPermTab == w) cancelPendingMediaPermission();
             if (pendingGeoTab == w) cancelPendingGeoPermission();
             cleanupRemovedTab(w);
@@ -4294,8 +4647,8 @@ public class Browser extends Activity {
         if (sleeping) statusMeta = t("Sleeping · ", "स्लीप · ") + statusMeta;
         if (muted) statusMeta = t("Muted · ", "म्यूट · ") + statusMeta;
         if (groupName != null && !groupName.isEmpty()) {
-            Integer gCol = tabGroupColors.get(groupName);
-            TextView groupPill = stageBadge(groupName, gCol != null ? gCol : Theme.BRAND_CYAN);
+            int gCol = tabGroupColorFor(groupName);
+            TextView groupPill = stageBadge(groupName, theme.isDark() ? gCol : adaptiveSpaceTextColor(gCol));
             groupPill.setSingleLine();
             groupPill.setEllipsize(android.text.TextUtils.TruncateAt.END);
             groupPill.setMaxWidth(dp(140));
@@ -4341,8 +4694,8 @@ public class Browser extends Activity {
                     gin.setTextColor(theme.text);
                     gin.setHintTextColor(theme.textMuted);
                     gBox.addView(gin);
-                    final int[] palette = {Theme.BRAND_CYAN, Theme.BRAND_ORANGE, 0xff10b981, Theme.BRAND_RED, 0xff8b5cf6};
-                    Integer existingGroupCol = groupName != null ? tabGroupColors.get(groupName) : null;
+                    final int[] palette = {Theme.BRAND_CYAN, 0xffff6b1a, 0xff3b82f6, 0xff10b981, Theme.BRAND_RED, 0xff8b5cf6};
+                    Integer existingGroupCol = groupName != null ? tabGroupColorFor(groupName) : null;
                     final int[] pickedColor = {existingGroupCol != null ? existingGroupCol : palette[0]};
                     LinearLayout colorRow = new LinearLayout(this);
                     colorRow.setPadding(0, dp(10), 0, dp(2));
@@ -4366,6 +4719,43 @@ public class Browser extends Activity {
                         LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(dp(28), dp(28));
                         swLp.rightMargin = dp(10);
                         colorRow.addView(sw, swLp);
+                    }
+                    if (!guest) {
+                        android.widget.HorizontalScrollView presetScroll = new android.widget.HorizontalScrollView(this);
+                        presetScroll.setHorizontalScrollBarEnabled(false);
+                        LinearLayout presetRow = new LinearLayout(this);
+                        presetRow.setPadding(0, 0, 0, dp(8));
+                        for (int si = 1; si < SPACE_NAMES.length; si++) {
+                            final String spName = SPACE_NAMES[si];
+                            final int spColor = SPACE_COLORS[si];
+                            TextView pChip = new TextView(this);
+                            pChip.setText(spaceLabel(spName));
+                            pChip.setTextSize(12);
+                            pChip.setTypeface(Theme.font(this, true));
+                            pChip.setTextColor(adaptiveSpaceTextColor(spColor));
+                            pChip.setGravity(Gravity.CENTER);
+                            pChip.setMinHeight(dp(48));
+                            pChip.setMinimumHeight(dp(48));
+                            pChip.setPadding(dp(12), dp(6), dp(12), dp(6));
+                            pChip.setBackground(SpatialEffects.glassCard(
+                                (spColor & 0x00ffffff) | (theme.isDark() ? 0x2e000000 : 0x1e000000),
+                                (spColor & 0x00ffffff) | 0x66000000,
+                                dp(999), dp(1)));
+                            pChip.setOnClickListener(pv -> {
+                                gin.setText(spName);
+                                pickedColor[0] = spColor;
+                                for (int j = 0; j < palette.length; j++) {
+                                    android.graphics.drawable.GradientDrawable sj = round(palette[j], 16);
+                                    if (palette[j] == spColor) sj.setStroke(dp(3), theme.text);
+                                    swatches[j].setBackground(sj);
+                                }
+                            });
+                            LinearLayout.LayoutParams plp2 = new LinearLayout.LayoutParams(-2, dp(48));
+                            plp2.rightMargin = dp(8);
+                            presetRow.addView(pChip, plp2);
+                        }
+                        presetScroll.addView(presetRow);
+                        gBox.addView(presetScroll, 0);
                     }
                     gBox.addView(colorRow);
                     new AlertDialog.Builder(this, theme.dialogTheme())
@@ -4407,8 +4797,8 @@ public class Browser extends Activity {
     }
 
     void duplicateCurrentTab() {
-        if (current == null || current.getUrl() == null || !current.getUrl().startsWith("https://")) return;
-        String url = current.getUrl();
+        String url = tabUrlOrLast(current);
+        if (current == null || !url.startsWith("https://")) return;
         home();
         open(url);
         say(t("Tab duplicated","टैब डुप्लिकेट किया गया"));
@@ -4429,10 +4819,7 @@ public class Browser extends Activity {
         for (WebView w : tabs) if (!pinnedTabs.contains(w)) toClose.add(w);
         if (toClose.isEmpty()) return;
         for (WebView w : toClose) {
-            if (!noHistoryTracking && w.getUrl() != null && w.getUrl().startsWith("https://")) {
-                recentlyClosed.addFirst(w.getUrl());
-                while (recentlyClosed.size() > 10) recentlyClosed.removeLast();
-            }
+            recordRecentlyClosedUrl(tabUrlOrLast(w), 10);
             if (pendingWvPermTab == w) cancelPendingMediaPermission();
             if (pendingGeoTab == w) cancelPendingGeoPermission();
             cleanupRemovedTab(w);
@@ -4995,7 +5382,7 @@ public class Browser extends Activity {
         Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
             .setType("text/html")
-            .putExtra(Intent.EXTRA_TITLE, "browserOS-bookmarks.html");
+            .putExtra(Intent.EXTRA_TITLE, "Rachana-bookmarks.html");
         try {
             startActivityForResult(create, REQ_BOOKMARKS_EXPORT_HTML);
         } catch (Exception e) {
@@ -5021,7 +5408,7 @@ public class Browser extends Activity {
         Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
             .setType("application/json")
-            .putExtra(Intent.EXTRA_TITLE, "browserOS-bookmarks-backup.json");
+            .putExtra(Intent.EXTRA_TITLE, "Rachana-bookmarks-backup.json");
         try {
             startActivityForResult(create, REQ_BOOKMARKS_EXPORT_JSON);
         } catch (Exception e) {
@@ -5529,10 +5916,7 @@ public class Browser extends Activity {
     void closeTab() {
         WebView old = current;
         if (old == null) return;
-        if (!noHistoryTracking && old.getUrl() != null && old.getUrl().startsWith("https://")) {
-            recentlyClosed.addFirst(old.getUrl());
-            while (recentlyClosed.size() > 10) recentlyClosed.removeLast();
-        }
+        recordRecentlyClosedUrl(tabUrlOrLast(old), 10);
         if (pendingWvPermTab == old) cancelPendingMediaPermission();
         if (pendingGeoTab == old) cancelPendingGeoPermission();
         cleanupRemovedTab(old);
@@ -5576,6 +5960,7 @@ public class Browser extends Activity {
                  FeatureRegistry.Stage stage, Runnable action) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(48));
         row.setPadding(dp(10), dp(9), dp(10), dp(9));
         row.setBackground(SpatialEffects.glassCard(theme.surfaceAlt, theme.border, dp(14), dp(1)));
         ImageView iv = new ImageView(this);
@@ -5701,7 +6086,7 @@ public class Browser extends Activity {
         panel.addView(grabber, glp);
 
         TextView sheetTitle = new TextView(this);
-        sheetTitle.setText(guest ? t("Private Session Menu","निजी सत्र मेन्यू") : t("browserOS Menu","browserOS मेन्यू"));
+        sheetTitle.setText(guest ? t("Private Session Menu","निजी सत्र मेन्यू") : t("Rachana Menu","रचना मेनू"));
         sheetTitle.setTextSize(17);
         sheetTitle.setTypeface(Theme.font(this, true));
         sheetTitle.setTextColor(theme.text);
@@ -6361,6 +6746,74 @@ public class Browser extends Activity {
         } catch (Exception ignored) {}
     }
 
+    String spaceLabel(String spaceKey) {
+        if ("Personal".equalsIgnoreCase(spaceKey)) return t("Personal", "व्यक्तिगत");
+        if ("Work".equalsIgnoreCase(spaceKey)) return t("Work", "कार्य");
+        if ("Research".equalsIgnoreCase(spaceKey)) return t("Research", "शोध");
+        return t("All", "सभी");
+    }
+
+    int spaceColorFor(String spaceKey) {
+        for (int i = 1; i < SPACE_NAMES.length; i++) {
+            if (SPACE_NAMES[i].equalsIgnoreCase(spaceKey)) return SPACE_COLORS[i];
+        }
+        return Theme.BRAND_ORANGE;
+    }
+
+    int adaptiveSpaceTextColor(int spaceColor) {
+        if (theme.isDark()) return Color.WHITE;
+        if (spaceColor == 0xffff6b1a) return 0xffb43a00;
+        if (spaceColor == 0xff3b82f6) return 0xff1d4ed8;
+        if (spaceColor == 0xff10b981) return 0xff046c4e;
+        if (spaceColor == Theme.BRAND_ORANGE) return 0xffb84a00;
+        return theme.adaptiveColor(spaceColor);
+    }
+
+    int tabGroupColorFor(String groupName) {
+        if (groupName == null || groupName.isEmpty()) return Theme.BRAND_CYAN;
+        Integer exact = tabGroupColors.get(groupName);
+        if (exact != null) return exact;
+        for (Map.Entry<String, Integer> e : tabGroupColors.entrySet()) {
+            if (e.getKey() != null && e.getKey().equalsIgnoreCase(groupName)) return e.getValue();
+        }
+        for (int i = 1; i < SPACE_NAMES.length; i++) {
+            if (SPACE_NAMES[i].equalsIgnoreCase(groupName)) return SPACE_COLORS[i];
+        }
+        return Theme.BRAND_CYAN;
+    }
+
+    int expireVisibleCookiesForOrigin(String origin) {
+        if (guest || origin == null || origin.isEmpty() || !PrivacyEngine.isPublicHttpsUrl(origin)) {
+            return 0;
+        }
+        CookieManager cm = CookieManager.getInstance();
+        if (cm == null) return 0;
+        String rawCookies = cm.getCookie(origin);
+        if (rawCookies == null || rawCookies.trim().isEmpty()) return 0;
+        int expired = 0;
+        String[] pairs = rawCookies.split(";");
+        java.util.Set<String> seenNames = new java.util.LinkedHashSet<>();
+        for (String pair : pairs) {
+            if (pair == null) continue;
+            int eq = pair.indexOf('=');
+            String name = (eq >= 0 ? pair.substring(0, eq) : pair).trim();
+            if (name.isEmpty() || !seenNames.add(name)) continue;
+            boolean validName = true;
+            for (int i = 0; i < name.length(); i++) {
+                char ch = name.charAt(i);
+                if (ch <= 0x20 || ch >= 0x7f || ch == ';' || ch == ',' || ch == '=' || ch == '\\') {
+                    validName = false;
+                    break;
+                }
+            }
+            if (!validName) continue;
+            cm.setCookie(origin, name + "=; Max-Age=0; Path=/; Secure");
+            expired++;
+        }
+        if (expired > 0) cm.flush();
+        return expired;
+    }
+
     void renderHomeShortcuts(LinearLayout panel) {
         List<String[]> items = loadHomeShortcuts();
         LinearLayout grid = new LinearLayout(this);
@@ -6716,11 +7169,9 @@ public class Browser extends Activity {
         stage.removeAllViews();
         current = null;
         for (WebView w : snapshot) {
-            String u = w.getUrl();
-            if (offerUndo && u != null && u.startsWith("https://")) {
+            String u = tabUrlOrLast(w);
+            if (offerUndo && recordRecentlyClosedUrl(u, 15)) {
                 lastClosedBatchUrls.addLast(u);
-                recentlyClosed.addFirst(u);
-                while (recentlyClosed.size() > 15) recentlyClosed.removeLast();
             }
             cleanupRemovedTab(w);
             w.destroy();

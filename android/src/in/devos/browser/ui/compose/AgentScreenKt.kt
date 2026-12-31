@@ -670,7 +670,7 @@ fun AgentComposeScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                                     ) {
-                                        Text(t("Copy", "कॉपी"), color = c.cyanText, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.clickable { copyToClipboard("browserOS Agent", item.body) })
+                                        Text(t("Copy", "कॉपी"), color = c.cyanText, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.clickable { copyToClipboard("Rachana Agent", item.body) })
                                         Text(
                                             t("Hand off ↗", "हैंडऑफ़ ↗"),
                                             color = c.cyanText,
@@ -990,7 +990,7 @@ fun AgentComposeScreen(
                 ) {
                     Box(modifier = Modifier.weight(1f).padding(vertical = 8.dp)) {
                         if (goalInput.isEmpty()) {
-                            Text(t("Give browserOS a task…", "browserOS को कोई कार्य दें…"), color = c.textMuted, fontSize = 15.sp)
+                            Text(t("Give Rachana a task…", "रचना को कोई कार्य दें…"), color = c.textMuted, fontSize = 15.sp)
                         }
                         BasicTextField(
                             value = goalInput,

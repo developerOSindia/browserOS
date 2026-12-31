@@ -783,7 +783,7 @@ class CronBotJobService : JobService() {
                                     AgentInbox.Category.AUTOMATION,
                                     "Cron Bot check: $name",
                                     "Read-only check (every ${interval}m): $summary\n" +
-                                        "Note: Interactive WebView actions require opening browserOS.",
+                                        "Note: Interactive WebView actions require opening Rachana.",
                                     if (PrivacyEngine.isPublicHttpsUrl(goal)) goal else "",
                                     finishMs
                                 )
@@ -827,7 +827,7 @@ class CronBotJobService : JobService() {
                                     cat,
                                     "Cron Bot check failed: $name",
                                     "Read-only check (every ${interval}m): $summary\n$retryNote\n" +
-                                        "Note: Interactive WebView actions require opening browserOS.",
+                                        "Note: Interactive WebView actions require opening Rachana.",
                                     if (PrivacyEngine.isPublicHttpsUrl(goal)) goal else "",
                                     finishMs
                                 )
@@ -994,7 +994,7 @@ class CronBotJobService : JobService() {
                     "Cron Bot & Page Watches",
                     NotificationManager.IMPORTANCE_LOW
                 ).apply {
-                    description = "Scheduled browserOS checks and pending approvals"
+                    description = "Scheduled Rachana checks and pending approvals"
                 }
             )
         }
@@ -1003,7 +1003,7 @@ class CronBotJobService : JobService() {
         val openPending = PendingIntent.getActivity(this, notifId, openIntent, piFlags)
         val notification = NotificationCompat.Builder(this, CronBotScheduler.CHANNEL_ID)
             .setSmallIcon(`in`.devos.browser.R.drawable.ic_browseros_mono)
-            .setContentTitle("browserOS Watch: $name")
+            .setContentTitle("Rachana Watch: $name")
             .setContentText(detail.ifBlank { "Open Agent Inbox to review" })
             .setContentIntent(openPending)
             .setAutoCancel(true)

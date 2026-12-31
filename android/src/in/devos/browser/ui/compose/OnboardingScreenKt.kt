@@ -52,7 +52,7 @@ fun OnboardingComposeScreen(
         OnboardingStep(
             R.drawable.globe,
             BrandPalette.Orange,
-            t("Welcome to browserOS", "browserOS में स्वागत है"),
+            t("Welcome to Rachana", "रचना में स्वागत है"),
             t(
                 "A fast, lightweight, privacy-first Android browser by developerOS.\n\nNo account, no subscription, and zero ads — built to keep you in control.",
                 "developerOS का निःशुल्क, तेज़ और सुरक्षित Android ब्राउज़र।\n\nकोई खाता नहीं, कोई सदस्यता नहीं और कोई विज्ञापन नहीं।"
@@ -135,7 +135,7 @@ fun OnboardingComposeScreen(
                     if (idx == 0) {
                         Image(
                             painter = painterResource(R.drawable.browseros_icon),
-                            contentDescription = "browserOS",
+                            contentDescription = "Rachana",
                             modifier = Modifier.size(86.dp)
                         )
                     } else {

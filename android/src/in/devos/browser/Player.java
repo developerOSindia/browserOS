@@ -1909,7 +1909,7 @@ final class Player {
                                     p.screenBrightness = Math.max(0.02f, value);
                                     w.setAttributes(p);
                                 }
-                                showHud("☀ " + b.t("Brightness ", "चमक ") + Math.round(value * 100) + "%", value, 0xffff914d, false);
+                                showHud(b.t("Brightness ", "चमक ") + Math.round(value * 100) + "%", value, 0xffff914d, false);
                             } else {
                                 if (audioManager != null && maxStreamVolume > 0) {
                                     int idx = Math.round(value * maxStreamVolume);

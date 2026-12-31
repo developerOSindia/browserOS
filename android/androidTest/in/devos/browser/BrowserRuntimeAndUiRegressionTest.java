@@ -186,6 +186,9 @@ public final class BrowserRuntimeAndUiRegressionTest {
                 b.openInternal("https://example.org/", true, null);
                 WebView w = b.current;
                 Assert.assertNotNull("active tab created", w);
+                // Prevent async network navigation to example.org from firing onPageStarted mid-test
+                // and bumping tabPageGen during waitForIdleSync().
+                w.stopLoading();
                 WebChromeClient chrome = w.getWebChromeClient();
                 Assert.assertNotNull("WebChromeClient attached", chrome);
 

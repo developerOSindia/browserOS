@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="branding/browseros-logo-dark.svg"/>
-    <source media="(prefers-color-scheme: light)" srcset="branding/browseros-logo-light.svg"/>
-    <img src="branding/browseros-logo-dark.svg" alt="Rachana logo" width="460"/>
+    <source media="(prefers-color-scheme: dark)" srcset="branding/browseros-logo-dark.svg?v=r2"/>
+    <source media="(prefers-color-scheme: light)" srcset="branding/browseros-logo-light.svg?v=r2"/>
+    <img src="branding/browseros-logo-dark.svg?v=r2" alt="Rachana logo" width="460"/>
   </picture>
 </p>
 
@@ -17,11 +17,14 @@
 - **On-device or BYO AI** — download optional GGUF models (Qwen3, Qwen2.5, Llama 3.2, SmolLM2, DeepSeek-R1, Gemma 2, Phi-3.5) to run offline in-process on ARM64, OR connect localhost servers (Ollama, LM Studio, llama.cpp server) or your own API keys (xAI Grok, Gemini, OpenAI, Claude, Groq, OpenRouter, Cloudflare Workers AI, Custom HTTPS) encrypted via Android Keystore.
 - **Application ID**: `in.devos.rachana` (renamed from `in.devos.browser`).
 
-## Download for Android
+## Download
 
-[Download the legacy browserOS alpha preview](https://github.com/developerOSindia/rachana/releases/download/alpha-preview/browserOS-alpha-preview.apk) · [SHA-256 checksum](https://github.com/developerOSindia/rachana/releases/download/alpha-preview/SHA256SUMS)
+- **Android (FOSS, ARM64)**: [Rachana-1.0.0-alpha.1.apk](https://github.com/developerOSindia/rachana/releases/download/alpha-preview/Rachana-1.0.0-alpha.1.apk)
+- **Android (Standard, ARM64)**: [Rachana-1.0.0-alpha.1-standard.apk](https://github.com/developerOSindia/rachana/releases/download/alpha-preview/Rachana-1.0.0-alpha.1-standard.apk)
+- **macOS (`Rachana.app`, Apple Silicon)**: [Rachana-1.0.0-alpha.1-macos.zip](https://github.com/developerOSindia/rachana/releases/download/alpha-preview/Rachana-1.0.0-alpha.1-macos.zip)
+- **Checksums**: [SHA256SUMS](https://github.com/developerOSindia/rachana/releases/download/alpha-preview/SHA256SUMS)
 
-This ARM64 APK requires Android 10 or later (`minSdk 29`, `targetSdk 36`). *Note: The existing `alpha-preview` GitHub release artifact predates the `Rachana` (`in.devos.rachana`) rename and still carries the legacy `in.devos.browser` application ID until the next signed release is published.*
+All artifacts above are built with the **Rachana** (`in.devos.rachana`) branding and **R2 calligraphic र + bindu** logo. Android APKs require Android 10+ (`minSdk 29`, `targetSdk 36`).
 
 ## Core Capabilities (`1.0.0-alpha.1`, `versionCode 11`)
 
@@ -43,6 +46,8 @@ This ARM64 APK requires Android 10 or later (`minSdk 29`, `targetSdk 36`). *Note
   - **Bot Team & Mission Board** (adapted local-first patterns from open-source `grok-bot-alternative` tools): 8 named coworkers (`@research`, `@study`, `@shopping`, `@coding`, `@news`, `@translator`, `@files`, `@productivity`) + validated custom bots, leading **`@mention` routing**, privacy-synchronized per-bot isolated memory (`BotTeamPrefs` + `BotMemoryStore.MemoryCoordinator`), bounded narrow-only **`Hand off ↗`** work packets preserving originating report provenance and non-overridable bot/handoff domain restrictions (max 2 hops), and Mission Board status tracking (respecting Zero History & Private Mode).
 
 ## Screenshots (Android)
+
+*Note: These screenshots were captured on `Dec 30` prior to the `Rachana` rename and R2 logo refresh.*
 
 | Home (Light) | Home (AMOLED) | Home (Hindi) | Menu (AMOLED) |
 | --- | --- | --- | --- |

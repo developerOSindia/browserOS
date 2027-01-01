@@ -19,7 +19,7 @@
 
 ## Download for Android
 
-[Download the legacy browserOS alpha preview](https://github.com/developerOSindia/browserOS/releases/download/alpha-preview/browserOS-alpha-preview.apk) · [SHA-256 checksum](https://github.com/developerOSindia/browserOS/releases/download/alpha-preview/SHA256SUMS)
+[Download the legacy browserOS alpha preview](https://github.com/developerOSindia/rachana/releases/download/alpha-preview/browserOS-alpha-preview.apk) · [SHA-256 checksum](https://github.com/developerOSindia/rachana/releases/download/alpha-preview/SHA256SUMS)
 
 This ARM64 APK requires Android 10 or later (`minSdk 29`, `targetSdk 36`). *Note: The existing `alpha-preview` GitHub release artifact predates the `Rachana` (`in.devos.rachana`) rename and still carries the legacy `in.devos.browser` application ID until the next signed release is published.*
 

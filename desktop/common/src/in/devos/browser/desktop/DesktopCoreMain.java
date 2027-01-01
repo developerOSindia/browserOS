@@ -1074,7 +1074,7 @@ public final class DesktopCoreMain {
             }
             bookmarks.add(new BookmarkStore.Entry("https://duckduckgo.com", "DuckDuckGo", "Search", true, 0, System.currentTimeMillis()));
             bookmarks.add(new BookmarkStore.Entry("https://en.wikipedia.org", "Wikipedia", "Reference", true, 1, System.currentTimeMillis()));
-            bookmarks.add(new BookmarkStore.Entry("https://github.com/developerOSindia/browserOS", "Rachana GitHub", "Dev", false, 2, System.currentTimeMillis()));
+            bookmarks.add(new BookmarkStore.Entry("https://github.com/developerOSindia/rachana", "Rachana GitHub", "Dev", false, 2, System.currentTimeMillis()));
         }
     }
 

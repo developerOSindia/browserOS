@@ -17,7 +17,7 @@ case "$#" in
         ;;
 esac
 
-repo=developerOSindia/browserOS
+repo=developerOSindia/rachana
 tag=alpha-preview
 name=browserOS-alpha-preview.apk
 signer=${APKSIGNER:-apksigner}

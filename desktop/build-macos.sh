@@ -13,7 +13,7 @@ sh "$DESK/common/build-core.sh"
 rm -rf "$APP"
 mkdir -p "$MACOS" "$RESOURCES"
 
-# Render approved orange ribbon SVG into AppIcon.icns using native macOS AppKit.
+# Render Rachana calligraphic र + bindu SVG into AppIcon.icns using native macOS AppKit.
 ICONSET="$BUILD/AppIcon.iconset"
 rm -rf "$ICONSET"
 mkdir -p "$ICONSET"

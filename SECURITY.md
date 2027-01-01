@@ -44,7 +44,7 @@
 
 Do **not** open public GitHub issues for suspected security vulnerabilities or post exploit payloads/API keys publicly.
 
-1. Report privately to the project maintainers using GitHub's private vulnerability reporting (**Security → Report a vulnerability** on `developerOSindia/browserOS`), if enabled, or contact the repository maintainers privately through their published project contact channel.
+1. Report privately to the project maintainers using GitHub's private vulnerability reporting (**Security → Report a vulnerability** on `developerOSindia/rachana`), if enabled, or contact the repository maintainers privately through their published project contact channel.
 2. Include only redacted, user-consented details: affected version/flavor, Android & System WebView version, minimal reproduction steps, expected vs. actual behavior, and impact. Zero covert telemetry or mandatory accounts are used.
 3. Because `browserOS` is an alpha open-source project, there is no formal bug-bounty program or guaranteed response SLA; maintainers will acknowledge and triage reports as promptly as capacity allows.
 

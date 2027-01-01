@@ -9,7 +9,7 @@
 | Original `browserOS` source | This repository (`src/`, `extensions/`, `sdk/`, `scripts/`) | `1.0.0-alpha.1` (`versionCode 11`) | MIT (`LICENSE`) | Browser, agent runtime, privacy, downloads, UI |
 | HaGeZi Multi LIGHT filter list | `assets/light.txt` | `2026.1227.1509.36` | GPLv3 (`assets/FILTER-LICENSE.txt`) | Bundled static ad/tracker blocklist (100,899 entries; 2,063,496 bytes raw) |
 | Plus Jakarta Sans variable font | `res/font/plus_jakarta_sans.ttf` | Upstream snapshot | SIL OFL 1.1 (`assets/FONT-OFL-PlusJakartaSans.txt`) | Primary UI typeface |
-| Approved orange ribbon logo | `branding/browseros-*.svg`, `res/drawable/browseros_*.xml`, `res/drawable/ic_browseros_mono.xml` | Current repo | MIT (`LICENSE`) | Brand icon, wordmark, and monochrome launcher/UI drawables |
+| Rachana calligraphic र + bindu logo | `branding/browseros-*.svg`, `android/res/drawable/browseros_*.xml`, `android/res/drawable/ic_browseros_mono.xml` | Current repo | MIT (`LICENSE`) | Brand icon, wordmark, and monochrome launcher/UI drawables |
 
 ### Bundled Filter List Provenance & Distribution Notes
 `assets/light.txt` is HaGeZi's Multi LIGHT domain list (`2026.1227.1509.36`, December 27, 2026 at 15:09 UTC, 100,899 entries, 2,063,496 bytes raw) from [hagezi/dns-blocklists](https://github.com/hagezi/dns-blocklists) under GPLv3 (`assets/FILTER-LICENSE.txt`). Keep the attribution header, plain-text list, and GPLv3 license notice with source and APK distributions. Because GPLv3 is a copyleft license, maintainers should review whether bundling this static list alongside MIT-licensed code and Apache-2.0 binaries creates any additional distribution obligations (or whether fetching the list dynamically at runtime is preferable) before store publication.

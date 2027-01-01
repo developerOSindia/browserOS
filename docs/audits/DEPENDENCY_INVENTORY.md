@@ -47,7 +47,7 @@ Total unique resolved Maven coordinates (`fossReleaseRuntimeClasspath`): **135**
 - `src/`, `extensions/`, `sdk/`, `scripts/` — original `browserOS` source (**MIT**, `LICENSE`).
 - `assets/light.txt` — HaGeZi Multi LIGHT `2026.1227.1509.36` (**GPLv3**, `assets/FILTER-LICENSE.txt`, 2,063,496 bytes raw, 100,899 entries).
 - `res/font/plus_jakarta_sans.ttf` — Plus Jakarta Sans variable font (**SIL OFL 1.1**, `assets/FONT-OFL-PlusJakartaSans.txt`).
-- Approved orange ribbon logo assets — `branding/browseros-icon.svg`, `branding/browseros-logo-light.svg`, `branding/browseros-logo-dark.svg`, `branding/browseros-monochrome.svg`, `res/drawable/browseros_bg.xml`, `res/drawable/browseros_fg.xml`, `res/drawable/browseros_icon.xml`, `res/drawable/browseros_mono.xml`, `res/drawable/ic_browseros_mono.xml` (original project artwork under `LICENSE`).
+- Rachana calligraphic र + bindu logo assets — `branding/browseros-icon.svg`, `branding/browseros-logo-light.svg`, `branding/browseros-logo-dark.svg`, `branding/browseros-monochrome.svg`, `android/res/drawable/browseros_bg.xml`, `android/res/drawable/browseros_fg.xml`, `android/res/drawable/browseros_icon.xml`, `android/res/drawable/browseros_mono.xml`, `android/res/drawable/ic_browseros_mono.xml` (original project artwork under `LICENSE`).
 
 ## 6. Optional External Model Weights (Not in Git or APK)
 

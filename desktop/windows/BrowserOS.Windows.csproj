@@ -8,6 +8,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>BrowserOS.Windows</RootNamespace>
     <AssemblyName>Rachana</AssemblyName>
+    <ApplicationIcon>rachana.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <Version>1.0.0-alpha.1</Version>
     <Product>Rachana</Product>
@@ -18,6 +19,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Update="rachana.ico"
+          CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\build\browseros-core.jar"
           Link="browseros-core.jar"
           CopyToOutputDirectory="PreserveNewest"

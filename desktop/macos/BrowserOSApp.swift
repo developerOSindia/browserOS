@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 
 // MARK: - App Entry
 
@@ -14,7 +15,11 @@ struct RachanaDesktopApp: App {
                     DesktopCoreBridge.shared.shutdown()
                 }
         }
+        .defaultSize(width: 1280, height: 800)
         .commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About Rachana") { model.openAboutSheet() }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Command Palette") { model.openCommandPalette() }.keyboardShortcut("k", modifiers: .command)
                 Button("Focus Address Bar") { model.openCommandPalette() }.keyboardShortcut("l", modifiers: .command)
@@ -55,6 +60,16 @@ struct RachanaDesktopApp: App {
                 ForEach(0..<9, id: \.self) { idx in
                     Button("Tab \(idx + 1)") { model.selectSpaceTabIndex(idx) }
                         .keyboardShortcut(KeyEquivalent(Character("\(idx + 1)")), modifiers: .command)
+                }
+            }
+            CommandGroup(replacing: .help) {
+                Button("Keyboard Shortcuts") { model.toggleShortcutsSheet() }
+                    .keyboardShortcut("/", modifiers: .command)
+                Divider()
+                Button("Rachana on GitHub") {
+                    if let url = URL(string: "https://github.com/developerOSindia/rachana") {
+                        NSWorkspace.shared.open(url)
+                    }
                 }
             }
         }

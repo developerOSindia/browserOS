@@ -8,7 +8,7 @@ Comment=Fast, private, AI-assisted desktop browser (developerOS)
 # or replace Exec with the path where you placed desktop/linux/browseros_linux.py.
 Exec=rachana-linux %u
 TryExec=rachana-linux
-Icon=web-browser
+Icon=rachana
 Terminal=false
 Categories=Network;WebBrowser;
 MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/https;

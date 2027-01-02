@@ -666,7 +666,7 @@ class SpaceSpec:
 
 
 DEFAULT_SPACES: tuple[SpaceSpec, ...] = (
-    SpaceSpec("personal", "Personal", "#FF6B1A", "P", is_private=False),
+    SpaceSpec("personal", "Personal", "#FF4D1C", "P", is_private=False),
     SpaceSpec("work", "Work", "#3B82F6", "W", is_private=False),
     SpaceSpec("research", "Research", "#10B981", "R", is_private=False),
     SpaceSpec("private", "Private", "#9333EA", "X", is_private=True),
@@ -751,7 +751,7 @@ window, .browser-root {
     padding: 5px 10px;
 }
 .address-entry:focus {
-    border-color: #FF6B1A;
+    border-color: #FF4D1C;
 }
 .space-btn {
     border-radius: 8px;
@@ -998,6 +998,12 @@ class BrowserOSLinuxWindow(Gtk.Window):
             try:
                 self.set_wmclass(APP_NAME, APP_NAME)
             except TypeError:
+                pass
+        icon_path = _SCRIPT_DIR / "rachana.png"
+        if icon_path.is_file():
+            try:
+                self.set_icon_from_file(str(icon_path))
+            except Exception:
                 pass
 
         self._install_css()

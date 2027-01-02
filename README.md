@@ -47,7 +47,7 @@ All artifacts above are built with the **Rachana** (`in.devos.rachana`) branding
 
 ## Screenshots (Android)
 
-*Note: These screenshots were captured on `Dec 30` prior to the `Rachana` rename and R2 logo refresh.*
+Fresh captures from the live **Rachana** (`in.devos.rachana.dev`) app on an API 34 ARM64 emulator with the **R2 calligraphic र + bindu** logo:
 
 | Home (Light) | Home (AMOLED) | Home (Hindi) | Menu (AMOLED) |
 | --- | --- | --- | --- |
@@ -56,6 +56,8 @@ All artifacts above are built with the **Rachana** (`in.devos.rachana`) branding
 | Bookmarks & Folders | Tab Manager | Performance Metrics | Site Permissions |
 | --- | --- | --- | --- |
 | <img src="docs/screenshots/android/bookmarks-folders.png" alt="Bookmarks" width="180"/> | <img src="docs/screenshots/android/tabs-manager.png" alt="Tab Manager" width="180"/> | <img src="docs/screenshots/android/settings-performance.png" alt="Performance Settings" width="180"/> | <img src="docs/screenshots/android/settings-site-permissions.png" alt="Site Permissions" width="180"/> |
+
+<p align="center"><img src="docs/screenshots/android/app-drawer-icon.png" alt="Rachana launcher icon in Android app drawer" width="180"/><br/><sub>Adaptive launcher icon (scaled to safe zone after this capture)</sub></p>
 
 ## Desktop Companions (macOS, Windows & Linux)
 

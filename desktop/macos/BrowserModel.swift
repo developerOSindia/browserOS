@@ -32,6 +32,8 @@ final class BrowserModel: ObservableObject {
 
     @Published var showSidebar: Bool = true
     @Published var showCommandPalette: Bool = false
+    @Published var showAboutSheet: Bool = false
+    @Published var showShortcutsSheet: Bool = false
     @Published var rightPanel: RightPanel = .none
     @Published var showShieldPopover: Bool = false
     @Published var shieldEnabled: Bool = true
@@ -1187,6 +1189,24 @@ final class BrowserModel: ObservableObject {
     func openCommandPalette() {
         commandQuery = activeTab?.showingHome == false ? (activeTab?.urlString ?? "") : ""
         showCommandPalette = true
+    }
+
+    func openAboutSheet() {
+        showShortcutsSheet = false
+        showAboutSheet = true
+    }
+
+    func toggleShortcutsSheet() {
+        if showShortcutsSheet {
+            showShortcutsSheet = false
+        } else {
+            showAboutSheet = false
+            showShortcutsSheet = true
+        }
+    }
+
+    var displayFilterRuleCount: String {
+        (filterCount > 0 ? filterCount : 100_899).formatted()
     }
 
     func executeCommandInput(_ raw: String? = nil) {

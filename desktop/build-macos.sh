@@ -8,6 +8,16 @@ CONTENTS="$APP/Contents"
 MACOS="$CONTENTS/MacOS"
 RESOURCES="$CONTENTS/Resources"
 
+if [ -z "${JAVA_HOME:-}" ]; then
+  if [ -x "/opt/homebrew/opt/openjdk@17/bin/javac" ]; then
+    JAVA_HOME="/opt/homebrew/opt/openjdk@17"
+    export JAVA_HOME
+  elif [ -x "/usr/local/opt/openjdk@17/bin/javac" ]; then
+    JAVA_HOME="/usr/local/opt/openjdk@17"
+    export JAVA_HOME
+  fi
+fi
+
 sh "$DESK/common/build-core.sh"
 
 rm -rf "$APP"

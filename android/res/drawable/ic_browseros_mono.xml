@@ -3,7 +3,7 @@
     android:viewportWidth="512" android:viewportHeight="512">
     <group android:pivotX="256" android:pivotY="256" android:scaleX="1.62" android:scaleY="1.62">
         <path android:pathData="M132,148C132,133 144,121 159,121H380V175H159C144,175 132,163 132,148Z" android:fillColor="#FFFFFF"/>
-        <path android:pathData="M300,175H356C356,254 314,300 236,304C216,305 204,312 204,322C204,332 214,338 228,338H234L286,392H208L152,334C140,321 136,306 138,292C142,262 172,248 224,246C272,244 300,220 300,175Z" android:fillColor="#FFFFFF"/>
+        <path android:pathData="M300,173H356C356,254 314,300 236,304C216,305 204,312 204,322C204,332 214,338 228,338H234L286,392H208L152,334C140,321 136,306 138,292C142,262 172,248 224,246C272,244 300,220 300,173Z" android:fillColor="#FFFFFF"/>
         <path android:pathData="M170,188A24,24 0,1 1,170 236A24,24 0,1 1,170 188Z" android:fillColor="#FFFFFF"/>
     </group>
 </vector>

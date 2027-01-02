@@ -10,6 +10,37 @@ struct WebViewContainer: NSViewRepresentable {
     func updateNSView(_ nsView: WKWebView, context: Context) {}
 }
 
+// MARK: - Shared R2 Brand Icon
+
+struct RachanaBrandIcon: View {
+    let size: CGFloat
+    var showShadow: Bool = false
+    var accentColor: Color = Color(red: 1.0, green: 0x4D / 255.0, blue: 0x1C / 255.0)
+
+    private var iconImage: NSImage {
+        NSImage(named: "AppIcon") ?? NSApp.applicationIconImage
+    }
+
+    var body: some View {
+        Image(nsImage: iconImage)
+            .resizable()
+            .interpolation(.high)
+            .aspectRatio(contentMode: .fit)
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
+                    .stroke(Color.white.opacity(0.14), lineWidth: max(0.5, size * 0.015))
+            )
+            .shadow(
+                color: showShadow ? accentColor.opacity(0.28) : Color.black.opacity(0.18),
+                radius: showShadow ? size * 0.24 : max(1, size * 0.08),
+                x: 0,
+                y: showShadow ? size * 0.08 : 1
+            )
+    }
+}
+
 // MARK: - Root Layout
 
 struct ContentView: View {
@@ -96,6 +127,12 @@ struct ContentView: View {
             }
         }
         .frame(minWidth: 1080, minHeight: 680)
+        .sheet(isPresented: $model.showAboutSheet) {
+            AboutRachanaSheet(model: model)
+        }
+        .sheet(isPresented: $model.showShortcutsSheet) {
+            ShortcutsCheatSheet(model: model)
+        }
         .onChange(of: model.activeTab?.urlString) { _, newVal in
             if let v = newVal, model.activeTab?.showingHome == false {
                 model.addressInput = v
@@ -141,9 +178,18 @@ struct ArcSidebar: View {
                 .padding(.leading, 4)
 
             VStack(alignment: .leading, spacing: 9) {
-                HStack(spacing: 8) {
+                HStack(spacing: 6) {
                     Button(action: { model.showSidebar = false }) { Image(systemName: "sidebar.left") }
                         .buttonStyle(.borderless).help("Hide Sidebar (⇧⌘S)")
+                    HStack(spacing: 5) {
+                        RachanaBrandIcon(size: 18, accentColor: model.activeSpace.accentColor)
+                        Text("Rachana")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .tracking(-0.2)
+                            .foregroundColor(.primary.opacity(0.92))
+                            .lineLimit(1)
+                    }
+                    .padding(.leading, 2)
                     Spacer()
                     Button(action: { model.activeTab?.webView.goBack() }) { Image(systemName: "chevron.left") }
                         .disabled(!(model.activeTab?.canGoBack ?? false)).buttonStyle(.borderless)
@@ -366,6 +412,7 @@ struct ArcSidebar: View {
                             .foregroundColor(model.shieldEnabled ? model.activeSpace.accentColor : .secondary)
                     }
                     .buttonStyle(.borderless)
+                    .help("Rachana Shield & Site Permissions")
                     .popover(isPresented: $model.showShieldPopover) {
                         ShieldAndPermissionsPopover(model: model)
                     }
@@ -379,7 +426,7 @@ struct ArcSidebar: View {
 
                 Divider().opacity(0.2).padding(.horizontal, 10)
 
-                HStack(spacing: 14) {
+                HStack(spacing: 10) {
                     ForEach(model.spaces) { space in
                         Button(action: { model.switchSpace(space.id) }) {
                             Image(systemName: space.icon).font(.system(size: 13))
@@ -390,8 +437,25 @@ struct ArcSidebar: View {
                         }
                         .buttonStyle(.plain).help(space.name)
                     }
+                    Spacer()
+                    Button(action: { model.toggleShortcutsSheet() }) {
+                        Image(systemName: "keyboard")
+                            .font(.system(size: 12))
+                            .foregroundColor(.secondary)
+                            .frame(width: 24, height: 24)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Keyboard Shortcuts (⌘/)")
+                    Button(action: { model.openAboutSheet() }) {
+                        Image(systemName: "info.circle")
+                            .font(.system(size: 12.5))
+                            .foregroundColor(.secondary)
+                            .frame(width: 24, height: 24)
+                    }
+                    .buttonStyle(.plain)
+                    .help("About Rachana")
                 }
-                .frame(maxWidth: .infinity).padding(.bottom, 10)
+                .padding(.horizontal, 12).padding(.bottom, 10)
             }
         }
     }
@@ -1310,11 +1374,19 @@ struct TabPaneView: View {
             }
             if tab.showingHome {
                 HomeView(
-                    tab: tab, bookmarks: model.bookmarks, accentColor: model.activeSpace.accentColor,
-                    spaceName: model.activeSpace.name, query: $model.homeQuery,
+                    tab: tab,
+                    bookmarks: model.bookmarks,
+                    accentColor: model.activeSpace.accentColor,
+                    spaceName: model.activeSpace.name,
+                    filterRuleCount: model.displayFilterRuleCount,
+                    shieldEnabled: model.shieldEnabled,
+                    aiServerOnline: model.aiServerOnline,
+                    mcpRunning: model.mcpRunning,
+                    query: $model.homeQuery,
                     onNavigate: { q in model.addressInput = q; model.homeQuery = ""; tab.navigate(q) },
                     onAskAi: { q in model.sendAiPrompt(overridePrompt: q, includePageContext: false) },
-                    onRunAgent: { q in model.agentGoal = q; model.aiMode = 1; model.rightPanel = .ai; model.startAgentTask() }
+                    onRunAgent: { q in model.agentGoal = q; model.aiMode = 1; model.rightPanel = .ai; model.startAgentTask() },
+                    onOpenShortcuts: { model.toggleShortcutsSheet() }
                 )
             } else {
                 if let msg = tab.statusMessage {
@@ -1527,6 +1599,22 @@ struct CommandPaletteOverlay: View {
                                 "",
                                 { model.newTab(isPrivate: true, inSpace: "private"); model.showCommandPalette = false }
                             ))
+                            items.append((
+                                "shortcuts",
+                                "keyboard",
+                                .secondary,
+                                "Keyboard Shortcuts (⌘/)",
+                                "View all Rachana shortcuts",
+                                { model.showCommandPalette = false; model.toggleShortcutsSheet() }
+                            ))
+                            items.append((
+                                "about",
+                                "info.circle",
+                                model.activeSpace.accentColor,
+                                "About Rachana",
+                                "Version 1.0.0-alpha.1 · Stats & GitHub",
+                                { model.showCommandPalette = false; model.openAboutSheet() }
+                            ))
                             if qLower.isEmpty { return items }
                             return items.filter {
                                 $0.title.lowercased().contains(qLower) || $0.subtitle.lowercased().contains(qLower)
@@ -1575,20 +1663,51 @@ struct HomeView: View {
     let bookmarks: [BookmarkEntry]
     let accentColor: Color
     let spaceName: String
+    let filterRuleCount: String
+    let shieldEnabled: Bool
+    let aiServerOnline: Bool
+    let mcpRunning: Bool
     @Binding var query: String
     let onNavigate: (String) -> Void
     let onAskAi: (String) -> Void
     let onRunAgent: (String) -> Void
+    let onOpenShortcuts: () -> Void
 
     var body: some View {
-        VStack(spacing: 22) {
+        VStack(spacing: 20) {
             Spacer()
-            HStack(spacing: 4) {
-                Text("Rachana").font(.system(size: 40, weight: .bold))
-                Circle().fill(accentColor).frame(width: 9, height: 9).offset(y: 10)
+
+            VStack(spacing: 12) {
+                RachanaBrandIcon(size: 68, showShadow: true, accentColor: accentColor)
+
+                HStack(spacing: 4) {
+                    Text("Rachana")
+                        .font(.system(size: 40, weight: .bold))
+                        .tracking(-0.8)
+                    Circle().fill(accentColor).frame(width: 9, height: 9).offset(y: 10)
+                }
+
+                Text(tab.isPrivate ? "Private Space · Non-persistent WKWebsiteDataStore" : "\(spaceName) Space · Agentic Browser by developerOS")
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+
+                HStack(spacing: 8) {
+                    homeStatusPill(
+                        icon: shieldEnabled ? "shield.checkmark.fill" : "shield.slash",
+                        label: shieldEnabled ? "\(filterRuleCount) rules" : "Shield off",
+                        tint: shieldEnabled ? accentColor : .secondary
+                    )
+                    homeStatusPill(
+                        icon: "sparkles",
+                        label: aiServerOnline ? "Local AI ready" : "Local AI offline",
+                        tint: aiServerOnline ? .green : .secondary
+                    )
+                    if mcpRunning {
+                        homeStatusPill(icon: "network", label: "MCP active", tint: .green)
+                    }
+                }
+                .padding(.top, 2)
             }
-            Text(tab.isPrivate ? "Private Space · Non-persistent WKWebsiteDataStore" : "\(spaceName) Space · Rachana Agentic Browser")
-                .font(.subheadline).foregroundColor(.secondary)
 
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundColor(accentColor)
@@ -1601,12 +1720,15 @@ struct HomeView: View {
                     .buttonStyle(.borderedProminent).tint(accentColor).controlSize(.small)
                     .disabled(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            .padding(12).frame(maxWidth: 600)
-            .background(RoundedRectangle(cornerRadius: 14).fill(Color(NSColor.controlBackgroundColor)))
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .frame(maxWidth: 620)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color(NSColor.controlBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(accentColor.opacity(0.28), lineWidth: 1))
+            .shadow(color: Color.black.opacity(0.10), radius: 14, x: 0, y: 6)
 
             if !bookmarks.isEmpty && !tab.isPrivate {
                 VStack(spacing: 8) {
-                    Text("BOOKMARKS").font(.caption2).foregroundColor(.secondary)
+                    Text("BOOKMARKS").font(.caption2.weight(.semibold)).foregroundColor(.secondary)
                     HStack(spacing: 10) {
                         ForEach(bookmarks.prefix(5)) { bm in
                             Button(bm.title) { onNavigate(bm.url) }.buttonStyle(.bordered).controlSize(.small)
@@ -1614,10 +1736,52 @@ struct HomeView: View {
                     }
                 }
             }
+
             Spacer()
+
+            HStack(spacing: 14) {
+                homeKeyHint("⌘K", label: "Palette")
+                homeKeyHint("⌘T", label: "New Tab")
+                homeKeyHint("⇧⌘A", label: "AI")
+                homeKeyHint("⇧⌘P", label: "MCP")
+                Button(action: onOpenShortcuts) {
+                    homeKeyHint("⌘/", label: "Shortcuts")
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.bottom, 10)
         }
         .padding().frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(LinearGradient(colors: [accentColor.opacity(0.10), Color(NSColor.windowBackgroundColor)], startPoint: .topLeading, endPoint: .bottomTrailing))
+        .background(LinearGradient(colors: [accentColor.opacity(0.11), Color(NSColor.windowBackgroundColor)], startPoint: .topLeading, endPoint: .bottomTrailing))
+    }
+
+    private func homeStatusPill(icon: String, label: String, tint: Color) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundColor(tint)
+            Text(label)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(.primary.opacity(0.82))
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 4)
+        .background(Capsule().fill(Color(NSColor.controlBackgroundColor).opacity(0.9)))
+        .overlay(Capsule().stroke(tint.opacity(0.28), lineWidth: 1))
+    }
+
+    private func homeKeyHint(_ key: String, label: String) -> some View {
+        HStack(spacing: 4) {
+            Text(key)
+                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                .foregroundColor(.primary.opacity(0.75))
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.08)))
+            Text(label)
+                .font(.system(size: 11))
+                .foregroundColor(.secondary)
+        }
     }
 }
 
@@ -2306,5 +2470,219 @@ struct McpServerPanel: View {
         }
         .padding(10)
         .frame(width: 336)
+    }
+}
+
+// MARK: - About Rachana Sheet
+
+struct AboutRachanaSheet: View {
+    @ObservedObject var model: BrowserModel
+
+    private let repoURL = URL(string: "https://github.com/developerOSindia/rachana")!
+    private let brandVermilion = Color(red: 1.0, green: 0x4D / 255.0, blue: 0x1C / 255.0)
+
+    var body: some View {
+        VStack(spacing: 16) {
+            VStack(spacing: 10) {
+                RachanaBrandIcon(size: 76, showShadow: true, accentColor: brandVermilion)
+                VStack(spacing: 3) {
+                    Text("Rachana 1.0.0-alpha.1 (formerly browserOS)")
+                        .font(.title3.weight(.bold))
+                        .multilineTextAlignment(.center)
+                    Text("by developerOS")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                statTile(
+                    icon: "macwindow.on.rectangle",
+                    label: "Open Tabs",
+                    value: "\(model.tabs.count)",
+                    tint: brandVermilion
+                )
+                statTile(
+                    icon: "square.grid.2x2.fill",
+                    label: "Spaces",
+                    value: "\(model.spaces.count)",
+                    tint: .blue
+                )
+                statTile(
+                    icon: "shield.checkmark.fill",
+                    label: "HaGeZi Filter Rules",
+                    value: model.displayFilterRuleCount,
+                    tint: .green
+                )
+                statTile(
+                    icon: "network",
+                    label: "MCP Server",
+                    value: model.mcpRunning ? "Running" : "Stopped",
+                    tint: model.mcpRunning ? .green : .secondary
+                )
+            }
+
+            VStack(spacing: 6) {
+                if model.mcpRunning && !model.mcpEndpoint.isEmpty {
+                    Text("MCP Loopback: \(model.mcpEndpoint)")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundColor(.green)
+                }
+                Link(destination: repoURL) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.up.right.square")
+                            .font(.caption.weight(.semibold))
+                        Text("https://github.com/developerOSindia/rachana")
+                            .font(.caption.weight(.medium))
+                    }
+                    .foregroundColor(brandVermilion)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(brandVermilion.opacity(0.11)))
+                }
+            }
+
+            Divider()
+
+            HStack {
+                Text("Native SwiftUI · WKWebView · Pure-Java Core")
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+                Spacer()
+                Button("Done") { model.showAboutSheet = false }
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+                    .tint(brandVermilion)
+                    .controlSize(.small)
+            }
+        }
+        .padding(22)
+        .frame(width: 440)
+        .background(
+            LinearGradient(
+                colors: [brandVermilion.opacity(0.08), Color(NSColor.windowBackgroundColor)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        )
+    }
+
+    private func statTile(icon: String, label: String, value: String, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.caption)
+                    .foregroundColor(tint)
+                Text(label)
+                    .font(.caption2.weight(.medium))
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+            }
+            Text(value)
+                .font(.system(size: 18, weight: .bold, design: .rounded))
+                .foregroundColor(.primary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(11)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(NSColor.controlBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
+    }
+}
+
+// MARK: - Keyboard Shortcuts Cheat-Sheet
+
+struct ShortcutsCheatSheet: View {
+    @ObservedObject var model: BrowserModel
+
+    private let groups: [(title: String, items: [(keys: String, desc: String)])] = [
+        ("Navigation & Tabs", [
+            ("⌘K", "Command Palette"),
+            ("⌘L", "Focus Address Bar"),
+            ("⌘T", "New Tab"),
+            ("⇧⌘T", "Reopen Closed Tab"),
+            ("⇧⌘N", "New Private Tab"),
+            ("⌘W", "Close Active Tab"),
+            ("⌘F", "Find in Page"),
+            ("⌘R", "Reload Page")
+        ]),
+        ("Workspace & Panels", [
+            ("⇧⌘S", "Toggle Sidebar"),
+            ("⇧⌘D", "Toggle Split View"),
+            ("⇧⌘A", "Rachana AI"),
+            ("⇧⌘E", "Rachana Extensions"),
+            ("⇧⌘B", "Bookmarks Panel"),
+            ("⌘D", "Toggle Bookmark"),
+            ("⇧⌘H", "History Panel"),
+            ("⇧⌘J", "Downloads Panel"),
+            ("⇧⌘P", "Local MCP Server"),
+            ("⇧⌘M", "Toggle Dark Pages")
+        ]),
+        ("Spaces & Zoom", [
+            ("⌃1–4", "Switch Spaces"),
+            ("⌘1–9", "Select Tab in Space"),
+            ("⌘= / - / 0", "Zoom In / Out / Reset"),
+            ("⌘/", "Keyboard Shortcuts")
+        ])
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                RachanaBrandIcon(size: 28, accentColor: model.activeSpace.accentColor)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Keyboard Shortcuts")
+                        .font(.headline)
+                    Text("Rachana macOS quick reference")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
+                Spacer()
+                Button("Done") { model.showShortcutsSheet = false }
+                    .keyboardShortcut(.defaultAction)
+                    .buttonStyle(.borderedProminent)
+                    .tint(model.activeSpace.accentColor)
+                    .controlSize(.small)
+            }
+
+            HStack(alignment: .top, spacing: 14) {
+                shortcutColumn(groups[0])
+                shortcutColumn(groups[1])
+                shortcutColumn(groups[2])
+            }
+        }
+        .padding(20)
+        .frame(width: 760)
+    }
+
+    private func shortcutColumn(_ group: (title: String, items: [(keys: String, desc: String)])) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(group.title.uppercased())
+                .font(.system(size: 10, weight: .bold))
+                .foregroundColor(model.activeSpace.accentColor)
+                .padding(.bottom, 2)
+
+            ForEach(group.items, id: \.keys) { item in
+                HStack(spacing: 6) {
+                    Text(item.desc)
+                        .font(.system(size: 11.5))
+                        .foregroundColor(.primary.opacity(0.88))
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text(item.keys)
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .foregroundColor(.primary)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(Color.primary.opacity(0.08)))
+                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color.primary.opacity(0.10), lineWidth: 0.5))
+                }
+                .padding(.vertical, 2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(NSColor.controlBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Color.primary.opacity(0.08), lineWidth: 1))
     }
 }

@@ -5,8 +5,14 @@ DESK="$ROOT/desktop"
 OUT="$DESK/build/core-classes"
 JAR="$DESK/build/browseros-core.jar"
 
-if [ -z "${JAVA_HOME:-}" ] && [ -d "/private/tmp/amazon-corretto-17.jdk/Contents/Home" ]; then
-  JAVA_HOME="/private/tmp/amazon-corretto-17.jdk/Contents/Home"
+if [ -z "${JAVA_HOME:-}" ]; then
+  if [ -f "/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home/lib/jvm.cfg" ]; then
+    JAVA_HOME="/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"
+  elif [ -f "/usr/local/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home/lib/jvm.cfg" ]; then
+    JAVA_HOME="/usr/local/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home"
+  elif [ -f "/private/tmp/amazon-corretto-17.jdk/Contents/Home/lib/jvm.cfg" ]; then
+    JAVA_HOME="/private/tmp/amazon-corretto-17.jdk/Contents/Home"
+  fi
 fi
 JAVAC="${JAVA_HOME:+$JAVA_HOME/bin/}javac"
 JAR_BIN="${JAVA_HOME:+$JAVA_HOME/bin/}jar"

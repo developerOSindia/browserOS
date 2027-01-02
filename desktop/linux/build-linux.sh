@@ -94,5 +94,13 @@ EOF
   exit 1
 fi
 
+ICON_SRC="$SCRIPT_DIR/rachana.png"
+if [ -f "$ICON_SRC" ]; then
+  ICON_DST="$HOME/.local/share/icons/hicolor/256x256/apps/rachana.png"
+  mkdir -p "$(dirname "$ICON_DST")"
+  cp -f "$ICON_SRC" "$ICON_DST"
+  echo "==> Installed icon to $ICON_DST"
+fi
+
 echo "==> Launching Rachana Linux"
 exec python3 "$SCRIPT_DIR/browseros_linux.py"

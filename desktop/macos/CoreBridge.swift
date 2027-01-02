@@ -21,14 +21,21 @@ final class DesktopCoreBridge {
     private func findJavaExecutable() -> String? {
         let candidates = [
             ProcessInfo.processInfo.environment["JAVA_HOME"].map { "\($0)/bin/java" },
-            "/private/tmp/amazon-corretto-17.jdk/Contents/Home/bin/java",
             "/opt/homebrew/opt/openjdk@17/bin/java",
             "/usr/local/opt/openjdk@17/bin/java",
             "/Library/Java/JavaVirtualMachines/amazon-corretto-17.jdk/Contents/Home/bin/java",
+            "/private/tmp/amazon-corretto-17.jdk/Contents/Home/bin/java",
             "/usr/bin/java"
         ].compactMap { $0 }
         let fm = FileManager.default
         for path in candidates where fm.isExecutableFile(atPath: path) {
+            if path != "/usr/bin/java" {
+                let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath()
+                let jvmCfg = resolved.deletingLastPathComponent()
+                    .deletingLastPathComponent()
+                    .appendingPathComponent("lib/jvm.cfg")
+                guard fm.fileExists(atPath: jvmCfg.path) else { continue }
+            }
             return path
         }
         return nil

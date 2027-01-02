@@ -271,7 +271,7 @@ struct BrowserSpace: Identifiable, Equatable {
     }
 
     static let defaults: [BrowserSpace] = [
-        BrowserSpace(id: "personal", name: "Personal", icon: "sparkles", isPrivate: false, accentHex: 0xFF6B1A),
+        BrowserSpace(id: "personal", name: "Personal", icon: "sparkles", isPrivate: false, accentHex: 0xFF4D1C),
         BrowserSpace(id: "work", name: "Work", icon: "briefcase.fill", isPrivate: false, accentHex: 0x3B82F6),
         BrowserSpace(id: "research", name: "Research", icon: "book.fill", isPrivate: false, accentHex: 0x10B981),
         BrowserSpace(id: "private", name: "Private", icon: "eye.slash.fill", isPrivate: true, accentHex: 0x9333EA)

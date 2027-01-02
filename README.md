@@ -8,6 +8,8 @@
 
 # Rachana
 
+<p align="center"><strong>Everything you loved about classic UC Browser — rebuilt fast, ad-free, private, and AI-native.</strong></p>
+
 **Rachana** *(formerly **browserOS**)* by **developerOS** is a free, lightweight, local-first autonomous AI browser for Android 10+ and desktop (macOS, Windows, Linux), built on native platform webviews (Android System WebView, macOS `WKWebView`, Windows Edge WebView2, Linux WebKit2GTK), Media3 ExoPlayer, and prebuilt ARM64 `llama.cpp` inference (`llamacpp-kotlin`).
 
 > **Why the rename?** We renamed **browserOS** to **Rachana** (by **developerOS**) to avoid naming collision with `browseros.com`. Android's `applicationId` is now **`in.devos.rachana`** and the macOS bundle builds as **`desktop/build/Rachana.app`**. Internal Java/Kotlin source packages (`in.devos.browser`), bookmark backup JSON schema (`"format":"browseros-bookmarks-v1"`), and built-in declarative extension IDs (`browseros.*`) remain preserved for compatibility.
@@ -16,6 +18,21 @@
 - **Privacy-first** — HTTPS-only navigation, tracking parameter stripping, HaGeZi Multi LIGHT filter list, on-device Scam Link Gate, and isolated `:private` browsing.
 - **On-device or BYO AI** — download optional GGUF models (Qwen3, Qwen2.5, Llama 3.2, SmolLM2, DeepSeek-R1, Gemma 2, Phi-3.5) to run offline in-process on ARM64, OR connect localhost servers (Ollama, LM Studio, llama.cpp server) or your own API keys (xAI Grok, Gemini, OpenAI, Claude, Groq, OpenRouter, Cloudflare Workers AI, Custom HTTPS) encrypted via Android Keystore.
 - **Application ID**: `in.devos.rachana` (renamed from `in.devos.browser`).
+
+## Why Switch from Classic UC Browser?
+
+Classic UC Browser won fans with fast downloads, built-in video playback, lightweight browsing, and Data Saver. **Rachana** brings back that convenience — **without ads, bloat, trackers, or shady redirects** — and adds modern privacy and on-device AI:
+
+| What matters | Classic UC-style experience | **Rachana** |
+| --- | --- | --- |
+| **Ads & bloat** | Ad-heavy feed & notifications | **100% ad-free**, zero subscriptions, HaGeZi Multi LIGHT (`100,899` rules) built in |
+| **Video playback** | Basic in-app player | **Native Media3 ExoPlayer** — PiP, background audio, `0.25×–4×` speed, external subtitles (`.srt/.vtt/.ass/.ttml`), multi-source Video Sniffer |
+| **Downloads** | Fast resume manager | **Concurrent native downloads** with Range/`If-Range` pause/resume, virtual folders, rename/search, HLS segment checkpointing & `PinnedHttpsClient` redirect checks |
+| **Speed & size** | Lightweight mobile focus | **~20 MB ARM64 APK** on native OS WebView (no 100+ MB Chromium fork), Data Saver, Dark Pages & Reader Mode |
+| **Privacy & security** | Cloud-heavy / unclear | **HTTPS-only**, tracking-param stripping, isolated `:private` process (`FLAG_SECURE`), Scam Link Gate, per-site permissions & Zero History mode |
+| **AI & productivity** | None | **On-device offline GGUF models** (`llama.cpp`), BYO API keys (Keystore-encrypted), **3-source cited Research Agent**, Spaces, and sandboxed Extensions Hub |
+
+<sub>*Independent open-source project by developerOS; not affiliated with or endorsed by UC Browser / UCWeb.*</sub>
 
 ## Download
 

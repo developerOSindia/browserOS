@@ -1,4 +1,4 @@
-# browserOS — Implementation Status
+# Rachana — Implementation Status (formerly browserOS)
 
 Version: `1.0.0-alpha.1` (versionCode `11`)
 Updated: `2026-12-30`

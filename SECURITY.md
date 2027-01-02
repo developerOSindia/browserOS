@@ -1,4 +1,4 @@
-# browserOS Security Model
+# Rachana Security Model (formerly browserOS)
 
 - **HTTPS-only**: `Policy.secure` upgrades `http://` to `https://` and blocks embedded userinfo. Global cleartext traffic is disabled via `res/xml/network.xml` (only `127.0.0.1` is permitted for loopback local AI servers).
 - **SSL rejection**: `Browser` calls `handler.cancel()` on SSL certificate errors.

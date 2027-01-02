@@ -1,4 +1,4 @@
-# browserOS Release Process
+# Rachana Release Process (formerly browserOS)
 
 This document defines the clean-checkout build, verification, signing, publishing, supported-version policy, and dependency-update workflow for `browserOS`.
 

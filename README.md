@@ -69,10 +69,10 @@ A cross-platform desktop companion lives under [`desktop/`](desktop/README.md), 
 
 | Asset | Preview | Usage |
 | --- | --- | --- |
-| [`branding/browseros-icon.svg`](branding/browseros-icon.svg) | <img src="branding/browseros-icon.svg" alt="Rachana app icon" width="40"/> | Master app icon (mirrored in `android/res/drawable/browseros_icon.xml`, `browseros_fg.xml`, and `browseros_bg.xml`) |
-| [`branding/browseros-logo-dark.svg`](branding/browseros-logo-dark.svg) | <img src="branding/browseros-logo-dark.svg" alt="Rachana dark logo" width="180"/> | Dark-background wordmark lockup (README dark theme & dark UI colors) |
-| [`branding/browseros-logo-light.svg`](branding/browseros-logo-light.svg) | <img src="branding/browseros-logo-light.svg" alt="Rachana light logo" width="180"/> | Light-background wordmark lockup (README light theme & light UI colors) |
-| [`branding/browseros-monochrome.svg`](branding/browseros-monochrome.svg) | <img src="branding/browseros-monochrome.svg" alt="Rachana monochrome mark" width="40"/> | Single-color white silhouette on transparent background (mirrored in `android/res/drawable/browseros_mono.xml` for Android themed icons and `android/res/drawable/ic_browseros_mono.xml` for badges/notifications) |
+| [`branding/browseros-icon.svg`](branding/browseros-icon.svg) | <img src="branding/browseros-icon.svg?v=r2" alt="Rachana app icon" width="40"/> | Master app icon (mirrored in `android/res/drawable/browseros_icon.xml`, `browseros_fg.xml`, and `browseros_bg.xml`) |
+| [`branding/browseros-logo-dark.svg`](branding/browseros-logo-dark.svg) | <img src="branding/browseros-logo-dark.svg?v=r2" alt="Rachana dark logo" width="180"/> | Dark-background wordmark lockup (README dark theme & dark UI colors) |
+| [`branding/browseros-logo-light.svg`](branding/browseros-logo-light.svg) | <img src="branding/browseros-logo-light.svg?v=r2" alt="Rachana light logo" width="180"/> | Light-background wordmark lockup (README light theme & light UI colors) |
+| [`branding/browseros-monochrome.svg`](branding/browseros-monochrome.svg) | <img src="branding/browseros-monochrome.svg?v=r2" alt="Rachana monochrome mark" width="40"/> | Single-color white silhouette on transparent background (mirrored in `android/res/drawable/browseros_mono.xml` for Android themed icons and `android/res/drawable/ic_browseros_mono.xml` for badges/notifications) |
 
 ## Build & Test
 

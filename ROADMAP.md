@@ -1,4 +1,4 @@
-# browserOS Roadmap
+# Rachana Roadmap (formerly browserOS)
 
 - **1.0.0-alpha.1 (Current, `versionCode 11`)**:
   - Plug-and-play ARM64 in-process `llama.cpp` inference (`llamacpp-kotlin:0.5.3`) with 14 cataloged GGUF models.

@@ -1,4 +1,4 @@
-# browserOS Agent Permissions
+# Rachana Agent Permissions (formerly browserOS)
 
 All tool calls pass deterministically through `PermissionGateway` outside the AI model before execution.
 

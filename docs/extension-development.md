@@ -1,4 +1,4 @@
-# browserOS Extension Development Guide
+# Rachana Extension Development Guide (formerly browserOS)
 
 browserOS supports **declarative v1 extensions** (`manifest_version: 1`) designed for security, low memory, and predictable behavior on Android WebView.
 

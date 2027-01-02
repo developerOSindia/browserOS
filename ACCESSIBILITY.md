@@ -1,4 +1,4 @@
-# browserOS Accessibility & Everyday Usability Guide
+# Rachana Accessibility & Everyday Usability Guide (formerly browserOS)
 
 ## Built-In Reading & Comfort Controls
 Open **Menu → Settings & Themes → Accessibility & Reading Comfort**:

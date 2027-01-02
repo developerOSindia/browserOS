@@ -1,4 +1,4 @@
-# Contributing to browserOS
+# Contributing to Rachana (formerly browserOS)
 
 1. Fork the repository and create a branch.
 2. Keep pure-Java modules (`Policy`, `Hls`, `privacy/*`, `agent/*` runtime classes, `automation/*`, `knowledge/*`, `connectivity/*`, `engine/*`, `extensions/*`) free of Android imports so `sh test.sh` runs without an Android SDK.

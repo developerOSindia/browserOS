@@ -1,4 +1,4 @@
-# browserOS Extension API Reference
+# Rachana Extension API Reference (formerly browserOS)
 
 - **`content_styles`**: Injects sanitized CSS (`<= 128 KB`, no `@import`, no `javascript:`, no external `url()`, no `</style>`) into matching public `https://` pages.
 - **`filter_rules`**: Declares up to 500 domain-level blocking rules.

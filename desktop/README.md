@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="../branding/browseros-logo-dark.svg?v=r2"/>
+    <source media="(prefers-color-scheme: light)" srcset="../branding/browseros-logo-light.svg?v=r2"/>
+    <img src="../branding/browseros-logo-dark.svg?v=r2" alt="Rachana logo" width="380"/>
+  </picture>
+</p>
+
 # Rachana Desktop (macOS, Windows & Linux)
 
 Cross-platform desktop companion to the Android **Rachana** *(formerly **browserOS**)* app (`in.devos.rachana`, by **developerOS**; renamed from `browserOS` to avoid collision with `browseros.com`).

@@ -1,4 +1,4 @@
-# browserOS Governance
+# Rachana Governance (formerly browserOS)
 
 This document describes how `browserOS` decisions are made, how pull requests are reviewed, and our standard for truthful engineering claims.
 

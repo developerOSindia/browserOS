@@ -1,4 +1,4 @@
-# browserOS Extension Security Model
+# Rachana Extension Security Model (formerly browserOS)
 
 - **Deny-by-default**: Every permission requires explicit user approval on install and whenever an update requests additional permissions.
 - **No third-party executable code in v1**: `.so`, `.dex`, `.jar`, `.apk`, `.sh`, `.js`, `.mjs`, and `.wasm` files are rejected during ZIP validation.
